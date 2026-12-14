@@ -567,8 +567,13 @@ components:
         preheader: { type: string, maxLength: 200, description: Vorschauzeile (im Postfach neben dem Betreff) }
         body_html: { type: string, maxLength: 200000, description: "Wird serverseitig bereinigt (gleiche Regeln wie Nachrichten). Platzhalter {{first_name}} usw." }
     CampaignsCreate:
+      allOf:
+        - $ref: "#/components/schemas/CampaignsFields"
+        - type: object
+          required: [name]
+    CampaignsFields:
       type: object
-      required: [name]
+      description: Felder einer Kampagne (Anlegen und Ändern; beim Ändern nur genannte Felder).
       properties:
         name: { type: string, minLength: 1, maxLength: 120 }
         subject: { type: string }
@@ -587,7 +592,7 @@ components:
         template_id: { type: [string, "null"], format: uuid, description: "Vorlage der Art newsletter; übernimmt subject/body_html, wenn nicht angegeben" }
     CampaignsPatch:
       allOf:
-        - $ref: "#/components/schemas/CampaignsCreate"
+        - $ref: "#/components/schemas/CampaignsFields"
         - type: object
           required: [version]
           properties:

@@ -96,7 +96,7 @@ paths:
           application/json:
             schema: { type: object, required: [html, version], properties: { html: { type: string }, version: { type: integer }, locale: { enum: [en, de, vi, null] } } }
       responses:
-        "200": { description: "CampaignsPlusImportResult + campaign_id, version" }
+        "200": { description: "CampaignsPlusImportResult + campaign_id, version", content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusImportApplied" } } } }
         "409": { description: not_a_draft | version_conflict }
 
   /api/media:
@@ -112,7 +112,15 @@ paths:
         - { name: limit, in: query, schema: { type: integer } }
         - { name: cursor, in: query, schema: { type: string } }
       responses:
-        "200": { description: "{ items: CampaignsPlusMedia[], next_cursor }" }
+        "200":
+          description: "{ items: CampaignsPlusMedia[], next_cursor }"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/CampaignsPlusMedia" } }
+                  next_cursor: { type: [string, "null"] }
     post:
       x-permission: media.write
       x-feature: none
@@ -122,25 +130,73 @@ paths:
       description: |
         Prüfung über Magic Bytes und Pillow (Format muss passen, höchstens 40 Mio. Pixel). Gleiche Datei → 200 mit
         `duplicate: true`. Zählt zum Speicher-Kontingent (`storage_bytes`, 429 `limit_reached`). 415 `file_type_not_allowed`.
+        Leere oder fehlende Datei → 422 `invalid`.
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+                alt: { type: string, maxLength: 300 }
       responses:
         "201": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusMedia" } } } }
-        "200": { description: Duplikat }
+        "200": { description: "Duplikat (duplicate: true)", content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusMedia" } } } }
         "413": { description: file_too_large }
         "415": { description: file_type_not_allowed }
         "429": { description: limit_reached }
   /api/media/{media_id}:
-    get: { tags: [campaigns-plus], summary: Medium inkl. Verwendung (usage), responses: { "200": { description: OK } } }
-    patch: { tags: [campaigns-plus], summary: "Alternativtext ändern { alt } (Dateiname/URL bleiben)", responses: { "200": { description: OK } } }
+    get:
+      x-permission: media.read
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: Medium inkl. Verwendung (usage)
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusMediaId" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusMediaWithUsage" } } } }
+    patch:
+      x-permission: media.write
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "Alternativtext ändern { alt } (Dateiname/URL bleiben)"
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusMediaId" }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { alt: { type: string, description: "Pflicht (sonst 422 invalid); wird auf 300 Zeichen gekürzt" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusMedia" } } } }
     delete:
       x-permission: media.write
       x-feature: none
       x-gates: []
       tags: [campaigns-plus]
       summary: Löschen, nur wenn in keiner Kampagne/Variante/Vorlage/Block verwendet
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusMediaId" }]
       responses: { "204": { description: gelöscht }, "409": { description: "media_in_use, details.usage" } }
 
   /api/content-blocks:
-    get: { tags: [campaigns-plus], summary: "Inhaltsblöcke (?kind, ?q) → { items, next_cursor }", responses: { "200": { description: OK } } }
+    get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "Inhaltsblöcke (?kind, ?q) → { items, next_cursor } (höchstens 500, next_cursor immer null)"
+      parameters:
+        - { name: kind, in: query, schema: { enum: [header, footer, cta, text, image, social, divider] } }
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/CampaignsPlusContentBlock" } }
+                  next_cursor: { type: [string, "null"] }
     post:
       x-permission: campaigns.write
       x-feature: none
@@ -148,11 +204,50 @@ paths:
       tags: [campaigns-plus]
       summary: Block anlegen (bereinigtes HTML, Variablen [[name]] mit Standardwert)
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusContentBlockInput" } } } }
-      responses: { "201": { description: OK }, "422": { description: "invalid (undeclared_variables, dynamic_content_invalid)" } }
+      responses:
+        "201": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusContentBlock" } } } }
+        "422": { description: "invalid (undeclared_variables, dynamic_content_invalid)" }
+        "429": { description: "limit_reached (500 Blöcke)" }
   /api/content-blocks/{block_id}:
-    get: { tags: [campaigns-plus], summary: Block, responses: { "200": { description: OK } } }
-    patch: { tags: [campaigns-plus], summary: "Block ändern (version Pflicht)", responses: { "200": { description: OK }, "409": { description: version_conflict } } }
-    delete: { tags: [campaigns-plus], summary: Block löschen, responses: { "204": { description: OK } } }
+    get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: Block
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusBlockId" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusContentBlock" } } } }
+    patch:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "Block ändern (version Pflicht)"
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusBlockId" }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: "`version` ist Pflicht (sonst 422 invalid); übrige Felder wie beim Anlegen, fehlende bleiben unverändert."
+              properties:
+                version: { type: integer }
+                kind: { enum: [header, footer, cta, text, image, social, divider] }
+                name: { type: string, maxLength: 80 }
+                html: { type: string, maxLength: 50000 }
+                variables: { type: object, additionalProperties: { type: string, maxLength: 500 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusContentBlock" } } } }
+        "409": { description: version_conflict }
+    delete:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: Block löschen
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusBlockId" }]
+      responses: { "204": { description: OK } }
   /api/content-blocks/{block_id}/render:
     post:
       x-permission: campaigns.read
@@ -160,7 +255,22 @@ paths:
       x-gates: []
       tags: [campaigns-plus]
       summary: "Block mit { values } rendern → { html, dynamic_errors, unknown_values } (Werte escaped, Ergebnis bereinigt)"
-      responses: { "200": { description: OK } }
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusBlockId" }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { values: { type: object, maxProperties: 20, description: "Variable → Wert (Text/Zahl, ≤ 500 Zeichen)" } } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  html: { type: string }
+                  dynamic_errors: { type: array, items: { type: string } }
+                  unknown_values: { type: array, items: { type: string } }
 
   /api/campaigns-plus/blocks/render:
     post:
@@ -171,7 +281,15 @@ paths:
       summary: Visueller Editor – Bausteine prüfen und rendern (ohne Speichern)
       requestBody: { content: { application/json: { schema: { type: object, properties: { blocks: { $ref: "#/components/schemas/CampaignsPlusBlocks" } } } } } }
       responses:
-        "200": { description: "{ html, blocks (normalisiert) }" }
+        "200":
+          description: "{ html, blocks (normalisiert) }"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  html: { type: string }
+                  blocks: { type: array, items: { type: object }, description: "normalisierte Bausteine (CampaignsPlusBlock)" }
         "422": { description: "invalid, details.fields = { 'blocks.3.src': 'https_required' | 'url_invalid' | 'invalid' | 'too_long' | ... }" }
   /api/campaigns/{campaign_id}/blocks:
     get:
@@ -181,7 +299,19 @@ paths:
       tags: [campaigns-plus]
       summary: Gespeicherte Bausteine → { blocks, locale_blocks, version }
       parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
-      responses: { "200": { description: OK } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  campaign_id: { type: string, format: uuid }
+                  version: { type: integer }
+                  blocks: { type: array, items: { type: object } }
+                  locale_blocks: { type: object, description: "Sprache → Bausteine" }
+                  updated_at: { type: [string, "null"], format: date-time }
     put:
       x-permission: campaigns.write
       x-feature: none
@@ -203,7 +333,20 @@ paths:
                 version: { type: integer }
                 locale: { enum: [en, de, vi, null] }
                 blocks: { $ref: "#/components/schemas/CampaignsPlusBlocks" }
-      responses: { "200": { description: "{ campaign_id, version, html, blocks }" }, "409": { description: not_a_draft | version_conflict }, "422": { description: invalid } }
+      responses:
+        "200":
+          description: "{ campaign_id, version, html, blocks }"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  campaign_id: { type: string, format: uuid }
+                  version: { type: integer }
+                  html: { type: string }
+                  blocks: { type: array, items: { type: object } }
+        "409": { description: not_a_draft | version_conflict }
+        "422": { description: invalid }
 
   /api/campaigns-plus/dynamic/check:
     post:
@@ -212,9 +355,56 @@ paths:
       x-gates: []
       tags: [campaigns-plus]
       summary: "Dynamische Inhalte prüfen { subject?, preheader?, body_html?, sample? } → { valid, errors, rendered }"
-      responses: { "200": { description: OK } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                subject: { type: [string, "null"] }
+                preheader: { type: [string, "null"] }
+                body_html: { type: [string, "null"] }
+                sample:
+                  type: object
+                  description: "Beispielkontakt für `rendered` (nur mit body_html und ohne Fehler): relationship, tags[], custom{}, locale"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valid: { type: boolean }
+                  errors: { type: object, description: "Feld → Fehlermeldungen (leere Liste = gültig)", additionalProperties: { type: array, items: { type: string } } }
+                  rendered: { type: [string, "null"] }
   /api/campaigns-plus/dynamic/fields:
-    get: { tags: [campaigns-plus], summary: "Felder/Operatoren für {{#if}} (locale, relationship, tags, group, segment, custom.<key>)", responses: { "200": { description: OK } } }
+    get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "Felder/Operatoren für {{#if}} (locale, relationship, tags, custom.<key>)"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fields:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field: { type: string }
+                        values: { type: [array, "null"] }
+                        type: { type: string }
+                        label: { type: [string, "null"] }
+                  operators: { type: array, items: { type: string } }
+                  max_nesting: { type: integer }
+                  syntax: { type: string }
   /api/campaigns/{campaign_id}/preview-plus:
     post:
       x-permission: campaigns.read
@@ -223,7 +413,30 @@ paths:
       tags: [campaigns-plus]
       summary: "Vorschau mit dynamischen Inhalten { recipient_index? | contact_id?, locale? } → { subject, preheader, html, text, locale, recipient }"
       parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
-      responses: { "200": { description: OK }, "422": { description: dynamic_content_invalid } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                recipient_index: { type: integer }
+                contact_id: { type: string, format: uuid }
+                locale: { type: [string, "null"], description: "en | de | vi; sonst Sprache des Empfängers" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  subject: { type: string }
+                  preheader: { type: [string, "null"] }
+                  html: { type: string }
+                  text: { type: string }
+                  locale: { type: string }
+                  recipient: { type: [string, "null"] }
+        "422": { description: dynamic_content_invalid }
 
   /api/campaigns/{campaign_id}/ab:
     get:
@@ -242,10 +455,29 @@ paths:
       summary: A/B-Test konfigurieren (nur Entwurf, Zustand draft); Kampagne startet danach nur über /ab/start
       parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusAbInput" } } } }
-      responses: { "200": { description: OK }, "403": { description: feature_disabled }, "409": { description: not_a_draft | invalid_state }, "422": { description: invalid } }
-    delete: { tags: [campaigns-plus], summary: A/B-Konfiguration entfernen (nur draft), responses: { "204": { description: OK } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusAbTest" } } } }
+        "403": { description: feature_disabled }
+        "409": { description: not_a_draft | invalid_state }
+        "422": { description: invalid }
+    delete:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: A/B-Konfiguration entfernen (nur draft)
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
+      responses: { "204": { description: OK }, "409": { description: "invalid_state (Test bereits gestartet)" } }
   /api/campaigns/{campaign_id}/ab/check:
-    post: { tags: [campaigns-plus], summary: "Vorabprüfung → { recipient_count, test_count, remainder_count, per_variant, blockers[] }", responses: { "200": { description: OK } } }
+    post:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "Vorabprüfung → { recipient_count, test_count, remainder_count, per_variant, blockers[] }"
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusAbCheck" } } } }
   /api/campaigns/{campaign_id}/ab/start:
     post:
       x-permission: campaigns.send
@@ -263,14 +495,93 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/CampaignsPlusCampaignId" }
         - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
-      responses: { "202": { description: "CampaignsPlusAbTest + replay" }, "409": { description: "confirm_mismatch | already_sent | version_conflict | idempotency_key_reused" }, "422": { description: "invalid | send_blocked" }, "429": { description: limit_reached } }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, description: "`confirm` ist Pflicht (sonst 422 invalid).", properties: { confirm: { $ref: "#/components/schemas/CampaignsPlusConfirm" } } }
+      responses:
+        "202":
+          description: "CampaignsPlusAbTest + replay"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/CampaignsPlusAbTest" }
+                  - { type: object, properties: { replay: { type: boolean } } }
+        "409": { description: "confirm_mismatch | already_sent | version_conflict | idempotency_key_reused" }
+        "422": { description: "invalid | send_blocked" }
+        "429": { description: limit_reached }
   /api/campaigns/{campaign_id}/ab/winner:
-    post: { tags: [campaigns-plus], summary: "Gewinner von Hand { variant_id } (testing/awaiting_choice)", responses: { "200": { description: OK } } }
+    post:
+      x-permission: campaigns.send
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "Gewinner von Hand { variant_id } (testing/awaiting_choice)"
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, description: "`variant_id` ist Pflicht (sonst 422 invalid).", properties: { variant_id: { type: string, format: uuid } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusAbTest" } } } }
 
   /api/contacts/{contact_id}/timezone:
-    put: { tags: [campaigns-plus], summary: "Zeitzone setzen { timezone: IANA | null }", responses: { "200": { description: OK }, "422": { description: unknown } } }
+    put:
+      x-permission: contacts.write
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "Zeitzone setzen { timezone: IANA | null }"
+      parameters: [{ name: contact_id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { timezone: { type: [string, "null"], maxLength: 64, description: "IANA-Name; null oder leer = Zeitzone der Organisation" } } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  contact_id: { type: string, format: uuid }
+                  timezone: { type: [string, "null"] }
+        "422": { description: "invalid (timezone: invalid | unknown)" }
   /api/campaigns/{campaign_id}/local-time/preview:
-    post: { tags: [campaigns-plus], summary: "{ local_time: 'YYYY-MM-DDTHH:MM' } → Versandzeitpunkte je Zeitzone", responses: { "200": { description: OK } } }
+    post:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "{ local_time: 'YYYY-MM-DDTHH:MM' } → Versandzeitpunkte je Zeitzone"
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { local_time: { type: string, description: "Ortszeit ohne Offset, z. B. 2026-12-24T09:00 (Pflicht)" } } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  local_time: { type: string }
+                  by_timezone:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        timezone: { type: [string, "null"] }
+                        recipients: { type: integer }
+                        send_at: { type: string, format: date-time }
+                        immediate: { type: boolean }
+                  first_at: { type: [string, "null"], format: date-time }
+                  last_at: { type: [string, "null"], format: date-time }
+                  within_window: { type: boolean }
   /api/campaigns/{campaign_id}/schedule-local:
     post:
       x-permission: campaigns.send
@@ -278,10 +589,45 @@ paths:
       x-gates: [marketing_enabled, org_active, sending_mode]
       tags: [campaigns-plus]
       summary: Versand zur Ortszeit der Empfänger (Idempotency-Key, { local_time, confirm })
-      description: Jobs/Reservierung sofort (Tageslimit heute); je Empfänger `not_before` = Ortszeit (Kontakt-Zeitzone, sonst Organisation). Höchstens 30 Tage.
-      responses: { "202": { description: OK }, "422": { description: "local_time out_of_range" } }
+      description: Jobs/Reservierung sofort (Tageslimit heute); je Empfänger `not_before` = Ortszeit (Kontakt-Zeitzone, sonst Organisation). Höchstens 30 Tage. Header `Idempotency-Key` (UUID) ist Pflicht.
+      parameters:
+        - { $ref: "#/components/parameters/CampaignsPlusCampaignId" }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: "`local_time` und `confirm` sind Pflicht (sonst 422 invalid)."
+              properties:
+                local_time: { type: string, description: "Ortszeit ohne Offset" }
+                confirm: { $ref: "#/components/schemas/CampaignsPlusConfirm" }
+      responses:
+        "202": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusScheduleLocalResult" } } } }
+        "422": { description: "local_time out_of_range" }
   /api/campaigns/{campaign_id}/local-time:
-    get: { tags: [campaigns-plus], summary: "Plan und Fortschritt (waiting, sent)", responses: { "200": { description: OK } } }
+    get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "Plan und Fortschritt (waiting, sent)"
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  local_time: { type: string }
+                  fallback_tz: { type: [string, "null"] }
+                  first_at: { type: [string, "null"], format: date-time }
+                  last_at: { type: [string, "null"], format: date-time }
+                  by_timezone: { type: [array, "null"], items: { type: object } }
+                  created_at: { type: string, format: date-time }
+                  waiting: { type: integer }
+                  sent: { type: integer }
   /api/campaigns/{campaign_id}/schedule-plus:
     post:
       x-permission: campaigns.send
@@ -308,69 +654,422 @@ paths:
                     condition: { enum: [not_opened, not_clicked, all] }
                     subject: { type: string }
                 confirm: { type: object, properties: { version: { type: integer }, recipient_count: { type: integer } } }
-      responses: { "202": { description: "{ campaign_id, status, scheduled_at, follow_ups[], created_follow_up, replay }" }, "422": { description: "invalid (z. B. not_opened ohne per_recipient)" } }
+      responses:
+        "202":
+          description: "{ campaign_id, status, scheduled_at, recipient_timezone, replay, result, follow_ups[], created_follow_up }"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  campaign_id: { type: string, format: uuid }
+                  status: { type: string }
+                  scheduled_at: { type: [string, "null"], format: date-time }
+                  recipient_timezone: { type: boolean }
+                  replay: { type: boolean }
+                  result: { type: object, description: "Ergebnis der Planung (ccm.schedule_campaign bzw. ccm.cplus_schedule_local)" }
+                  follow_ups: { type: array, items: { $ref: "#/components/schemas/CampaignsPlusFollowup" } }
+                  created_follow_up: { type: [string, "null"], format: uuid }
+        "422": { description: "invalid (z. B. not_opened ohne per_recipient)" }
 
   /api/campaigns/{campaign_id}/followups:
-    get: { tags: [campaigns-plus], summary: "Folgekampagnen → { items: CampaignsPlusFollowup[], next_cursor }", responses: { "200": { description: OK } } }
+    get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "Folgekampagnen → { items: CampaignsPlusFollowup[], next_cursor }"
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/CampaignsPlusFollowup" } }
+                  next_cursor: { type: [string, "null"] }
     post:
       x-permission: campaigns.write
       x-feature: none
       x-gates: []
       tags: [campaigns-plus]
       summary: "Folgekampagne als Entwurf { audience: non_clickers|non_openers|all_received|segment, delay_days 1..30, name? }"
-      responses: { "201": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusFollowup" } } } } }
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: "`audience` und `delay_days` sind Pflicht (sonst 422 invalid)."
+              properties:
+                audience: { enum: [non_clickers, non_openers, all_received, segment] }
+                delay_days: { type: integer, minimum: 1, maximum: 30 }
+                name: { type: [string, "null"], maxLength: 120 }
+      responses:
+        "201": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusFollowup" } } } }
+        "409": { description: "invalid_state (nicht unterstützt)" }
+        "429": { description: "limit_reached (5 Folgekampagnen)" }
   /api/campaigns/{campaign_id}/followup:
-    get: { tags: [campaigns-plus], summary: "Folgeversand dieser (Kind-)Kampagne inkl. estimate", responses: { "200": { description: OK } } }
-    patch: { tags: [campaigns-plus], summary: "audience/delay_days ändern (nur draft)", responses: { "200": { description: OK } } }
+    get:
+      x-permission: campaigns.read
+      x-feature: tracking
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "Folgeversand dieser (Kind-)Kampagne inkl. estimate"
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusFollowup" } } } }
+    patch:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "audience/delay_days ändern (nur draft)"
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                audience: { enum: [non_clickers, non_openers, all_received, segment] }
+                delay_days: { type: integer, minimum: 1, maximum: 30 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusFollowup" } } } }
+        "409": { description: invalid_state }
   /api/campaigns/{campaign_id}/followup/arm:
-    post: { tags: [campaigns-plus], summary: "Scharf schalten { version } (campaigns.send)", responses: { "200": { description: OK }, "422": { description: "audience requires per_recipient" } } }
+    post:
+      x-permission: campaigns.send
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "Scharf schalten { version } (campaigns.send)"
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { version: { type: integer, description: "Pflicht (sonst 422 invalid)" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusFollowup" } } } }
+        "422": { description: "audience requires per_recipient" }
   /api/campaigns/{campaign_id}/followup/disarm:
-    post: { tags: [campaigns-plus], summary: Zurück auf Entwurf, responses: { "200": { description: OK } } }
+    post:
+      x-permission: campaigns.send
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: Zurück auf Entwurf
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { version: { type: integer } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusFollowup" } } } }
 
   /api/campaigns/{campaign_id}/polls:
-    get: { tags: [campaigns-plus], summary: "Umfragen → { items (+ in_content), next_cursor }", responses: { "200": { description: OK } } }
+    get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "Umfragen → { items (+ in_content), next_cursor }"
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: "#/components/schemas/CampaignsPlusPoll" }
+                        - { type: object, properties: { in_content: { type: boolean } } }
+                  next_cursor: { type: [string, "null"] }
     post:
       x-permission: campaigns.write
       x-feature: none
       x-gates: []
       tags: [campaigns-plus]
       summary: "Umfrage anlegen { question, options[2..6] } (nur Entwurf) → mit links[] und snippet_html zum Einfügen"
-      responses: { "201": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusPoll" } } } } }
+      description: "Verlangt den Tarif-Schalter `polls` (sonst 403 `feature_disabled`)."
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: "`question` und `options` sind Pflicht (sonst 422 invalid)."
+              properties:
+                question: { type: string, maxLength: 300 }
+                options: { type: array, minItems: 2, maxItems: 6, items: { type: string, maxLength: 120 } }
+      responses:
+        "201": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusPoll" } } } }
+        "429": { description: "limit_reached (5 Umfragen)" }
   /api/polls/{poll_id}:
-    patch: { tags: [campaigns-plus], summary: "{ question?, options? (nur Entwurf), status: open|closed }", responses: { "200": { description: OK } } }
-    delete: { tags: [campaigns-plus], summary: Löschen (nur Entwurf), responses: { "204": { description: OK } } }
+    patch:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "{ question?, options? (nur Entwurf), status: open|closed }"
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusPollId" }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                question: { type: string, maxLength: 300 }
+                options: { type: array, minItems: 2, maxItems: 6, items: { type: string, maxLength: 120 } }
+                status: { enum: [open, closed] }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusPoll" } } } }
+        "409": { description: not_a_draft }
+    delete:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: Löschen (nur Entwurf)
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusPollId" }]
+      responses: { "204": { description: OK }, "409": { description: not_a_draft } }
   /api/polls/{poll_id}/results:
-    get: { tags: [campaigns-plus], summary: "Ergebnis { options[{index,label,count,share}], total, per_recipient_answers, anonymous_answers }", responses: { "200": { description: OK } } }
+    get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "Ergebnis { options[{index,label,count,share}], total, per_recipient_answers, anonymous_answers }"
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusPollId" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusPollResults" } } } }
 
   /api/preference-center/settings:
-    get: { tags: [campaigns-plus], summary: Einstellungen, responses: { "200": { description: OK } } }
-    put: { tags: [campaigns-plus], summary: "{ enabled, allow_pause, allow_language, intro {en,de,vi} } (org.settings)", responses: { "200": { description: OK } } }
+    get:
+      x-permission: campaigns.read
+      x-feature: preference_center
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: Einstellungen (+ feature = Tarif-Schalter preference_center)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/CampaignsPlusPreferenceSettings" }
+                  - { type: object, properties: { feature: { type: boolean } } }
+    put:
+      x-permission: org.settings
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "{ enabled, allow_pause, allow_language, intro {en,de,vi} } (org.settings)"
+      description: "`enabled: true` verlangt den Tarif-Schalter `preference_center` (sonst 403 `feature_disabled`)."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                allow_pause: { type: boolean }
+                allow_language: { type: boolean }
+                intro: { type: [object, "null"], description: "Sprache (en|de|vi) → Text (≤ 800 Zeichen)", additionalProperties: { type: string, maxLength: 800 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusPreferenceSettings" } } } }
+        "403": { description: feature_disabled }
   /api/preference-center/topics:
-    get: { tags: [campaigns-plus], summary: "Kontaktgruppen mit public_topic, topic_label, topic_description, members", responses: { "200": { description: OK } } }
+    get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "Kontaktgruppen mit public_topic, topic_label, topic_description, members"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: "#/components/schemas/CampaignsPlusTopic" }
+                        - { type: object, properties: { members: { type: integer } } }
+                  next_cursor: { type: [string, "null"] }
   /api/preference-center/topics/{group_id}:
-    put: { tags: [campaigns-plus], summary: "{ public_topic, label {lang:text}, description {lang:text} }", responses: { "200": { description: OK } } }
+    put:
+      x-permission: org.settings
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "{ public_topic, label {lang:text}, description {lang:text} }"
+      parameters: [{ name: group_id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: "`public_topic` ist Pflicht (sonst 422 invalid)."
+              properties:
+                public_topic: { type: boolean }
+                label: { type: [object, "null"], additionalProperties: { type: string, maxLength: 80 } }
+                description: { type: [object, "null"], additionalProperties: { type: string, maxLength: 300 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusTopic" } } } }
 
   /api/campaigns/{campaign_id}/archive:
-    get: { tags: [campaigns-plus], summary: "{ published, slug, url }", responses: { "200": { description: OK } } }
-    put: { tags: [campaigns-plus], summary: "{ published, slug? } → { slug, published, url, visible }", responses: { "200": { description: OK }, "409": { description: "conflict (slug taken)" } } }
+    get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "{ published, slug, url }"
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusArchive" } } } }
+    put:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "{ published, slug? } → { slug, published, url, visible }"
+      description: "Verlangt den Tarif-Schalter `archive` (sonst 403 `feature_disabled`)."
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: "`published` ist Pflicht (sonst 422 invalid)."
+              properties:
+                published: { type: boolean }
+                slug: { type: [string, "null"], description: "a-z, 0-9, Bindestrich; 3–80 Zeichen" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/CampaignsPlusArchive" }
+                  - { type: object, properties: { visible: { type: boolean } } }
+        "403": { description: feature_disabled }
+        "409": { description: "conflict (slug taken)" }
 
   /api/campaigns/{campaign_id}/report:
-    get: { tags: [campaigns-plus], summary: "Bericht JSON (campaign, delivery, engagement, ab_test, polls, followups); ?tz", responses: { "200": { description: OK } } }
+    get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "Bericht JSON (campaign, delivery, engagement, ab_test, polls, followups); ?tz"
+      parameters:
+        - { $ref: "#/components/parameters/CampaignsPlusCampaignId" }
+        - { $ref: "#/components/parameters/CampaignsPlusReportTz" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusReport" } } } }
   /api/campaigns/{campaign_id}/report.csv:
-    get: { tags: [campaigns-plus], summary: "CSV (BOM, section,metric,value; Formeln entschärft)", responses: { "200": { description: text/csv } } }
+    get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "CSV (BOM, section,metric,value; Formeln entschärft)"
+      parameters:
+        - { $ref: "#/components/parameters/CampaignsPlusCampaignId" }
+        - { $ref: "#/components/parameters/CampaignsPlusReportTz" }
+      responses:
+        "200": { description: text/csv, content: { text/csv: { schema: { type: string } } } }
   /api/campaigns/{campaign_id}/report.html:
-    get: { tags: [campaigns-plus], summary: "Druckfassung (Print-CSS, A4)", responses: { "200": { description: text/html } } }
+    get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "Druckfassung (Print-CSS, A4)"
+      parameters:
+        - { $ref: "#/components/parameters/CampaignsPlusCampaignId" }
+        - { $ref: "#/components/parameters/CampaignsPlusReportTz" }
+      responses:
+        "200": { description: text/html, content: { text/html: { schema: { type: string } } } }
 
   /api/campaigns/{campaign_id}/duplicate-plus:
-    post: { tags: [campaigns-plus], summary: "Duplizieren inkl. Messung, Bausteinen, A/B-Konfiguration/Varianten, Umfragen (neue IDs)", responses: { "201": { description: "{ campaign_id, copied }" } } }
+    post:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
+      tags: [campaigns-plus]
+      summary: "Duplizieren inkl. Messung, Bausteinen, A/B-Konfiguration/Varianten, Umfragen (neue IDs)"
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
+      responses:
+        "201":
+          description: "{ campaign_id, name, status, version, copied }"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  campaign_id: { type: string, format: uuid }
+                  name: { type: string }
+                  status: { type: string }
+                  version: { type: integer }
+                  copied:
+                    type: object
+                    properties:
+                      variants: { type: integer }
+                      polls: { type: integer }
+                      blocks: { type: boolean }
+        "409": { description: "invalid_state (A/B-Kind-Kampagne: Elternkampagne duplizieren)" }
   /api/campaigns/{campaign_id}/test-plus:
-    post: { tags: [campaigns-plus], summary: "Testversand { to: string | string[] } – nur freigegebene Testadressen der Organisation", responses: { "202": { description: OK }, "422": { description: send_blocked } } }
+    post:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: [marketing_enabled, org_active, sending_mode]
+      tags: [campaigns-plus]
+      summary: "Testversand { to: string | string[] } – nur freigegebene Testadressen der Organisation"
+      parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: "`to` ist Pflicht (1–10 Adressen, sonst 422 invalid)."
+              properties:
+                to: { type: [string, array], items: { type: string }, maxItems: 10 }
+      responses:
+        "202":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  queued: { type: integer }
+                  sender_id: { type: [string, "null"] }
+        "422": { description: send_blocked }
 
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: __Host-ccm }
   parameters:
     CampaignsPlusCampaignId: { name: campaign_id, in: path, required: true, schema: { type: string, format: uuid } }
+    CampaignsPlusMediaId: { name: media_id, in: path, required: true, schema: { type: string, format: uuid } }
+    CampaignsPlusBlockId: { name: block_id, in: path, required: true, schema: { type: string, format: uuid } }
+    CampaignsPlusPollId: { name: poll_id, in: path, required: true, schema: { type: string, format: uuid } }
+    CampaignsPlusReportTz: { name: tz, in: query, schema: { type: string, default: Asia/Ho_Chi_Minh }, description: "IANA-Zeitzone für Tageswerte (ungültig → UTC)" }
   schemas:
     CampaignsPlusFeatures:
       type: object
@@ -418,7 +1117,140 @@ components:
         height: { type: integer }
         alt: { type: string }
         url: { type: string, description: "öffentliche URL /m/{org}/{media_id}/{filename}" }
-        duplicate: { type: boolean }
+        duplicate: { type: boolean, description: "nur beim Hochladen" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CampaignsPlusMediaWithUsage:
+      allOf:
+        - { $ref: "#/components/schemas/CampaignsPlusMedia" }
+        - type: object
+          properties:
+            usage:
+              type: object
+              description: Anzahl der Verwendungen
+              properties:
+                campaigns: { type: integer }
+                variants: { type: integer }
+                blocks: { type: integer }
+                templates: { type: integer }
+    CampaignsPlusContentBlock:
+      type: object
+      properties:
+        block_id: { type: string, format: uuid }
+        kind: { enum: [header, footer, cta, text, image, social, divider] }
+        name: { type: string }
+        html: { type: string }
+        variables: { type: object, additionalProperties: { type: string } }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CampaignsPlusImportApplied:
+      allOf:
+        - { $ref: "#/components/schemas/CampaignsPlusImportResult" }
+        - type: object
+          properties:
+            campaign_id: { type: string, format: uuid }
+            version: { type: integer }
+    CampaignsPlusConfirm:
+      type: object
+      description: "Bestätigung aus der Vorabprüfung (beide Pflicht, sonst 422 invalid confirm: required)"
+      properties:
+        version: { type: integer }
+        recipient_count: { type: integer }
+    CampaignsPlusAbCheck:
+      type: object
+      properties:
+        campaign_id: { type: string, format: uuid }
+        version: { type: integer }
+        status: { type: string }
+        state: { type: [string, "null"] }
+        recipient_count: { type: integer }
+        test_count: { type: integer }
+        remainder_count: { type: integer }
+        variants: { type: integer }
+        per_variant: { type: [integer, "null"] }
+        blockers: { type: array, items: { type: object, properties: { code: { type: string } } }, description: "wie send_blocked; limit_reached mit limit, required, remaining, resets_at" }
+        decide_after_hours: { type: [integer, "null"] }
+        criterion: { type: [string, "null"] }
+    CampaignsPlusScheduleLocalResult:
+      type: object
+      description: Ergebnis von ccm.campaign_start (u. a. replay) plus Ortszeit-Plan; bei Wiederholung (gleicher Idempotency-Key) das gespeicherte Ergebnis.
+      properties:
+        replay: { type: boolean }
+        local_time: { type: string }
+        first_at: { type: [string, "null"], format: date-time }
+        last_at: { type: [string, "null"], format: date-time }
+        deferred_jobs: { type: integer }
+        by_timezone:
+          type: array
+          items:
+            type: object
+            properties:
+              timezone: { type: [string, "null"] }
+              recipients: { type: integer }
+              send_at: { type: string, format: date-time }
+    CampaignsPlusPollResults:
+      type: object
+      properties:
+        poll_id: { type: string, format: uuid }
+        campaign_id: { type: string, format: uuid }
+        question: { type: string }
+        status: { enum: [open, closed] }
+        options:
+          type: [array, "null"]
+          items:
+            type: object
+            properties:
+              index: { type: integer }
+              label: { type: string }
+              count: { type: integer }
+              share: { type: [number, "null"], description: "0..1, null ohne Antworten" }
+        total: { type: integer }
+        per_recipient_answers: { type: integer }
+        anonymous_answers: { type: integer }
+    CampaignsPlusPreferenceSettings:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        allow_pause: { type: boolean }
+        allow_language: { type: boolean }
+        intro: { type: object, description: "Sprache → Einleitungstext", additionalProperties: { type: string } }
+        updated_at: { type: [string, "null"], format: date-time }
+    CampaignsPlusTopic:
+      type: object
+      properties:
+        group_id: { type: string, format: uuid }
+        name: { type: string }
+        public_topic: { type: boolean }
+        topic_label: { type: object, description: "Sprache → Bezeichnung", additionalProperties: { type: string } }
+        topic_description: { type: object, description: "Sprache → Beschreibung", additionalProperties: { type: string } }
+    CampaignsPlusArchive:
+      type: object
+      properties:
+        published: { type: boolean }
+        slug: { type: [string, "null"] }
+        url: { type: [string, "null"], description: "öffentliche Webversion /archive/{org}/{slug}" }
+        published_at: { type: [string, "null"], format: date-time }
+        updated_at: { type: string, format: date-time }
+    CampaignsPlusReport:
+      type: object
+      properties:
+        campaign:
+          type: object
+          properties:
+            campaign_id: { type: string, format: uuid }
+            name: { type: string }
+            subject: { type: string }
+            status: { type: string }
+            started_at: { type: [string, "null"], format: date-time }
+            finished_at: { type: [string, "null"], format: date-time }
+            confirmed_count: { type: [integer, "null"] }
+            tracking: { type: [string, "null"] }
+        delivery: { type: [object, "null"], description: "ccm.campaign_stats (null bei Zeitüberschreitung)" }
+        engagement: { type: [object, "null"], description: "ccm.tracking_campaign_report (null bei Zeitüberschreitung)" }
+        ab_test: { type: object, description: "nur mit A/B-Test: state, criterion, test_share, test_count, remainder_count, remainder_sent, winner_reason, variants" }
+        polls: { type: array, items: { type: [object, "null"] } }
+        followups: { type: array, items: { $ref: "#/components/schemas/CampaignsPlusFollowup" } }
     CampaignsPlusContentBlockInput:
       type: object
       required: [kind, name, html]
@@ -495,7 +1327,15 @@ components:
         state: { enum: [draft, armed, sent, failed, cancelled] }
         due_at: { type: [string, "null"], format: date-time }
         recipients: { type: [integer, "null"] }
-        estimate: { type: object }
+        estimate: { type: object, description: "nur GET …/followup: candidates, eligible_now" }
+        name: { type: string }
+        campaign_status: { type: string }
+        version: { type: integer }
+        parent_status: { type: string }
+        armed_at: { type: [string, "null"], format: date-time }
+        started_at: { type: [string, "null"], format: date-time }
+        next_try_at: { type: [string, "null"], format: date-time }
+        last_error: { description: "letzter Fehler (JSON) oder null" }
     CampaignsPlusPoll:
       type: object
       properties:

@@ -71,6 +71,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MigrationSources" }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
   /api/migration/jobs:
     get:
       x-permission: migration.manage
@@ -93,6 +94,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/MigrationJob" } }
                   next_cursor: { type: [string, "null"] }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
     post:
       x-permission: migration.manage
       x-feature: migration
@@ -109,6 +111,8 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } }
         "409": { description: "mailbox_unavailable" }
         "422": { description: "invalid (u. a. scope calendar → calendar_not_supported)" }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
+        "429": { description: "limit_reached" }
   /api/migration/projects:
     get:
       x-permission: migration.manage
@@ -127,6 +131,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/MigrationProject" } }
                   next_cursor: { type: [string, "null"] }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
     post:
       x-permission: migration.manage
       x-feature: migration
@@ -139,6 +144,8 @@ paths:
             schema: { $ref: "#/components/schemas/MigrationProjectCreate" }
       responses:
         "201": { description: Projekt, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationProject" } } } }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
+        "429": { description: "limit_reached" }
   /api/migration/projects/{project_id}:
     parameters: [{ name: project_id, in: path, required: true, schema: { type: string, format: uuid } }]
     get:
@@ -146,7 +153,9 @@ paths:
       x-feature: migration
       x-gates: []
       summary: Projekt
-      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationProject" } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationProject" } } } }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
     patch:
       x-permission: migration.manage
       x-feature: migration
@@ -161,13 +170,19 @@ paths:
                 name: { type: string, maxLength: 120 }
                 options: { $ref: "#/components/schemas/MigrationOptions" }
                 status: { enum: [active, archived] }
-      responses: { "200": { description: OK }, "409": { description: migration_active } }
+      responses:
+        "200": { description: OK }
+        "409": { description: migration_active }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
     delete:
       x-permission: migration.manage
       x-feature: migration
       x-gates: []
       summary: Projekt samt beendeter Jobs löschen (409 migration_active bei laufenden Jobs)
-      responses: { "204": { description: gelöscht } }
+      responses:
+        "204": { description: gelöscht }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
+        "409": { description: "migration_active" }
   /api/migration/projects/{project_id}/jobs:
     parameters: [{ name: project_id, in: path, required: true, schema: { type: string, format: uuid } }]
     post:
@@ -186,7 +201,11 @@ paths:
                 mailbox_id: { type: string, format: uuid, description: "Ziel-Postfach (GET /api/mail/mailboxes)" }
                 source_username: { type: string, maxLength: 254 }
                 password: { type: string, maxLength: 1024, writeOnly: true, description: "App-Passwort der Quelle (optional, später per PUT …/credentials)" }
-      responses: { "201": { description: Job, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } } }
+      responses:
+        "201": { description: Job, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
+        "409": { description: "project_archived | mailbox_unavailable" }
+        "429": { description: "limit_reached" }
   /api/migration/jobs/{job_id}:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     get:
@@ -194,13 +213,18 @@ paths:
       x-feature: migration
       x-gates: []
       summary: Job mit Ziel, Quelle, Zugangsdaten-Status, Vorabprüfung, Fortschritt und möglichen Aktionen
-      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
     delete:
       x-permission: migration.manage
       x-feature: migration
       x-gates: []
       summary: Job löschen (draft, paused, failed oder beendet; nicht während der Worker arbeitet)
-      responses: { "204": { description: gelöscht }, "409": { description: job_busy } }
+      responses:
+        "204": { description: gelöscht }
+        "409": { description: job_busy }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
   /api/migration/jobs/{job_id}/credentials:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     put:
@@ -222,12 +246,18 @@ paths:
         "200":
           description: Status der Zugangsdaten (ohne Werte)
           content: { application/json: { schema: { $ref: "#/components/schemas/MigrationCredentials" } } }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
+        "409": { description: "job_finished | job_busy" }
+        "503": { description: "migration_key_missing (Schlüssel für Zugangsdaten nicht konfiguriert)" }
     delete:
       x-permission: migration.manage
       x-feature: migration
       x-gates: []
       summary: Zugangsdaten sofort löschen (aktiver Job wird pausiert mit credentials_required)
-      responses: { "204": { description: gelöscht } }
+      responses:
+        "204": { description: gelöscht }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
+        "409": { description: "job_busy" }
   /api/migration/jobs/{job_id}/preflight:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     post:
@@ -236,7 +266,11 @@ paths:
       x-gates: []
       summary: Vorabprüfung anstoßen (Worker verbindet sich, listet Ordner mit Anzahl/Größe, schätzt Dauer/Speicher, prüft Kontingent)
       description: 202; Ergebnis per GET Job (`preflight_state`, `preflight`, `preflight_error`) und GET …/folders. Alle 2–3 s abfragen.
-      responses: { "202": { description: angestoßen, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } } }
+      responses:
+        "202": { description: angestoßen, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
+        "409": { description: "job_busy | oauth_not_configured | credentials_required" }
+        "429": { description: "rate_limited" }
   /api/migration/jobs/{job_id}/folders:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     get:
@@ -254,6 +288,7 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/MigrationFolder" } }
                   next_cursor: { type: "null" }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
     patch:
       x-permission: migration.manage
       x-feature: migration
@@ -277,7 +312,18 @@ paths:
                       folder_id: { type: string, format: uuid }
                       selected: { type: boolean, description: "nicht für exclude_reason not_selectable/non_mail_folder" }
                       target_name: { type: string, maxLength: 250, description: "Pfad mit /, ohne * % Steuerzeichen, ohne leere oder ..-Teile" }
-      responses: { "200": { description: "{ items, next_cursor }" } }
+      responses:
+        "200":
+          description: Alle Ordner des Auftrags nach der Änderung
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/MigrationFolder" } }
+                  next_cursor: { type: "null" }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
+        "409": { description: "job_busy" }
   /api/migration/jobs/{job_id}/start:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     post:
@@ -285,7 +331,10 @@ paths:
       x-feature: migration
       x-gates: []
       summary: Kopieren starten (queued oder target_pending_infrastructure)
-      responses: { "200": { description: Job }, "409": { description: "preflight_required, credentials_required, quota_insufficient, no_folders_selected, mailbox_busy, oauth_not_configured, job_not_draft" } }
+      responses:
+        "200": { description: Job, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } }
+        "409": { description: "preflight_required, credentials_required, quota_insufficient (details.required_bytes, available_bytes), no_folders_selected, mailbox_busy, mailbox_unavailable, oauth_not_configured, job_not_draft" }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
   /api/migration/jobs/{job_id}/pause:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     post:
@@ -293,7 +342,10 @@ paths:
       x-feature: migration
       x-gates: []
       summary: Pausieren (wirkt spätestens nach der laufenden Nachricht)
-      responses: { "200": { description: Job } }
+      responses:
+        "200": { description: Job, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
+        "409": { description: "job_not_active (details.status)" }
   /api/migration/jobs/{job_id}/resume:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     post:
@@ -301,7 +353,10 @@ paths:
       x-feature: migration
       x-gates: []
       summary: Fortsetzen (paused/failed) – macht am Merkpunkt weiter, ohne Dubletten
-      responses: { "200": { description: Job } }
+      responses:
+        "200": { description: Job, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
+        "409": { description: "job_not_paused (details.status) | oauth_not_configured | credentials_required | mailbox_unavailable" }
   /api/migration/jobs/{job_id}/cancel:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     post:
@@ -309,7 +364,10 @@ paths:
       x-feature: migration
       x-gates: []
       summary: Abbrechen (bereits Kopiertes bleibt im Ziel; Zugangsdaten werden gelöscht). cancelling, bis der Worker stoppt.
-      responses: { "200": { description: Job } }
+      responses:
+        "200": { description: Job, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
+        "409": { description: "job_finished (details.status)" }
   /api/migration/jobs/{job_id}/progress:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     get:
@@ -321,6 +379,7 @@ paths:
         "200":
           description: OK
           content: { application/json: { schema: { $ref: "#/components/schemas/MigrationProgress" } } }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
   /api/migration/jobs/{job_id}/oauth/start:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     post:
@@ -328,7 +387,9 @@ paths:
       x-feature: migration
       x-gates: []
       summary: OAuth2-Anmeldung bei der Quelle starten – vorbereitet, liefert derzeit immer 409 oauth_not_configured
-      responses: { "409": { description: oauth_not_configured } }
+      responses:
+        "409": { description: oauth_not_configured }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
   /api/migration/jobs/{job_id}/report:
     parameters:
       - { $ref: "#/components/parameters/JobId" }
@@ -344,6 +405,7 @@ paths:
           content:
             application/json: { schema: { $ref: "#/components/schemas/MigrationReport" } }
             text/csv: { schema: { type: string } }
+        "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
   /api/migration/contacts/imports:
     post:
       x-permission: contacts.import
@@ -623,21 +685,29 @@ components:
         contacts:
           type: array
           maxItems: 5000
+          description: |
+            Einträge im Format MigrationContactsDirectItem. Andere Einträge (kein Objekt, ungültige E-Mail, Werte kein Text oder
+            länger als 1000 Zeichen, Dublette) lehnen die Anfrage nicht ab, sondern erscheinen im Bericht unter skipped.
+            Längere Texte werden auf die genannte Länge gekürzt.
           items:
-            type: object
-            required: [email]
-            properties:
-              email: { type: string }
-              first_name: { type: [string, "null"], maxLength: 80 }
-              last_name: { type: [string, "null"], maxLength: 80 }
-              salutation: { type: [string, "null"], maxLength: 80 }
-              organisation: { type: [string, "null"], maxLength: 120 }
-              title: { type: [string, "null"], maxLength: 120, description: "→ contacts.position" }
-              position: { type: [string, "null"], maxLength: 120 }
-              department: { type: [string, "null"], maxLength: 120 }
-              phone: { type: [string, "null"], maxLength: 40, description: "nur Ziffern + ( ) . / - Leerzeichen; führendes + wird 00" }
+            anyOf:
+              - { $ref: "#/components/schemas/MigrationContactsDirectItem" }
+              - { description: "sonstiger Eintrag – wird übersprungen (skipped: invalid, email_invalid, value_invalid)" }
         relationship: { enum: [member, volunteer, partner, participant, supporter, other] }
         source_note: { type: string, minLength: 3, maxLength: 200 }
+    MigrationContactsDirectItem:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string }
+        first_name: { type: [string, "null"], maxLength: 80 }
+        last_name: { type: [string, "null"], maxLength: 80 }
+        salutation: { type: [string, "null"], maxLength: 80 }
+        organisation: { type: [string, "null"], maxLength: 120 }
+        title: { type: [string, "null"], maxLength: 120, description: "→ contacts.position" }
+        position: { type: [string, "null"], maxLength: 120 }
+        department: { type: [string, "null"], maxLength: 120 }
+        phone: { type: [string, "null"], maxLength: 40, description: "nur Ziffern + ( ) . / - Leerzeichen; führendes + wird 00" }
     MigrationContactsReport:
       type: object
       required: [created, updated, unchanged, skipped]

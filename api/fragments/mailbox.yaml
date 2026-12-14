@@ -99,6 +99,7 @@ paths:
         "201": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxFolder" } } } }
         "409": { description: "`folder_exists` | `too_many_folders` (details.max)" }
         "422": { $ref: "#/components/responses/MailboxInvalid" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
   /api/mailbox/folders/{folder_id}:
     parameters: [ { $ref: "#/components/parameters/MailboxFolderId" } ]
     patch:
@@ -114,6 +115,7 @@ paths:
         "404": { $ref: "#/components/responses/MailboxNotFound" }
         "409": { description: "`folder_exists`" }
         "422": { $ref: "#/components/responses/MailboxInvalid" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
     delete:
       x-permission: inbox.write
       x-feature: none
@@ -123,6 +125,7 @@ paths:
       responses:
         "204": { description: gelöscht }
         "404": { $ref: "#/components/responses/MailboxNotFound" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
   /api/mailbox/conversations:
     get:
@@ -162,6 +165,7 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxConversation" } } } }
         "404": { $ref: "#/components/responses/MailboxNotFound" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
   /api/mailbox/conversations/{conversation_id}/restore:
     parameters: [ { $ref: "#/components/parameters/MailboxConversationId" } ]
     post:
@@ -174,6 +178,7 @@ paths:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxConversation" } } } }
         "404": { $ref: "#/components/responses/MailboxNotFound" }
         "409": { description: "`not_in_trash`" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
   /api/mailbox/conversations/{conversation_id}/custom-folder:
     parameters: [ { $ref: "#/components/parameters/MailboxConversationId" } ]
     put:
@@ -196,6 +201,7 @@ paths:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxConversation" } } } }
         "404": { description: "`not_found` (Unterhaltung oder Ordner)" }
         "422": { $ref: "#/components/responses/MailboxInvalid" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
   /api/mailbox/conversations/{conversation_id}:
     parameters: [ { $ref: "#/components/parameters/MailboxConversationId" } ]
     delete:
@@ -225,6 +231,7 @@ paths:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxBulkResult" } } } }
         "404": { description: "`not_found` (eigener Ordner bei set_custom_folder unbekannt)" }
         "422": { description: "`invalid` (mehr als 200 IDs → details.max, ungültige Aktion, `move` ohne gültigen Ordner)" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
   /api/mailbox/messages:
     get:
