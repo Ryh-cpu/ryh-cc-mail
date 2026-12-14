@@ -1,0 +1,696 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment Zusammenarbeit
+  version: 1.0.0-pilot
+  description: |
+    Fragment des Strangs Zusammenarbeit (interne Kommentare mit Erwähnungen, Benachrichtigungen, Zuweisung,
+    Bearbeitungsstatus, Verlauf, gemeinsame Entwürfe, Freigabeprozess, Änderungsabfrage). Wird vom Integrator in
+    `api/openapi.yaml` übernommen. Es gelten alle Grundregeln von dort: Sitzung per Cookie, `X-CCM-Request: 1` bei jedem
+    schreibenden Aufruf, Fehler `{ error, details? }`, Listen `{ items, next_cursor }` mit `?limit=` (max 100) und
+    `?cursor=`, Zeitangaben ISO 8601 UTC. Alle Pfade liegen unter `/api/collab/...`.
+
+    **Elemente (generischer Bezug).** Zusammenarbeit hängt an `(item_kind, item_id)`:
+    - `conversation` – Unterhaltung im Org-Posteingang (`conversation_id`), Leserecht `inbox.read`, Posteingang aktiv
+      (sonst 403 `not_available_yet`).
+    - `message` – Entwurf oder gesendete Nachricht (`message_id`), Leserecht `messages.read`.
+    - `mailbox_thread` – Faden in einem persönlichen/gemeinsamen Postfach, ID `<mailbox_id>:<thread key>`
+      (`thread key`: 1–200 Zeichen `A–Z a–z 0–9 . _ ~ @ + = -`). Heute nur Formatprüfung und `messages.read`;
+      Existenz und Postfachzugriff prüft das IMAP-Gateway, sobald es gebaut ist.
+    Unbekannte, fremde oder falsch geformte IDs → immer 404.
+
+    **Lesemodell je Element** (Feldnamen wie die Lovable-Oberfläche): `state` (open | in_progress | waiting | done),
+    `assignee_id`, `starred` (je Person), `tags[]` (Org-Schlagwörter), `snoozed_until` (je Person), `approval`
+    ({status: pending | approved | rejected, approver_id} oder null). Stern, Schlagwörter und Zurückstellen gibt es nur für
+    `conversation` (Postfach-Fäden: Webmail-Strang); abgelaufene Zurückstellungen hebt eine Worker-Runde auf (1 Min.).
+
+    **Interne Kommentare** werden nie versendet und nie in eine Mail übernommen. Eingabe Markdown-lite
+    (`**fett**`, `*kursiv*`, `` `Code` ``, `[Text](https://…)`, nackte https-Links, Listen mit `- `, Absätze,
+    Erwähnung `@[<user_id>]` – die Oberfläche fügt dieses Token aus der Erwähnungsauswahl ein). Der Server liefert
+    `body_html` bereinigt (nur p, br, strong, em, code, a[href http/https], ul, li, span.mention[data-user-id]).
+    Erwähnungen kommen aus den Tokens im Text **und/oder** aus `mentions[]` (Liste von user_id, wie Lovable sie sendet):
+    nur aktive Mitglieder der eigenen Organisation (sonst 422 `invalid`,
+    `details.fields.body = mention_invalid`, `details.invalid_mentions`), höchstens 20. Bearbeiten/Löschen nur eigene
+    Kommentare und nur 15 Minuten nach dem Anlegen (danach 409 `edit_window_closed`); frühere Fassungen bleiben im
+    Verlauf (`/history`: Autorin und `org.audit`).
+
+    **Benachrichtigungseinstellungen** je Person und Organisation: `GET/PUT /api/collab/notification-prefs`
+    {new_mail, mentions, assignments, campaign_done, digest} (Tabelle ccm.notification_prefs, eine Quelle auch für Webmail).
+    `mentions=false` unterdrückt mention, `assignments=false` unterdrückt assignment, status_change, comment_on_assigned.
+    new_mail, campaign_done und digest werden gespeichert; ihre Erzeuger folgen (Zusammenfassung wird noch nicht versendet).
+
+    **Benachrichtigungen** je Person, Kanal heute nur in der App: `mention`, `assignment`, `status_change`,
+    `approval_request`, `approval_decision` (`data.decision` = approved | rejected | cancelled, bei cancelled
+    `data.reason` = edited | sent | trashed), `comment_on_assigned`. Nie an die handelnde Person. Keine Inhalte in
+    `data` (nur IDs/Werte); Titel kommt als `item_title`. Gelesene werden nach 90 Tagen, alle nach 180 Tagen gelöscht.
+    E-Mail-Zusammenfassung: später (`/api/collab/settings` → `email_digest.enabled = false`).
+
+    **Freigabeprozess.** Einstellung `require_approval_for`:
+    `none` | `all_external` (mindestens ein Empfänger außerhalb der Absender-/Antwortdomains der Organisation und kein
+    aktives Mitglied) | `marketing_only` (Klassifizierung marketing oder personalisierter Serienversand `mode: individual`)
+    | `role_sender` (jede Sendung von Personen mit Rolle sender). Zusätzlich kann jede Person mit `messages.send` eine
+    Freigabe **freiwillig** anfragen: `POST /api/collab/items/message/{id}/approval` {approver_id?, note?} (rule `requested`;
+    die aktuellen Hinweise der Vorabprüfung gelten als zur Freigabe vorgelegt). `approver_id` = gewünschte freigebende
+    Person (nur sie wird benachrichtigt; entscheiden dürfen alle Freigebenden). Freigebende = owner/admin (`approvals.decide`) und
+    zusätzlich `approver_ids`. `approvers_exempt` (Standard true): Freigebende brauchen selbst keine Freigabe; bei
+    false brauchen auch sie eine – nie die eigene (403 `forbidden`, `reason: own_request`).
+    `POST /api/messages/{id}/send` antwortet bei Freigabepflicht (nach bestandener Vorabprüfung) mit
+    **202 `SendApprovalPending`** statt zu senden. Gleicher `Idempotency-Key` = gleiche Anfrage (`replay: true`);
+    anderer Schlüssel bei offener Anfrage → 409 `approval_pending` (`details.approval_id`); Schlüssel einer
+    abgelehnten/abgebrochenen Anfrage → 409 `approval_closed`. Jede Änderung der Nachricht (PATCH, Papierkorb, Versand auf
+    anderem Weg) bricht offene Anfragen ab. Freigeben reiht sofort ein: ccm.enqueue_message mit dem ursprünglichen
+    Schlüssel und den Bestätigungsdaten der Anfrage, im Namen der anfragenden Person (ihre Rechte/Limits). Vorher wird
+    dieselbe Vorabprüfung wie bei /send erneut ausgeführt: Blocker → 422 `send_blocked`, neue Warnungen → 409
+    `confirm_mismatch` (Anfrage bleibt offen); Inhalt geändert → 409 `approval_stale` (Anfrage abgebrochen).
+    `POST /api/messages/{id}/schedule` mit Freigabepflicht → 409 `approval_required` (geplanter Versand mit Freigabe folgt).
+
+    **Gemeinsame Entwürfe.** Teilen mit bestimmten Mitgliedern: `PUT …/share {user_ids[]}` ersetzt die Liste, `[]` = nicht
+    geteilt. Fremde Entwürfe darf nur bearbeiten, wer in `user_ids` steht (`PATCH /api/messages/{id}` → 403
+    `draft_not_shared`). Weiche Sperre: wer bearbeitet, hält per
+    `POST …/lock` (alle 30 s erneuern, verfällt nach 120 s); fremde aktive Sperre → `PATCH /api/messages/{id}` und
+    `POST …/lock` 409 `draft_locked` (`details.lock.user`, `details.lock.expires_at`), `force: true` übernimmt.
+    Gleichzeitige Änderungen schützt weiterhin `version` (409 `version_conflict`).
+    `last_edited_by` setzt PATCH /api/messages/{id}.
+
+    **Echtzeit: Polling statt SSE.** Die API läuft synchron im Threadpool; dauerhaft offene SSE-Verbindungen würden je
+    Browser-Tab einen Worker-Thread binden. Daher `GET /api/collab/changes?since=<cursor>` alle `poll_after_s`
+    (15 s; im Hintergrund-Tab 60 s). Antwort `cursor` beim nächsten Aufruf als `since` mitgeben. Einträge können wegen
+    10 s Überlappung doppelt kommen. SSE/WebSocket kann später ergänzt werden, ohne diesen Vertrag zu ändern.
+
+    **Rechte:** `collab.comment` (owner, admin, sender), `collab.assign` (owner, admin, sender; auch Status),
+    `approvals.decide` (owner, admin), Einstellungen `org.settings`. Betrachter (viewer) lesen Kommentare, Verlauf,
+    Zustand. Teilen eines Entwurfs: Erstellerin oder owner/admin (mit `messages.write`).
+paths:
+  /api/collab/members:
+    get:
+      tags: [collab]
+      summary: Aktive Mitglieder für Erwähnungsauswahl und Zuweisung (alle Rollen; ohne E-Mail-Adressen).
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/CollabMember" } }, next_cursor: { type: "null" } } } } } }
+
+  /api/collab/settings:
+    get:
+      tags: [collab]
+      summary: Freigabeeinstellungen und Kennwerte (Polling, Sperrdauer, Bearbeitungsfenster). Alle Rollen.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabSettings" } } } }
+    put:
+      tags: [collab]
+      summary: Freigabeeinstellungen ändern (org.settings). Nur gesendete Felder ändern sich.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                require_approval_for: { type: string, enum: [none, all_external, marketing_only, role_sender] }
+                approver_ids: { type: array, maxItems: 50, items: { type: string, format: uuid } }
+                approvers_exempt: { type: boolean }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabSettings" } } } }
+        "403": { description: "`forbidden`" }
+        "422": { description: "`invalid` (fields.require_approval_for | approver_ids = invalid | not_a_member)" }
+
+  /api/collab/summary:
+    get:
+      tags: [collab]
+      summary: Zähler für Navigation und Glocke.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabSummary" } } } }
+
+  /api/collab/items:
+    get:
+      tags: [collab]
+      summary: Arbeitslisten („Mir zugewiesen“, „Nicht zugewiesen“, nach Status).
+      parameters:
+        - { name: kind, in: query, schema: { type: string, enum: [conversation, message, mailbox_thread], default: conversation } }
+        - { name: assigned, in: query, description: "me | none | any | <user_id>", schema: { type: string, default: any } }
+        - { name: state, in: query, description: "Komma-Liste aus open,in_progress,waiting,done oder `active` (alles außer done); Alias `status`", schema: { type: string } }
+        - { name: starred, in: query, description: "nur conversation: eigene Sterne", schema: { type: boolean } }
+        - { name: tag, in: query, description: "nur conversation: Schlagwort", schema: { type: string } }
+        - { name: snoozed, in: query, description: "nur conversation: exclude (Standard, eigene Zurückstellungen ausblenden) | only | include", schema: { type: string, enum: [exclude, only, include] } }
+        - { name: folder, in: query, description: "conversation: inbox|archive|spam (Standard inbox); message: drafts|outbox|sent|failed", schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, maximum: 100 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/CollabListItem" } }, next_cursor: { type: [string, "null"] } } } } } }
+        "403": { description: "`forbidden` | `not_available_yet` (Posteingang aus)" }
+        "422": { description: "`invalid`" }
+
+  /api/collab/items/{kind}/{item_id}:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { type: string, enum: [conversation, message, mailbox_thread] } }
+      - { name: item_id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [collab]
+      summary: Zusammenarbeitszustand eines Elements (Status, Zuweisung, Kommentaranzahl, offene Freigabe).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabItemState" } } } }
+        "404": { description: "`not_found`" }
+
+  /api/collab/items/{kind}/{item_id}/assignment:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { type: string } }
+      - { name: item_id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [collab]
+      summary: Zuweisen (aktives Mitglied) oder Zuweisung aufheben (null). Recht collab.assign. Benachrichtigt die neue Person.
+      requestBody: { content: { application/json: { schema: { type: object, required: [assignee_id], properties: { assignee_id: { type: [string, "null"], format: uuid } } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabItemState" } } } }
+        "403": { description: "`forbidden`" }
+        "404": { description: "`not_found`" }
+        "422": { description: "`invalid` (fields.assignee_id = required | invalid | not_a_member)" }
+
+  /api/collab/items/{kind}/{item_id}/state:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { type: string } }
+      - { name: item_id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [collab]
+      summary: Bearbeitungsstatus setzen. Recht collab.assign. Alias-Pfad …/status und Alias-Feld `status` werden angenommen.
+      requestBody: { content: { application/json: { schema: { type: object, required: [state], properties: { state: { type: string, enum: [open, in_progress, waiting, done] } } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabItemState" } } } }
+        "422": { description: "`invalid` (fields.state)" }
+
+  /api/collab/items/{kind}/{item_id}/star:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { type: string, enum: [conversation] } }
+      - { name: item_id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [collab]
+      summary: Persönlicher Stern (nur conversation, alle Rollen mit Leserecht).
+      requestBody: { content: { application/json: { schema: { type: object, required: [starred], properties: { starred: { type: boolean } } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabItemState" } } } }
+        "422": { description: "`invalid` (fields.starred | fields.kind = conversation_only)" }
+
+  /api/collab/items/{kind}/{item_id}/tags:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { type: string, enum: [conversation] } }
+      - { name: item_id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [collab]
+      summary: Org-Schlagwörter setzen (ersetzt die Liste; max. 20, je 1–40 Zeichen, ohne Komma; doppelte ohne Groß/Klein entfernt). Recht collab.assign.
+      requestBody: { content: { application/json: { schema: { type: object, required: [tags], properties: { tags: { type: array, maxItems: 20, items: { type: string, maxLength: 40 } } } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabItemState" } } } }
+        "422": { description: "`invalid` (fields.tags | fields.kind = conversation_only)" }
+
+  /api/collab/items/{kind}/{item_id}/snooze:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { type: string, enum: [conversation] } }
+      - { name: item_id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [collab]
+      summary: Persönlich zurückstellen bis snoozed_until (Zukunft, höchstens 366 Tage, mit Zeitzone) oder null = zurückholen.
+      requestBody: { content: { application/json: { schema: { type: object, required: [snoozed_until], properties: { snoozed_until: { type: [string, "null"], format: date-time } } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabItemState" } } } }
+        "422": { description: "`invalid` (fields.snoozed_until = required | invalid | out_of_range; fields.kind = conversation_only)" }
+
+  /api/collab/items/{kind}/{item_id}/approval:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { type: string, enum: [message] } }
+      - { name: item_id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [collab]
+      summary: Freigabe für einen Entwurf anfragen (messages.send). Optionaler Header Idempotency-Key (uuid) = gleiche Anfrage bei Wiederholung.
+      requestBody: { content: { application/json: { schema: { type: object, properties: { approver_id: { type: [string, "null"], format: uuid }, note: { type: [string, "null"], maxLength: 2000 } } } } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabApproval" } } } }
+        "403": { description: "`forbidden`" }
+        "409": { description: "`approval_pending` | `approval_closed` | `not_a_draft` | `version_conflict`" }
+        "422": { description: "`invalid` (fields.approver_id = invalid | not_an_approver; fields.note; fields.kind = message_only) | `send_blocked`" }
+
+  /api/collab/items/{kind}/{item_id}/comments:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { type: string } }
+      - { name: item_id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [collab]
+      summary: Interne Kommentare, älteste zuerst; next_cursor holt die folgenden. Gelöschte erscheinen als Platzhalter.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, maximum: 100 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/CollabComment" } }, next_cursor: { type: [string, "null"] } } } } } }
+    post:
+      tags: [collab]
+      summary: Kommentar anlegen (collab.comment). Benachrichtigt Erwähnte und die zugewiesene Person.
+      requestBody: { content: { application/json: { schema: { type: object, required: [body], properties: { body: { type: string, maxLength: 10000 } } } } } }
+      responses:
+        "201": { content: { application/json: { schema: { allOf: [ { $ref: "#/components/schemas/CollabComment" }, { type: object, properties: { notified: { type: integer } } } ] } } } }
+        "422": { description: "`invalid` (fields.body = required | invalid | mention_invalid | too_many_mentions; details.invalid_mentions)" }
+        "429": { description: "`rate_limited` (120 Kommentare/Stunde/Person)" }
+
+  /api/collab/comments/{comment_id}:
+    parameters:
+      - { name: comment_id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [collab]
+      summary: Eigenen Kommentar bearbeiten (≤ 15 Min. nach Anlegen). Neu Erwähnte werden benachrichtigt.
+      requestBody: { content: { application/json: { schema: { type: object, required: [body, version], properties: { body: { type: string }, version: { type: integer } } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabComment" } } } }
+        "403": { description: "`forbidden` (reason not_author)" }
+        "409": { description: "`edit_window_closed` | `version_conflict`" }
+    delete:
+      tags: [collab]
+      summary: Eigenen Kommentar löschen (≤ 15 Min.). Platzhalter bleibt, frühere Fassung im Verlauf.
+      responses:
+        "204": { description: gelöscht }
+        "409": { description: "`edit_window_closed`" }
+
+  /api/collab/comments/{comment_id}/history:
+    get:
+      tags: [collab]
+      summary: Frühere Fassungen (Autorin oder org.audit).
+      parameters:
+        - { name: comment_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabCommentHistory" } } } }
+        "403": { description: "`forbidden`" }
+
+  /api/collab/items/{kind}/{item_id}/timeline:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { type: string } }
+      - { name: item_id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [collab]
+      summary: Einheitlicher Verlauf (neueste zuerst; Alias-Pfad …/history; jeder Eintrag hat id, actor, action, at) aus Kommentaren, Zuweisung, Status, Freigaben, Entwurfsereignissen und Mail-Ereignissen. Nur lesen, nur ergänzt.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, maximum: 100 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/CollabTimelineEntry" } }, next_cursor: { type: [string, "null"] } } } } } }
+
+  /api/collab/notifications:
+    get:
+      tags: [collab]
+      summary: Eigene Benachrichtigungen, neueste zuerst.
+      parameters:
+        - { name: unread, in: query, schema: { type: boolean } }
+        - { name: limit, in: query, schema: { type: integer, maximum: 100, default: 30 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/CollabNotification" } }, next_cursor: { type: [string, "null"] } } } } } }
+
+  /api/collab/notifications/unread-count:
+    get:
+      tags: [collab]
+      summary: Zahl ungelesener Benachrichtigungen (Glocke).
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { unread: { type: integer } } } } } }
+
+  /api/collab/notifications/read:
+    post:
+      tags: [collab]
+      summary: Als gelesen markieren ({ids} oder {all:true}); {ids, read:false} setzt auf ungelesen. Fremde IDs wirken nicht.
+      requestBody: { content: { application/json: { schema: { type: object, properties: { ids: { type: array, minItems: 1, maxItems: 200, items: { type: string, format: uuid } }, all: { type: boolean }, read: { type: boolean, default: true } } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { changed: { type: integer }, unread: { type: integer } } } } } }
+
+  /api/collab/notification-prefs:
+    get:
+      tags: [collab]
+      summary: Eigene Benachrichtigungseinstellungen (Standard alles an außer digest).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabNotificationPrefs" } } } }
+    put:
+      tags: [collab]
+      summary: Einstellungen ändern (nur gesendete Felder).
+      requestBody: { content: { application/json: { schema: { type: object, minProperties: 1, properties: { new_mail: { type: boolean }, mentions: { type: boolean }, assignments: { type: boolean }, campaign_done: { type: boolean }, digest: { type: boolean } } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabNotificationPrefs" } } } }
+        "422": { description: "`invalid`" }
+
+  /api/collab/drafts:
+    get:
+      tags: [collab]
+      summary: Geteilte Entwürfe, die mit mir geteilt sind oder die ich geteilt habe.
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/CollabSharedDraft" } }, next_cursor: { type: [string, "null"] } } } } } }
+
+  /api/collab/drafts/{message_id}:
+    get:
+      tags: [collab]
+      summary: Zusammenarbeitszustand eines Entwurfs (geteilt, Sperre, zuletzt bearbeitet von, Freigabepflicht, letzte Freigabe).
+      parameters:
+        - { name: message_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabDraftState" } } } }
+
+  /api/collab/drafts/{message_id}/share:
+    put:
+      tags: [collab]
+      summary: Mit bestimmten Mitgliedern teilen (ersetzt die Liste; [] = nicht geteilt). Erstellerin oder owner/admin.
+      parameters:
+        - { name: message_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody: { content: { application/json: { schema: { type: object, required: [user_ids], properties: { user_ids: { type: array, maxItems: 50, items: { type: string, format: uuid } } } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabDraftState" } } } }
+        "403": { description: "`forbidden` (reason not_creator)" }
+        "422": { description: "`invalid` (fields.user_ids = required | invalid | not_a_member; details.invalid_user_ids)" }
+        "409": { description: "`not_a_draft`" }
+
+  /api/collab/drafts/{message_id}/lock:
+    parameters:
+      - { name: message_id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [collab]
+      summary: Weiche Sperre holen/verlängern (Lebenszeichen alle 30 s, verfällt nach 120 s). force=true übernimmt fremde Sperre.
+      requestBody: { content: { application/json: { schema: { type: object, properties: { force: { type: boolean } } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabDraftState" } } } }
+        "403": { description: "`draft_not_shared` | `forbidden`" }
+        "409": { description: "`draft_locked` (details.lock) | `not_a_draft`" }
+    delete:
+      tags: [collab]
+      summary: Eigene Sperre freigeben (fremde bleiben unverändert).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabDraftState" } } } }
+
+  /api/collab/approvals:
+    get:
+      tags: [collab]
+      summary: Freigabeanfragen. scope to_decide (Freigebende; fremde Anfragen) | mine | all (Freigebende oder org.audit).
+      parameters:
+        - { name: scope, in: query, schema: { type: string, enum: [to_decide, mine, all], default: to_decide } }
+        - { name: status, in: query, description: "Komma-Liste pending,approved,rejected,cancelled,withdrawn oder any", schema: { type: string, default: pending } }
+        - { name: limit, in: query, schema: { type: integer, maximum: 100 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/CollabApproval" } }, next_cursor: { type: [string, "null"] } } } } } }
+        "403": { description: "`forbidden`" }
+
+  /api/collab/approvals/{approval_id}:
+    get:
+      tags: [collab]
+      parameters:
+        - { name: approval_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabApproval" } } } }
+
+  /api/collab/approvals/{approval_id}/approve:
+    post:
+      tags: [collab]
+      summary: Freigeben und sofort einreihen (siehe Beschreibung oben).
+      parameters:
+        - { name: approval_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody: { content: { application/json: { schema: { type: object, properties: { comment: { type: string, maxLength: 2000 } } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabApproval" } } } }
+        "403": { description: "`forbidden` (kein Freigaberecht oder reason own_request)" }
+        "409": { description: "`approval_not_pending` | `approval_stale` | `confirm_mismatch`" }
+        "422": { description: "`send_blocked` (details.blockers wie /check)" }
+        "429": { description: "`limit_reached` (Limits der anfragenden Person/Organisation)" }
+
+  /api/collab/approvals/{approval_id}/reject:
+    post:
+      tags: [collab]
+      summary: Ablehnen mit Begründung (Pflicht, Text).
+      parameters:
+        - { name: approval_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody: { content: { application/json: { schema: { type: object, required: [comment], properties: { comment: { type: string, minLength: 1, maxLength: 2000 } } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabApproval" } } } }
+        "409": { description: "`approval_not_pending`" }
+        "422": { description: "`invalid` (fields.comment = required | invalid)" }
+
+  /api/collab/approvals/{approval_id}/withdraw:
+    post:
+      tags: [collab]
+      summary: Eigene offene Anfrage zurückziehen.
+      parameters:
+        - { name: approval_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabApproval" } } } }
+        "403": { description: "`forbidden`" }
+        "409": { description: "`approval_not_pending`" }
+
+  /api/collab/changes:
+    get:
+      tags: [collab]
+      summary: Änderungen seit `since` (Polling, siehe Beschreibung). Ohne/zu altes since → reset=true (alles neu laden).
+      parameters:
+        - { name: since, in: query, schema: { type: string, format: date-time } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabChanges" } } } }
+        "422": { description: "`invalid` (fields.since)" }
+        "429": { description: "`rate_limited`" }
+
+  # ---- Änderungen an bestehenden Endpunkten (docs/patches/collab-send-approval.patch)
+  /api/messages/{message_id}/send:
+    post:
+      tags: [messages]
+      summary: "Ergänzung: bei Freigabepflicht 202 SendApprovalPending statt Versand."
+      responses:
+        "202":
+          description: Eingereiht (Message wie bisher) oder Freigabe angefragt (SendApprovalPending).
+          content: { application/json: { schema: { oneOf: [ { $ref: "#/components/schemas/SendApprovalPending" }, { type: object, description: "Message (unverändert, siehe openapi.yaml)" } ] } } }
+        "409": { description: "zusätzlich `approval_pending` (details.approval_id) | `approval_closed` (details.approval_id, status)" }
+
+components:
+  schemas:
+    CollabPerson:
+      type: [object, "null"]
+      properties:
+        user_id: { type: string, format: uuid }
+        display_name: { type: [string, "null"] }
+        active: { type: boolean, description: "false = ehemaliges Mitglied" }
+    CollabMember:
+      type: object
+      properties:
+        user_id: { type: string, format: uuid }
+        display_name: { type: string }
+        role: { type: string, enum: [owner, admin, sender, viewer] }
+        is_approver: { type: boolean }
+        is_me: { type: boolean }
+    CollabSettings:
+      type: object
+      properties:
+        require_approval_for: { type: string, enum: [none, all_external, marketing_only, role_sender] }
+        approvers_exempt: { type: boolean }
+        approver_ids: { type: array, items: { type: string, format: uuid } }
+        approvers: { type: array, items: { type: object, properties: { user_id: { type: string }, display_name: { type: string }, role: { type: string } } } }
+        me_is_approver: { type: boolean }
+        applies_to_me: { type: string, enum: [never, always, depends] }
+        updated_at: { type: [string, "null"], format: date-time }
+        realtime: { type: object, properties: { mode: { type: string, enum: [polling] }, poll_after_s: { type: integer } } }
+        lock_ttl_s: { type: integer }
+        comment_edit_window_s: { type: integer }
+        email_digest: { type: object, properties: { enabled: { type: boolean }, reason: { type: [string, "null"] } } }
+    CollabSummary:
+      type: object
+      properties:
+        assigned_to_me_active: { type: integer }
+        assigned_to_me_done: { type: integer }
+        unassigned_inbox_active: { type: [integer, "null"], description: "null ohne inbox.read oder Posteingang aus" }
+        notifications_unread: { type: integer }
+        approvals_to_decide: { type: [integer, "null"], description: "null = keine Freigebende" }
+        my_approvals_pending: { type: integer }
+    CollabItemState:
+      type: object
+      properties:
+        item_kind: { type: string, enum: [conversation, message, mailbox_thread] }
+        item_id: { type: string }
+        state: { type: string, enum: [open, in_progress, waiting, done] }
+        assignee_id: { type: [string, "null"], format: uuid }
+        starred: { type: boolean, description: "je Person; nur conversation" }
+        tags: { type: array, items: { type: string } }
+        snoozed_until: { type: [string, "null"], format: date-time, description: "je Person; nur conversation" }
+        approval:
+          type: [object, "null"]
+          description: "letzte Anfrage (bei conversation: der neuesten Antwort); cancelled/withdrawn = null"
+          properties:
+            approval_id: { type: string, format: uuid }
+            message_id: { type: string, format: uuid }
+            status: { type: string, enum: [pending, approved, rejected] }
+            approver_id: { type: [string, "null"], format: uuid, description: "entschieden von, sonst gewünschte freigebende Person" }
+            requested_by: { $ref: "#/components/schemas/CollabPerson" }
+            requested_at: { type: string, format: date-time }
+            note: { type: [string, "null"] }
+        assignee: { $ref: "#/components/schemas/CollabPerson" }
+        assigned_by: { $ref: "#/components/schemas/CollabPerson" }
+        assigned_at: { type: [string, "null"], format: date-time }
+        state_changed_by: { $ref: "#/components/schemas/CollabPerson" }
+        state_changed_at: { type: [string, "null"], format: date-time }
+        comment_count: { type: integer }
+        updated_at: { type: [string, "null"], format: date-time }
+    CollabListItem:
+      type: object
+      description: "Gemeinsame Felder; conversation zusätzlich last_from, snippet, unread; message zusätzlich state, mode, created_by."
+      properties:
+        item_kind: { type: string }
+        item_id: { type: string }
+        title: { type: [string, "null"] }
+        at: { type: string, format: date-time }
+        state: { type: string, enum: [open, in_progress, waiting, done] }
+        assignee_id: { type: [string, "null"], format: uuid }
+        assignee: { $ref: "#/components/schemas/CollabPerson" }
+        starred: { type: boolean }
+        tags: { type: array, items: { type: string } }
+        snoozed_until: { type: [string, "null"], format: date-time }
+        last_from: { type: string }
+        snippet: { type: string }
+        unread: { type: boolean }
+        state: { type: string }
+        mode: { type: string }
+        created_by: { type: string, format: uuid }
+    CollabComment:
+      type: object
+      properties:
+        comment_id: { type: string, format: uuid }
+        item_kind: { type: string }
+        item_id: { type: string }
+        author: { $ref: "#/components/schemas/CollabPerson" }
+        author_id: { type: string, format: uuid }
+        body: { type: string, description: "Quelltext (wie gesendet)" }
+        body_md: { type: string, description: "gleich body (Markdown-lite mit @[user_id])" }
+        body_html: { type: string, description: "bereinigt; nur in einem Container ohne Skripte rendern" }
+        mentions: { type: array, items: { type: string, format: uuid } }
+        mentioned: { type: array, items: { $ref: "#/components/schemas/CollabPerson" } }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        edited_at: { type: [string, "null"], format: date-time }
+        deleted: { type: boolean }
+        deleted_at: { type: [string, "null"], format: date-time }
+        editable_until: { type: [string, "null"], format: date-time }
+        can_edit: { type: boolean }
+        internal: { type: boolean, const: true }
+    CollabCommentHistory:
+      type: object
+      properties:
+        comment_id: { type: string }
+        current: { type: object, properties: { version: { type: integer }, deleted: { type: boolean } } }
+        items: { type: array, items: { type: object, properties: { version: { type: integer }, body_md: { type: string }, body_html: { type: string }, change: { type: string, enum: [edit, delete] }, changed_by: { $ref: "#/components/schemas/CollabPerson" }, changed_at: { type: string, format: date-time } } } }
+    CollabTimelineEntry:
+      type: object
+      properties:
+        id: { type: string }
+        key: { type: string, description: "gleich id" }
+        at: { type: string, format: date-time }
+        action: { type: string, description: "gleich type" }
+        type:
+          type: string
+          enum: [comment, comment_edited, comment_deleted, assigned, unassigned, status, approval_requested, approval_approved,
+                 approval_rejected, approval_cancelled, approval_withdrawn, draft_shared, draft_unshared, draft_lock_taken,
+                 tags, draft_created, mail_received, mail_sent, mail_queued]
+        actor: { $ref: "#/components/schemas/CollabPerson" }
+        data:
+          type: object
+          description: |
+            assigned/unassigned: {from: Person|null, to: Person|null}; status: {from, to}; tags: {added[], removed[]};
+            draft_shared/draft_unshared: {count}; comment*: {comment_id};
+            approval_*: {approval_id, rule?, reason?}; mail_received: {inbound_id, from: {name, email}};
+            mail_sent (conversation): {message_id, state}; mail_sent (message): {by_status, last_sent_at}; mail_queued: {state}.
+        comment: { type: [object, "null"], properties: { body_html: { type: string }, deleted: { type: boolean } } }
+    CollabNotification:
+      type: object
+      properties:
+        notification_id: { type: string, format: uuid }
+        kind: { type: string, enum: [mention, assignment, status_change, approval_request, approval_decision, comment_on_assigned] }
+        item_kind: { type: string }
+        item_id: { type: string }
+        item_title: { type: [string, "null"] }
+        actor: { $ref: "#/components/schemas/CollabPerson" }
+        data: { type: object, description: "comment_id | from/to | approval_id, rule, decision, reason" }
+        created_at: { type: string, format: date-time }
+        read_at: { type: [string, "null"], format: date-time }
+    CollabDraftLock:
+      type: [object, "null"]
+      properties:
+        user: { $ref: "#/components/schemas/CollabPerson" }
+        acquired_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        mine: { type: boolean }
+    CollabDraftState:
+      type: object
+      properties:
+        message_id: { type: string, format: uuid }
+        state: { type: string }
+        version: { type: integer }
+        subject: { type: string }
+        created_by: { $ref: "#/components/schemas/CollabPerson" }
+        updated_at: { type: string, format: date-time }
+        last_edited_by: { $ref: "#/components/schemas/CollabPerson" }
+        shared: { type: boolean, description: "user_ids nicht leer" }
+        user_ids: { type: array, items: { type: string, format: uuid } }
+        shared_with: { type: array, items: { $ref: "#/components/schemas/CollabPerson" } }
+        shared_by: { $ref: "#/components/schemas/CollabPerson" }
+        shared_at: { type: [string, "null"], format: date-time }
+        lock: { $ref: "#/components/schemas/CollabDraftLock" }
+        can_edit: { type: boolean }
+        can_share: { type: boolean }
+        approval_required: { type: [string, "null"], enum: [all_external, marketing_only, role_sender, null], description: "Regel, die für einen Versand durch mich jetzt greifen würde" }
+        latest_approval: { type: [object, "null"], properties: { approval_id: { type: string }, status: { type: string }, requested_by: { $ref: "#/components/schemas/CollabPerson" }, requested_at: { type: string, format: date-time } } }
+    CollabSharedDraft:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, description: "Betreff" }
+        display_name: { type: [string, "null"], description: "Name der Erstellerin" }
+        user_ids: { type: array, items: { type: string, format: uuid } }
+        message_id: { type: string, format: uuid }
+        subject: { type: string }
+        mode: { type: string }
+        version: { type: integer }
+        created_by: { $ref: "#/components/schemas/CollabPerson" }
+        last_edited_by: { $ref: "#/components/schemas/CollabPerson" }
+        shared_by: { $ref: "#/components/schemas/CollabPerson" }
+        shared_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        locked_by: { $ref: "#/components/schemas/CollabPerson" }
+    CollabApproval:
+      type: object
+      properties:
+        approval_id: { type: string, format: uuid }
+        message_id: { type: string, format: uuid }
+        rule: { type: string, enum: [all_external, marketing_only, role_sender, requested] }
+        status: { type: string, enum: [pending, approved, rejected, cancelled, withdrawn] }
+        requested_by: { $ref: "#/components/schemas/CollabPerson" }
+        requested_at: { type: string, format: date-time }
+        approver_id: { type: [string, "null"], format: uuid, description: "entschieden von, sonst gewünschte freigebende Person" }
+        requested_approver: { $ref: "#/components/schemas/CollabPerson" }
+        note: { type: [string, "null"], description: "Notiz der anfragenden Person (reiner Text)" }
+        decided_by: { $ref: "#/components/schemas/CollabPerson" }
+        decided_at: { type: [string, "null"], format: date-time }
+        decision_comment: { type: [string, "null"], description: "reiner Text" }
+        cancel_reason: { type: [string, "null"], enum: [edited, sent, trashed, null] }
+        executed_at: { type: [string, "null"], format: date-time }
+        result_state: { type: [string, "null"], description: "Zustand nach Einreihen (queued)" }
+        confirm: { type: object, properties: { version: { type: integer }, recipient_count: { type: integer }, classification: { type: string }, accept_warnings: { type: array, items: { type: string } } } }
+        message: { type: object, properties: { subject: { type: [string, "null"] }, mode: { type: [string, "null"] }, classification: { type: [string, "null"] }, state: { type: [string, "null"] }, version: { type: [integer, "null"] } } }
+        still_valid: { type: [boolean, "null"], description: "nur bei pending: Nachricht seit der Anfrage unverändert" }
+        can_decide: { type: boolean }
+        can_withdraw: { type: boolean }
+    CollabNotificationPrefs:
+      type: object
+      properties:
+        new_mail: { type: boolean }
+        mentions: { type: boolean }
+        assignments: { type: boolean }
+        campaign_done: { type: boolean }
+        digest: { type: boolean }
+        updated_at: { type: [string, "null"], format: date-time }
+    SendApprovalPending:
+      type: object
+      required: [status, approval_id]
+      properties:
+        status: { type: string, const: approval_pending }
+        approval_id: { type: string, format: uuid }
+        rule: { type: string, enum: [all_external, marketing_only, role_sender] }
+        replay: { type: boolean }
+        message_id: { type: string, format: uuid }
+    CollabChanges:
+      type: object
+      properties:
+        cursor: { type: string, format: date-time, description: "beim nächsten Aufruf als since" }
+        reset: { type: boolean }
+        items: { type: array, items: { type: object, properties: { item_kind: { type: string }, item_id: { type: string }, at: { type: string, format: date-time }, kinds: { type: array, items: { type: string } } } } }
+        drafts: { type: array, items: { type: object, properties: { message_id: { type: string }, at: { type: string, format: date-time }, version: { type: integer } } } }
+        notifications_unread: { type: integer }
+        new_notifications: { type: boolean }
+        approvals_to_decide: { type: [integer, "null"] }
+        poll_after_s: { type: integer }

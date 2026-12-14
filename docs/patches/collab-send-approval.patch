@@ -1,0 +1,45 @@
+diff --git a/core/ccm/app.py b/core/ccm/app.py
+index de746d6..a9e2b04 100644
+--- a/core/ccm/app.py
++++ b/core/ccm/app.py
+@@ -878,7 +878,10 @@ def messages_patch(req: Request, message_id: uuid.UUID, raw: bytes = Depends(raw
+             raise Fail(409, "not_a_draft")
+         if m["version"] != d["version"]:
+             raise Fail(409, "version_conflict")
+-        sets: dict = {}
++        # Zusammenarbeit (docs/patches/collab-send-approval.patch): fremde Entwürfe nur, wenn geteilt; fremde Sperre -> 409
++        from .r_collab import draft_edit_guard
++        draft_edit_guard(cur, c, m)
++        sets: dict = {"last_edited_by": c["user_id"]}
+         if "classification" in d:
+             if d["classification"] not in (None, "regular", "marketing"):
+                 raise Fail(422, "invalid", {"fields": {"classification": "invalid"}})
+@@ -1105,6 +1108,12 @@ def messages_send(req: Request, message_id: uuid.UUID, idempotency_key: str = He
+             open_w = {w_["code"] for w_ in chk["warnings"]} - accepted
+             if open_w:
+                 raise Fail(409, "confirm_mismatch", {"unaccepted_warnings": sorted(open_w)})
++            # Freigabeprozess (Strang Zusammenarbeit): verlangt die Organisation eine Freigabe, entsteht eine Anfrage statt
++            # des Versands (gleicher Idempotency-Key = gleiche Anfrage). Versand erst bei Freigabe über ccm.enqueue_message.
++            from .r_collab import approval_gate
++            pend = approval_gate(cur, c, m, idem, conf, sorted(accepted), fp, req)
++            if pend:
++                return JSONResponse(pend, status_code=202)
+         cur.execute("SELECT ccm.enqueue_message(%s,%s,%s,%s,%s,%s,%s,%s,%s) AS r",
+                     (c["org_id"], c["user_id"], message_id, idem, conf["version"], conf["recipient_count"], conf["classification"],
+                      fp, ip_prefix(client_ip(req))))
+diff --git a/core/ccm/r_campaigns.py b/core/ccm/r_campaigns.py
+index 8b70ce0..d093070 100644
+--- a/core/ccm/r_campaigns.py
++++ b/core/ccm/r_campaigns.py
+@@ -563,6 +563,11 @@ def messages_schedule(req: Request, message_id: uuid.UUID, idempotency_key: str
+             open_w = {w_["code"] for w_ in chk["warnings"]} - accepted
+             if open_w:
+                 raise Fail(409, "confirm_mismatch", {"unaccepted_warnings": sorted(open_w)})
++            # Freigabeprozess (Strang Zusammenarbeit): geplanter Versand mit Freigabe folgt später -> sofort senden (/send)
++            from .r_collab import approval_rule
++            rule = approval_rule(cur, c, message_id)
++            if rule:
++                raise Fail(409, "approval_required", {"rule": rule})
+         cur.execute("SELECT ccm.enqueue_message_at(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) AS r",
+                     (c["org_id"], c["user_id"], message_id, idem, conf["version"], conf["recipient_count"], conf["classification"],
+                      fp, ip_prefix(client_ip(req)), when))
