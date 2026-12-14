@@ -1,0 +1,16 @@
+diff --git a/deploy/Caddyfile b/deploy/Caddyfile
+index 5726c53..f4d6a88 100644
+--- a/deploy/Caddyfile
++++ b/deploy/Caddyfile
+@@ -17,8 +17,9 @@
+ 	# /brand/<org>/logo.png kommt aus der API (Mandantenlogo); /brand/<datei> sind statische Dateien der Oberfläche
+ 	@api {
+ 		# /u/* Abmeldung (One-Click), /c/* Einwilligungsbestätigung, /e/* Veranstaltungs-Rückmeldung, /f/* Anmeldeformulare
+-		# (eigene CSP inkl. frame-ancestors), /t/* /o/* Klick-/Öffnungsmessung (nur bei Opt-in): serverseitige Seiten der API
+-		path /api/* /auth/* /hooks/* /healthz /u/* /c/* /e/* /f/* /t/* /o/*
++		# (eigene CSP inkl. frame-ancestors), /t/* /o/* Klick-/Öffnungsmessung (nur bei Opt-in), /m/* Medienbibliothek (Bilder in
++		# Newslettern, unveränderlich gecacht), /p/* Umfragen, /pc/* Präferenzcenter, /archive/* Newsletter-Archiv: serverseitig aus der API
++		path /api/* /auth/* /hooks/* /healthz /u/* /c/* /e/* /f/* /t/* /o/* /m/* /p/* /pc/* /archive /archive/*
+ 	}
+ 	@orglogo path_regexp ^/brand/[a-z0-9][a-z0-9-]{1,39}/logo\.png$
+ 	# Einmalige Eingabeseite (deploy/drop/open.sh); ohne laufenden Dienst 502

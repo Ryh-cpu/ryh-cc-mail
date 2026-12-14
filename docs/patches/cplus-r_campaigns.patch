@@ -1,0 +1,100 @@
+diff --git a/core/ccm/r_campaigns.py b/core/ccm/r_campaigns.py
+index 8b70ce0..30ee4f1 100644
+--- a/core/ccm/r_campaigns.py
++++ b/core/ccm/r_campaigns.py
+@@ -16,6 +16,7 @@ from . import db, unsub
+ from .app import raw_body, LIMIT, Fail, audit, body_json, client_ip, ctx, dec_cursor, enc_cursor, lim, need
+ from .app import _check, _load_msg, _msg_out, _org_row, _logo_url, _with_custom   # gleiche Vorabprüfung/Ausgabe wie /send
+ from .security import fingerprint, ip_prefix
++from . import w_campaigns_plus as P
+ from .w_campaigns import LOCALES, pick_locale, render
+ 
+ router = APIRouter()
+@@ -83,6 +84,8 @@ def _content_fields(d: dict, errs: dict, prefix: str = "") -> dict:
+     if "subject" in d:
+         try:
+             out["subject"] = C.safe_header(str(d["subject"] or ""), 250)
++            if P.dyn_validate(out["subject"]):
++                errs[prefix + "subject"] = "dynamic_content_invalid"
+         except ValueError:
+             errs[prefix + "subject"] = "invalid"
+     if "preheader" in d:
+@@ -94,7 +97,9 @@ def _content_fields(d: dict, errs: dict, prefix: str = "") -> dict:
+         raw = str(d["body_html"] or "")
+         if len(raw) > 200_000:
+             errs[prefix + "body_html"] = "too_long"
+-        out["body_html"] = C.clean_html(raw)
++        out["body_html"] = P.clean_newsletter(raw)           # Newsletter-Layout (Tabellen, https-Bilder, Inline-CSS)
++        if P.dyn_validate(out["body_html"]):
++            errs[prefix + "body_html"] = "dynamic_content_invalid"
+     return out
+ 
+ 
+@@ -226,7 +231,8 @@ def campaigns_features(req: Request):
+ def campaigns_list(req: Request, status: str = "", q: str = "", limit: int = 50, cursor: str | None = None):
+     c = ctx(req)
+     need(c, "campaigns.read")
+-    where, args = ["automation_id IS NULL"], []          # Einzel-Kampagnen der Automationen (070) gehören nicht in die Liste
++    # Einzel-Kampagnen der Automationen (070) und A/B-Varianten (140) gehören nicht in die Liste
++    where, args = ["automation_id IS NULL", "ab_parent_id IS NULL"], []
+     if status:
+         sts = [s for s in status.split(",") if s]
+         if any(s not in STATUSES for s in sts):
+@@ -245,8 +251,9 @@ def campaigns_list(req: Request, status: str = "", q: str = "", limit: int = 50,
+                                last_error, updated_at FROM ccm.campaigns WHERE {' AND '.join(where)}
+                          ORDER BY updated_at DESC, campaign_id DESC LIMIT %s""", args + [n + 1])
+         rows = cur.fetchall()
+-    more = len(rows) > n
+-    rows = rows[:n]
++        more = len(rows) > n
++        from .r_campaigns_plus import list_extras          # recipients, open_rate (nur per_recipient und ab 5 erreicht)
++        rows = list_extras(cur, c["org_id"], rows[:n])
+     return {"items": rows, "next_cursor": enc_cursor(rows[-1]["updated_at"], rows[-1]["campaign_id"]) if more else None}
+ 
+ 
+@@ -322,11 +329,16 @@ def campaigns_duplicate(req: Request, campaign_id: uuid.UUID):
+     with _tenant(c["org_id"]) as cur:
+         _load(cur, campaign_id)
+         cur.execute(f"""INSERT INTO ccm.campaigns(org_id, created_by, name, subject, preheader, body_html, locale_variants, sender_id,
+-                                                  audience_group_ids, audience_tags, audience_segment_ids, template_id)
++                                                  audience_group_ids, audience_tags, audience_segment_ids, template_id, tracking)
+                         SELECT org_id, %s, left(name || ' (copy)', 120), subject, preheader, body_html, locale_variants, sender_id,
+-                               audience_group_ids, audience_tags, audience_segment_ids, template_id FROM ccm.campaigns WHERE campaign_id = %s
++                               audience_group_ids, audience_tags, audience_segment_ids, template_id, tracking FROM ccm.campaigns
++                         WHERE campaign_id = %s AND ab_parent_id IS NULL
+                         RETURNING {CAMP_COLS}""", (c["user_id"], campaign_id))
+         row = cur.fetchone()
++        if not row:
++            raise Fail(409, "invalid_state", {"reason": "duplicate_parent_instead"})
++        from .r_campaigns_plus import copy_plus             # Bausteine, A/B-Varianten, Umfragen
++        copy_plus(cur, c["org_id"], c["user_id"], campaign_id, row["campaign_id"])
+         audit(cur, c, "campaign.created", "campaign", str(row["campaign_id"]), {"duplicate_of": str(campaign_id)}, req)
+         return _camp_out(cur, row)
+ 
+@@ -386,9 +398,13 @@ def campaigns_preview(req: Request, campaign_id: uuid.UUID, raw: bytes = Depends
+         cur.execute("SELECT * FROM ccm.campaign_recipients(%s,%s) OFFSET %s LIMIT 1", (c["org_id"], campaign_id, idx))
+         r = cur.fetchone() or {}
+         if r:
+-            r = _with_custom(cur, [r])[0]          # {{custom.<key>}}
++            r = P.with_profile(cur, _with_custom(cur, [r])[0])     # {{custom.<key>}}, Bedingungen (Tags, Gruppen, …)
+     loc = d.get("locale") if d.get("locale") in LOCALES else pick_locale(r.get("locale"), o["default_locale"])
+-    out = render(o, camp, r, loc, f"{unsub.PUBLIC_URL}/u/preview", _logo_url(o))
++    try:
++        out = P.render_plus(o, camp, r, loc, f"{unsub.PUBLIC_URL}/u/preview", _logo_url(o),
++                            plus={"test": True})
++    except P.DynError:
++        raise Fail(422, "invalid", {"fields": {"body_html": "dynamic_content_invalid"}}) from None
+     return {**out, "locale": loc, "recipient": r.get("email"),
+             "missing_fields": C.missing_values([camp["subject"], camp["body_html"]], C.values_for(r, o["display_name"])) if r else [],
+             "legal_info_complete": bool((o["legal_name"] or "").strip() and (o["legal_address"] or "").strip())}
+@@ -399,7 +415,9 @@ def campaigns_test(req: Request, campaign_id: uuid.UUID, raw: bytes = Depends(ra
+     c = ctx(req)
+     need(c, "campaigns.write")
+     d = body_json(raw)
+-    emails = d.get("emails") or []
++    emails = d.get("emails") or d.get("to") or []         # {to} (Oberfläche) oder {emails}
++    if isinstance(emails, str):
++        emails = [emails]
+     if not isinstance(emails, list) or len(emails) > 10 or any(not isinstance(e, str) or not C.valid_email(e) for e in emails):
+         raise Fail(422, "invalid", {"fields": {"emails": "invalid"}})
+     _unsub_ready()
