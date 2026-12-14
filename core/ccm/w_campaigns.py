@@ -90,12 +90,16 @@ def build_campaign_payload(cur, job: dict) -> tuple[dict, str]:
     norm = sj["recipient_norm"]
     k = {}
     if sj["contact_id"]:
-        cur.execute("SELECT email, email_norm, first_name, last_name, salutation, locale, custom FROM ccm.contacts WHERE contact_id = %s",
+        cur.execute("""SELECT email, email_norm, first_name, last_name, salutation, locale, custom, relationship, tags,
+                              coalesce(marketing_paused_until > now(), false) AS paused FROM ccm.contacts WHERE contact_id = %s""",
                     (sj["contact_id"],))
         k = cur.fetchone() or {}
         # Adresse des Kontakts seit dem Einreihen geändert: Einwilligung und Sperrliste galten der alten Adresse -> nicht senden
         if k and k["email_norm"] != norm:
             raise LookupError("recipient_changed")
+        # Pause aus dem Präferenzcenter (seit dem Einreihen gesetzt): nicht senden (Testversand ausgenommen)
+        if k.get("paused") and not sj["is_test"]:
+            raise LookupError("recipient_paused")
     # Versand geht immer an recipient_norm; Sperrliste, Einwilligung und Abmeldelink beziehen sich auf genau diese Adresse
     email = k.get("email") or norm
     # Unmittelbar vor dem Versand erneut: Sperrliste und (außer Testversand) Einwilligung
@@ -113,8 +117,14 @@ def build_campaign_payload(cur, job: dict) -> tuple[dict, str]:
     logo = f"{PUBLIC_URL}/brand/{o['org_id']}/logo.png" if o["has_logo"] else None
     from . import tracking
     tr = None if sj["is_test"] else tracking.for_job(cur, job)        # Testversand wird nie gemessen
-    r = render(o, camp, {**k, "email": email}, locale, unsub.url(o["org_id"], norm, "marketing"), logo, test=sj["is_test"],
-               track=tr)
+    # Kampagnen-Ausbau (w_campaigns_plus): dynamische Inhalte/Bausteine mit Zielgruppe je Empfänger, Umfrage-Links, Präferenzlink
+    from . import w_campaigns_plus as plus
+    try:
+        r = plus.render_plus(o, camp, {**k, "email": email}, locale, unsub.url(o["org_id"], norm, "marketing"), logo,
+                             test=sj["is_test"], track=tr,
+                             plus=plus.job_context(cur, o["org_id"], job["job_id"], norm, sj["is_test"], sj["contact_id"]))
+    except plus.DynError:
+        raise LookupError("dynamic_content_invalid") from None
     try:
         subject = C.safe_header(r["subject"], 250)
     except ValueError:

@@ -75,3 +75,42 @@ paths:
     post:
       summary: Zustellereignisse des Versanddienstes (Svix-Signatur mit RESEND_WEBHOOK_SECRET; nicht für die Oberfläche)
       responses: { "200": { description: Verarbeitet }, "401": { description: Signatur ungültig (wird als Betriebsereignis gezählt) } }
+  /m/{org_id}/{media_id}/{name}:
+    parameters:
+      - { name: org_id, in: path, required: true, schema: { type: string } }
+      - { name: media_id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: name, in: path, required: true, schema: { type: string } }
+    get:
+      summary: Bild aus der Medienbibliothek (für E-Mails; nicht erratbare ID, unveränderlich zwischengespeichert, nosniff)
+      responses: { "200": { description: Bild (png/jpeg/gif/webp) }, "404": { description: Unbekannt oder gelöscht } }
+  /p/{tok}:
+    parameters: [{ name: tok, in: path, required: true, schema: { type: string } }]
+    get:
+      summary: Umfrageseite (zählt nie – Schutz vor Link-Scannern)
+      responses: { "200": { description: HTML }, "404": { description: Token ungültig, Umfrage geschlossen } }
+    post:
+      summary: Antwort speichern (anonym oder – nur mit Rechtsgrundlage – empfängerbezogen)
+      responses: { "200": { description: HTML-Bestätigung }, "404": { description: Token ungültig } }
+  /pc/{org_id}/{ref}/{tok}:
+    parameters:
+      - { name: org_id, in: path, required: true, schema: { type: string } }
+      - { name: ref, in: path, required: true, schema: { type: string } }
+      - { name: tok, in: path, required: true, schema: { type: string }, description: "Abmelde-Token (gleiches Verfahren wie /u)" }
+    get:
+      summary: Präferenzcenter (Themen, Sprache, Pause 30/90 Tage, alles abbestellen); ändert nichts
+      responses: { "200": { description: HTML }, "404": { description: Token ungültig oder Präferenzcenter aus } }
+    post:
+      summary: Präferenzen speichern (Präferenz ≠ Einwilligung; „alles abbestellen“ wirkt wie /u)
+      responses: { "200": { description: HTML-Bestätigung }, "404": { description: Token ungültig } }
+  /archive/{org_id}:
+    parameters: [{ name: org_id, in: path, required: true, schema: { type: string } }]
+    get:
+      summary: Öffentliches Kampagnenarchiv der Organisation (nur freigegebene Kampagnen, ohne personenbezogene Daten)
+      responses: { "200": { description: HTML }, "404": { description: Archiv aus } }
+  /archive/{org_id}/{slug}:
+    parameters:
+      - { name: org_id, in: path, required: true, schema: { type: string } }
+      - { name: slug, in: path, required: true, schema: { type: string } }
+    get:
+      summary: Webversion einer Kampagne (neutrale Platzhalter, keine Messung)
+      responses: { "200": { description: HTML }, "404": { description: Nicht veröffentlicht } }

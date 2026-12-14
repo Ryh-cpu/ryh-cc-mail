@@ -12,28 +12,445 @@
     "operator": "Nur Ryh-Betreiber mit MFA."
   },
   "features": [
-    {"key": "auth", "area": "basis", "title": {"de": "Anmeldung über Ryh Identity (OIDC, MFA)", "en": "Sign-in via Ryh Identity (OIDC, MFA)"}, "status": "implemented", "plan_feature": null, "gates": [], "infrastructure": ["identity_client"], "paths": ["/auth/", "/api/me", "/api/session"], "fragment": "openapi.yaml"},
-    {"key": "org_admin", "area": "organisation", "title": {"de": "Organisation, Mitglieder, Rollen, Einladungen, Branding, Kontingente", "en": "Organisation, members, roles, invitations, branding, quotas"}, "status": "implemented", "plan_feature": null, "gates": [], "infrastructure": [], "paths": ["/api/org", "/api/invitations"], "fragment": "org.yaml"},
-    {"key": "send_regular", "area": "mail", "title": {"de": "Nachrichten verfassen und senden (Unterhaltung, personalisiert)", "en": "Compose and send messages"}, "status": "implemented", "plan_feature": null, "gates": ["sending_mode"], "infrastructure": ["resend_sending"], "paths": ["/api/messages"], "fragment": "openapi.yaml"},
-    {"key": "attachments", "area": "mail", "title": {"de": "Anhänge mit Virenprüfung", "en": "Attachments with virus scan"}, "status": "implemented", "plan_feature": "attachments", "gates": [], "infrastructure": [], "paths": ["/api/attachments"], "fragment": "openapi.yaml"},
-    {"key": "inbox", "area": "mail", "title": {"de": "Organisations-Posteingang, Unterhaltungen, Ordner, Papierkorb, Suche", "en": "Organisation inbox, conversations, folders, trash, search"}, "status": "implemented", "plan_feature": "inbox", "gates": [], "infrastructure": ["resend_receiving"], "paths": ["/api/conversations", "/api/mailbox"], "fragment": "mailbox.yaml"},
-    {"key": "templates_signatures", "area": "mail", "title": {"de": "Vorlagen und mehrere Signaturen", "en": "Templates and multiple signatures"}, "status": "implemented", "plan_feature": null, "gates": [], "infrastructure": [], "paths": ["/api/mailbox/templates", "/api/mailbox/signatures"], "fragment": "mailbox.yaml"},
-    {"key": "collab", "area": "zusammenarbeit", "title": {"de": "Kommentare, Erwähnungen, Zuweisung, Status, Stern, Tags, Snooze, gemeinsame Entwürfe, Freigaben, Verlauf, Benachrichtigungen", "en": "Comments, mentions, assignment, state, star, tags, snooze, shared drafts, approvals, history, notifications"}, "status": "implemented", "plan_feature": null, "gates": [], "infrastructure": [], "paths": ["/api/collab"], "fragment": "fragments/collab.yaml"},
-    {"key": "contacts", "area": "kontakte", "title": {"de": "Kontakte, Gruppen, CSV-Import/-Export, Einwilligungen, Sperrliste, Betroffenenrechte", "en": "Contacts, groups, CSV import/export, consents, suppressions, data subject rights"}, "status": "implemented", "plan_feature": "contacts_import", "gates": [], "infrastructure": [], "paths": ["/api/contacts", "/api/contact-groups", "/api/suppressions", "/api/consents"], "fragment": "contacts.yaml"},
-    {"key": "custom_fields_segments", "area": "kontakte", "title": {"de": "Benutzerdefinierte Felder, Geburtstag, Segmente", "en": "Custom fields, birthday, segments"}, "status": "implemented", "plan_feature": "segments", "gates": [], "infrastructure": [], "paths": ["/api/contact-fields", "/api/segments"], "fragment": "segments.yaml"},
-    {"key": "campaigns", "area": "kampagnen", "title": {"de": "Newsletter/Kampagnen mit Prüfung, Testversand, Planung, Statistik", "en": "Newsletters/campaigns with checks, test send, scheduling, stats"}, "status": "implemented", "plan_feature": "campaigns", "gates": ["sending_mode", "marketing_enabled", "consent"], "infrastructure": ["resend_sending"], "paths": ["/api/campaigns"], "fragment": "campaigns.yaml"},
-    {"key": "forms_automation", "area": "kampagnen", "title": {"de": "Anmeldeformulare, Willkommens-/Geburtstags-Automationen, zeitgesteuerte Abläufe", "en": "Signup forms, welcome/birthday automations, timed flows"}, "status": "implemented", "plan_feature": "automation", "gates": ["sending_mode", "consent"], "infrastructure": ["resend_sending"], "paths": ["/api/forms", "/api/automations", "/f/"], "fragment": "automation.yaml"},
-    {"key": "events", "area": "kampagnen", "title": {"de": "Veranstaltungseinladungen mit Zu-/Absage, ICS, Erinnerungen", "en": "Event invitations with RSVP, ICS, reminders"}, "status": "implemented", "plan_feature": "events", "gates": ["sending_mode"], "infrastructure": ["resend_sending"], "paths": ["/api/events", "/e/"], "fragment": "events.yaml"},
-    {"key": "tracking", "area": "kampagnen", "title": {"de": "Öffnungs-/Klickmessung (Opt-in) und Berichte", "en": "Open/click measurement (opt-in) and reports"}, "status": "implemented", "plan_feature": "tracking", "gates": ["tracking_legal_basis"], "infrastructure": [], "paths": ["/api/tracking"], "fragment": "tracking.yaml"},
-    {"key": "ai", "area": "ki", "title": {"de": "KI-Assistent (schreiben, antworten, übersetzen, zusammenfassen, verbessern)", "en": "AI assistant"}, "status": "implemented", "plan_feature": "ai", "gates": ["ai_global", "ai_org_consent"], "infrastructure": ["ai_provider"], "paths": ["/api/ai"], "fragment": "ai.yaml"},
-    {"key": "domains_mailboxes", "area": "postfaecher", "title": {"de": "Domains mit DNS-Assistent, Postfächer, gemeinsame Postfächer, Aliase, Verteiler, App-Passwörter", "en": "Domains with DNS wizard, mailboxes, shared mailboxes, aliases, lists, app passwords"}, "status": "implemented", "plan_feature": "mailboxes", "gates": ["forwarding_external"], "infrastructure": ["mail_server"], "paths": ["/api/domains", "/api/mail/"], "fragment": "domains.yaml"},
-    {"key": "operator", "area": "betrieb", "title": {"de": "Betreiberkonsole (Organisationen, Tarife, Qualität, Missbrauch, Betriebsereignisse)", "en": "Operator console"}, "status": "implemented", "plan_feature": null, "gates": ["operator"], "infrastructure": [], "paths": ["/api/admin"], "fragment": "admin.yaml"},
-    {"key": "public_pages", "area": "basis", "title": {"de": "Öffentliche Seiten: Abmeldung, Double-Opt-in, Rückmeldung, Formulare", "en": "Public pages: unsubscribe, DOI, RSVP, forms"}, "status": "implemented", "plan_feature": null, "gates": [], "infrastructure": [], "paths": ["/u/", "/c/", "/e/", "/f/", "/t/", "/o/"], "fragment": "fragments/public.yaml"},
-    {"key": "webmail", "area": "postfaecher", "title": {"de": "Webmail für Postfächer: Ordner, Suche, Tags, Filter, Abwesenheit, Weiterleitung, Snooze, Rückruf, Quarantäne", "en": "Webmail for mailboxes"}, "status": "in_development", "plan_feature": "webmail", "gates": ["forwarding_external"], "infrastructure": ["mail_server"], "paths": ["/api/webmail"], "fragment": "fragments/webmail.yaml"},
-    {"key": "campaigns_plus", "area": "kampagnen", "title": {"de": "Blockeditor-Rendering, HTML-Import, Medien, A/B-Tests, dynamische Inhalte, Zeitzonen, Folgeversand, Umfragen, Präferenzcenter, Archiv, Berichte", "en": "Campaign extensions"}, "status": "in_development", "plan_feature": "campaigns", "gates": ["sending_mode", "marketing_enabled", "consent"], "infrastructure": ["resend_sending"], "paths": [], "fragment": "fragments/campaigns_plus.yaml"},
-    {"key": "migration", "area": "migration", "title": {"de": "Migrationscenter (Zoho, Google, Microsoft, IMAP) und vCard-Import", "en": "Migration center and vCard import"}, "status": "in_development", "plan_feature": "migration", "gates": [], "infrastructure": ["mail_server"], "paths": ["/api/migration"], "fragment": "fragments/migration.yaml"},
-    {"key": "saas", "area": "organisation", "title": {"de": "Registrierung, Onboarding, eigene Rollen, Sicherheit, Aufbewahrung, Abrechnung, Support, Systemmeldungen", "en": "Signup, onboarding, custom roles, security, retention, billing, support, notices"}, "status": "in_development", "plan_feature": null, "gates": ["registration_open"], "infrastructure": [], "paths": [], "fragment": "fragments/saas.yaml"},
-    {"key": "message_extras", "area": "mail", "title": {"de": "Delegation, Priorität, Rückruf, EML-Export, ICS-Einladung, Kontaktnotizen und -verlauf", "en": "Delegation, priority, recall, EML export, ICS invite, contact notes/history"}, "status": "in_development", "plan_feature": null, "gates": ["sending_mode"], "infrastructure": [], "paths": [], "fragment": "fragments/msgextras.yaml"},
-    {"key": "offline", "area": "mail", "title": {"de": "Offline: nur Verbindungsstatus und Sitzungs-Zwischenspeicher im Arbeitsspeicher, keine dauerhafte Speicherung im Browser", "en": "Offline: connection status and in-memory session cache only; no persistent browser storage"}, "status": "in_development", "plan_feature": null, "gates": [], "infrastructure": [], "paths": [], "fragment": null}
+    {
+      "key": "auth",
+      "area": "basis",
+      "title": {
+        "de": "Anmeldung über Ryh Identity (OIDC, MFA)",
+        "en": "Sign-in via Ryh Identity (OIDC, MFA)"
+      },
+      "status": "implemented",
+      "plan_feature": null,
+      "gates": [],
+      "infrastructure": [
+        "identity_client"
+      ],
+      "paths": [
+        "/auth/",
+        "/api/me",
+        "/api/session"
+      ],
+      "fragment": "openapi.yaml"
+    },
+    {
+      "key": "org_admin",
+      "area": "organisation",
+      "title": {
+        "de": "Organisation, Mitglieder, Rollen, Einladungen, Branding, Kontingente",
+        "en": "Organisation, members, roles, invitations, branding, quotas"
+      },
+      "status": "implemented",
+      "plan_feature": null,
+      "gates": [],
+      "infrastructure": [],
+      "paths": [
+        "/api/org",
+        "/api/invitations"
+      ],
+      "fragment": "org.yaml"
+    },
+    {
+      "key": "send_regular",
+      "area": "mail",
+      "title": {
+        "de": "Nachrichten verfassen und senden (Unterhaltung, personalisiert)",
+        "en": "Compose and send messages"
+      },
+      "status": "implemented",
+      "plan_feature": null,
+      "gates": [
+        "sending_mode"
+      ],
+      "infrastructure": [
+        "resend_sending"
+      ],
+      "paths": [
+        "/api/messages"
+      ],
+      "fragment": "openapi.yaml"
+    },
+    {
+      "key": "attachments",
+      "area": "mail",
+      "title": {
+        "de": "Anhänge mit Virenprüfung",
+        "en": "Attachments with virus scan"
+      },
+      "status": "implemented",
+      "plan_feature": "attachments",
+      "gates": [],
+      "infrastructure": [],
+      "paths": [
+        "/api/attachments"
+      ],
+      "fragment": "openapi.yaml"
+    },
+    {
+      "key": "inbox",
+      "area": "mail",
+      "title": {
+        "de": "Organisations-Posteingang, Unterhaltungen, Ordner, Papierkorb, Suche",
+        "en": "Organisation inbox, conversations, folders, trash, search"
+      },
+      "status": "implemented",
+      "plan_feature": "inbox",
+      "gates": [],
+      "infrastructure": [
+        "resend_receiving"
+      ],
+      "paths": [
+        "/api/conversations",
+        "/api/mailbox"
+      ],
+      "fragment": "mailbox.yaml"
+    },
+    {
+      "key": "templates_signatures",
+      "area": "mail",
+      "title": {
+        "de": "Vorlagen und mehrere Signaturen",
+        "en": "Templates and multiple signatures"
+      },
+      "status": "implemented",
+      "plan_feature": null,
+      "gates": [],
+      "infrastructure": [],
+      "paths": [
+        "/api/mailbox/templates",
+        "/api/mailbox/signatures"
+      ],
+      "fragment": "mailbox.yaml"
+    },
+    {
+      "key": "collab",
+      "area": "zusammenarbeit",
+      "title": {
+        "de": "Kommentare, Erwähnungen, Zuweisung, Status, Stern, Tags, Snooze, gemeinsame Entwürfe, Freigaben, Verlauf, Benachrichtigungen",
+        "en": "Comments, mentions, assignment, state, star, tags, snooze, shared drafts, approvals, history, notifications"
+      },
+      "status": "implemented",
+      "plan_feature": null,
+      "gates": [],
+      "infrastructure": [],
+      "paths": [
+        "/api/collab"
+      ],
+      "fragment": "fragments/collab.yaml"
+    },
+    {
+      "key": "contacts",
+      "area": "kontakte",
+      "title": {
+        "de": "Kontakte, Gruppen, CSV-Import/-Export, Einwilligungen, Sperrliste, Betroffenenrechte",
+        "en": "Contacts, groups, CSV import/export, consents, suppressions, data subject rights"
+      },
+      "status": "implemented",
+      "plan_feature": "contacts_import",
+      "gates": [],
+      "infrastructure": [],
+      "paths": [
+        "/api/contacts",
+        "/api/contact-groups",
+        "/api/suppressions",
+        "/api/consents"
+      ],
+      "fragment": "contacts.yaml"
+    },
+    {
+      "key": "custom_fields_segments",
+      "area": "kontakte",
+      "title": {
+        "de": "Benutzerdefinierte Felder, Geburtstag, Segmente",
+        "en": "Custom fields, birthday, segments"
+      },
+      "status": "implemented",
+      "plan_feature": "segments",
+      "gates": [],
+      "infrastructure": [],
+      "paths": [
+        "/api/contact-fields",
+        "/api/segments"
+      ],
+      "fragment": "segments.yaml"
+    },
+    {
+      "key": "campaigns",
+      "area": "kampagnen",
+      "title": {
+        "de": "Newsletter/Kampagnen mit Prüfung, Testversand, Planung, Statistik",
+        "en": "Newsletters/campaigns with checks, test send, scheduling, stats"
+      },
+      "status": "implemented",
+      "plan_feature": "campaigns",
+      "gates": [
+        "sending_mode",
+        "marketing_enabled",
+        "consent"
+      ],
+      "infrastructure": [
+        "resend_sending"
+      ],
+      "paths": [
+        "/api/campaigns"
+      ],
+      "fragment": "campaigns.yaml"
+    },
+    {
+      "key": "forms_automation",
+      "area": "kampagnen",
+      "title": {
+        "de": "Anmeldeformulare, Willkommens-/Geburtstags-Automationen, zeitgesteuerte Abläufe",
+        "en": "Signup forms, welcome/birthday automations, timed flows"
+      },
+      "status": "implemented",
+      "plan_feature": "automation",
+      "gates": [
+        "sending_mode",
+        "consent"
+      ],
+      "infrastructure": [
+        "resend_sending"
+      ],
+      "paths": [
+        "/api/forms",
+        "/api/automations",
+        "/f/"
+      ],
+      "fragment": "automation.yaml"
+    },
+    {
+      "key": "events",
+      "area": "kampagnen",
+      "title": {
+        "de": "Veranstaltungseinladungen mit Zu-/Absage, ICS, Erinnerungen",
+        "en": "Event invitations with RSVP, ICS, reminders"
+      },
+      "status": "implemented",
+      "plan_feature": "events",
+      "gates": [
+        "sending_mode"
+      ],
+      "infrastructure": [
+        "resend_sending"
+      ],
+      "paths": [
+        "/api/events",
+        "/e/"
+      ],
+      "fragment": "events.yaml"
+    },
+    {
+      "key": "tracking",
+      "area": "kampagnen",
+      "title": {
+        "de": "Öffnungs-/Klickmessung (Opt-in) und Berichte",
+        "en": "Open/click measurement (opt-in) and reports"
+      },
+      "status": "implemented",
+      "plan_feature": "tracking",
+      "gates": [
+        "tracking_legal_basis"
+      ],
+      "infrastructure": [],
+      "paths": [
+        "/api/tracking"
+      ],
+      "fragment": "tracking.yaml"
+    },
+    {
+      "key": "ai",
+      "area": "ki",
+      "title": {
+        "de": "KI-Assistent (schreiben, antworten, übersetzen, zusammenfassen, verbessern)",
+        "en": "AI assistant"
+      },
+      "status": "implemented",
+      "plan_feature": "ai",
+      "gates": [
+        "ai_global",
+        "ai_org_consent"
+      ],
+      "infrastructure": [
+        "ai_provider"
+      ],
+      "paths": [
+        "/api/ai"
+      ],
+      "fragment": "ai.yaml"
+    },
+    {
+      "key": "domains_mailboxes",
+      "area": "postfaecher",
+      "title": {
+        "de": "Domains mit DNS-Assistent, Postfächer, gemeinsame Postfächer, Aliase, Verteiler, App-Passwörter",
+        "en": "Domains with DNS wizard, mailboxes, shared mailboxes, aliases, lists, app passwords"
+      },
+      "status": "implemented",
+      "plan_feature": "mailboxes",
+      "gates": [
+        "forwarding_external"
+      ],
+      "infrastructure": [
+        "mail_server"
+      ],
+      "paths": [
+        "/api/domains",
+        "/api/mail/"
+      ],
+      "fragment": "domains.yaml"
+    },
+    {
+      "key": "operator",
+      "area": "betrieb",
+      "title": {
+        "de": "Betreiberkonsole (Organisationen, Tarife, Qualität, Missbrauch, Betriebsereignisse)",
+        "en": "Operator console"
+      },
+      "status": "implemented",
+      "plan_feature": null,
+      "gates": [
+        "operator"
+      ],
+      "infrastructure": [],
+      "paths": [
+        "/api/admin"
+      ],
+      "fragment": "admin.yaml"
+    },
+    {
+      "key": "public_pages",
+      "area": "basis",
+      "title": {
+        "de": "Öffentliche Seiten: Abmeldung, Double-Opt-in, Rückmeldung, Formulare",
+        "en": "Public pages: unsubscribe, DOI, RSVP, forms"
+      },
+      "status": "implemented",
+      "plan_feature": null,
+      "gates": [],
+      "infrastructure": [],
+      "paths": [
+        "/u/",
+        "/c/",
+        "/e/",
+        "/f/",
+        "/t/",
+        "/o/"
+      ],
+      "fragment": "fragments/public.yaml"
+    },
+    {
+      "key": "webmail",
+      "area": "postfaecher",
+      "title": {
+        "de": "Webmail für Postfächer: Ordner, Suche, Tags, Filter, Abwesenheit, Weiterleitung, Snooze, Rückruf, Quarantäne",
+        "en": "Webmail for mailboxes"
+      },
+      "status": "in_development",
+      "plan_feature": "webmail",
+      "gates": [
+        "forwarding_external"
+      ],
+      "infrastructure": [
+        "mail_server"
+      ],
+      "paths": [
+        "/api/webmail"
+      ],
+      "fragment": "fragments/webmail.yaml"
+    },
+    {
+      "key": "campaigns_plus",
+      "area": "kampagnen",
+      "title": {
+        "de": "Blockeditor-Rendering, HTML-Import, Medien, A/B-Tests, dynamische Inhalte, Zeitzonen, Folgeversand, Umfragen, Präferenzcenter, Archiv, Berichte",
+        "en": "Campaign extensions"
+      },
+      "status": "implemented",
+      "plan_feature": "campaigns",
+      "gates": [
+        "sending_mode",
+        "marketing_enabled",
+        "consent"
+      ],
+      "infrastructure": [
+        "resend_sending"
+      ],
+      "paths": [
+        "/api/campaigns-plus",
+        "/api/media",
+        "/api/content-blocks",
+        "/api/polls",
+        "/api/preference-center",
+        "/m/",
+        "/p/",
+        "/pc/",
+        "/archive/"
+      ],
+      "fragment": "fragments/campaigns_plus.yaml"
+    },
+    {
+      "key": "migration",
+      "area": "migration",
+      "title": {
+        "de": "Migrationscenter (Zoho, Google, Microsoft, IMAP) und vCard-Import",
+        "en": "Migration center and vCard import"
+      },
+      "status": "implemented",
+      "plan_feature": "migration",
+      "gates": [],
+      "infrastructure": [
+        "mail_server"
+      ],
+      "paths": [
+        "/api/migration"
+      ],
+      "fragment": "fragments/migration.yaml"
+    },
+    {
+      "key": "saas",
+      "area": "organisation",
+      "title": {
+        "de": "Registrierung, Onboarding, eigene Rollen, Sicherheit, Aufbewahrung, Abrechnung, Support, Systemmeldungen",
+        "en": "Signup, onboarding, custom roles, security, retention, billing, support, notices"
+      },
+      "status": "in_development",
+      "plan_feature": null,
+      "gates": [
+        "registration_open"
+      ],
+      "infrastructure": [],
+      "paths": [],
+      "fragment": "fragments/saas.yaml"
+    },
+    {
+      "key": "message_extras",
+      "area": "mail",
+      "title": {
+        "de": "Delegation, Priorität, Rückruf, EML-Export, ICS-Einladung, Kontaktnotizen und -verlauf",
+        "en": "Delegation, priority, recall, EML export, ICS invite, contact notes/history"
+      },
+      "status": "in_development",
+      "plan_feature": null,
+      "gates": [
+        "sending_mode"
+      ],
+      "infrastructure": [],
+      "paths": [],
+      "fragment": "fragments/msgextras.yaml"
+    },
+    {
+      "key": "offline",
+      "area": "mail",
+      "title": {
+        "de": "Offline: nur Verbindungsstatus und Sitzungs-Zwischenspeicher im Arbeitsspeicher, keine dauerhafte Speicherung im Browser",
+        "en": "Offline: connection status and in-memory session cache only; no persistent browser storage"
+      },
+      "status": "in_development",
+      "plan_feature": null,
+      "gates": [],
+      "infrastructure": [],
+      "paths": [],
+      "fragment": null
+    }
   ]
 }
