@@ -10,11 +10,11 @@ import json
 import re
 import uuid
 
-from fastapi import APIRouter, Request, Response
+from fastapi import Depends, APIRouter, Request, Response
 
 from . import content as C
 from . import db
-from .app import (ALLOWED_EXT, CONV_COLS, MAGIC, MSG_COLS, LIMIT, Fail, _inbox_on, _msg_out, audit, body_json, client_ip,
+from .app import (raw_body, ALLOWED_EXT, CONV_COLS, MAGIC, MSG_COLS, LIMIT, Fail, _inbox_on, _msg_out, audit, body_json, client_ip,
                   ctx, dec_cursor, enc_cursor, lim, need)
 from .security import ip_prefix
 
@@ -155,10 +155,10 @@ def folders_list(req: Request):
 
 
 @router.post("/api/mailbox/folders", status_code=201)
-async def folders_create(req: Request):
+def folders_create(req: Request, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "inbox.write")
-    d = _folder_input(body_json(await req.body(), 2000), partial=False)
+    d = _folder_input(body_json(raw, 2000), partial=False)
     with db.tenant(c["org_id"]) as cur:
         _inbox_on(cur, c["org_id"])
         cur.execute("SELECT count(*) AS n FROM ccm.mail_folders")
@@ -176,10 +176,10 @@ async def folders_create(req: Request):
 
 
 @router.patch("/api/mailbox/folders/{folder_id}")
-async def folders_patch(req: Request, folder_id: uuid.UUID):
+def folders_patch(req: Request, folder_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "inbox.write")
-    d = _folder_input(body_json(await req.body(), 2000), partial=True)
+    d = _folder_input(body_json(raw, 2000), partial=True)
     with db.tenant(c["org_id"]) as cur:
         _inbox_on(cur, c["org_id"])
         cur.execute(f"SELECT {FOLDER_COLS} FROM ccm.mail_folders WHERE folder_id = %s FOR UPDATE", (folder_id,))
@@ -287,11 +287,11 @@ def conversation_restore(req: Request, conversation_id: uuid.UUID):
 
 
 @router.put("/api/mailbox/conversations/{conversation_id}/custom-folder")
-async def conversation_custom_folder(req: Request, conversation_id: uuid.UUID):
+def conversation_custom_folder(req: Request, conversation_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     """Eigenen Ordner zuordnen (`custom_folder_id`) oder entfernen (null). `archive: true` nimmt sie aus dem Posteingang."""
     c = ctx(req)
     need(c, "inbox.write")
-    d = body_json(await req.body(), 1000)
+    d = body_json(raw, 1000)
     if "custom_folder_id" not in d:
         raise Fail(422, "invalid", {"fields": {"custom_folder_id": "required"}})
     fid = _uuid(d["custom_folder_id"], "custom_folder_id") if d["custom_folder_id"] is not None else None
@@ -338,10 +338,10 @@ BULK_ACTIONS = {"mark_read", "mark_unread", "move", "trash", "restore", "set_cus
 
 
 @router.post("/api/mailbox/conversations/bulk")
-async def conversations_bulk(req: Request):
+def conversations_bulk(req: Request, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "inbox.write")
-    d = body_json(await req.body(), 20000)
+    d = body_json(raw, 20000)
     ids, action = d.get("ids"), d.get("action")
     if not isinstance(ids, list) or not ids or len(ids) > BULK_MAX:
         raise Fail(422, "invalid", {"fields": {"ids": "invalid"}, "max": BULK_MAX})
@@ -645,12 +645,12 @@ def _forward(cur, c: dict, d: dict) -> tuple[dict, list[dict]]:
 
 
 @router.post("/api/mailbox/drafts", status_code=201)
-async def drafts_create(req: Request):
+def drafts_create(req: Request, raw: bytes = Depends(raw_body)):
     """Vorbefüllter Entwurf: reply | reply_all (Quelle conversation_id oder inbound_id) | forward (inbound_id, conversation_id
     oder message_id einer gesendeten Nachricht). Klassifizierung bleibt leer; es gelten die normalen Versandregeln."""
     c = ctx(req)
     need(c, "messages.write")
-    d = body_json(await req.body(), 2000)
+    d = body_json(raw, 2000)
     mode = d.get("reply_mode")
     if mode not in REPLY_MODES:
         raise Fail(422, "invalid", {"fields": {"reply_mode": "invalid"}})
@@ -747,9 +747,9 @@ def signatures_insert(req: Request, signature_id: str | None = None):
 
 
 @router.post("/api/mailbox/signatures", status_code=201)
-async def signatures_create(req: Request):
+def signatures_create(req: Request, raw: bytes = Depends(raw_body)):
     c = ctx(req)
-    d = body_json(await req.body(), 50_000)
+    d = body_json(raw, 50_000)
     scope = d.get("scope", "personal")
     if scope not in ("personal", "org"):
         raise Fail(422, "invalid", {"fields": {"scope": "invalid"}})
@@ -771,9 +771,9 @@ async def signatures_create(req: Request):
 
 
 @router.patch("/api/mailbox/signatures/{signature_id}")
-async def signatures_patch(req: Request, signature_id: uuid.UUID):
+def signatures_patch(req: Request, signature_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     c = ctx(req)
-    d = body_json(await req.body(), 50_000)
+    d = body_json(raw, 50_000)
     s = _sig_input(d, partial=True)
     with db.tenant(c["org_id"]) as cur:
         r = _sig_load(cur, c, signature_id, lock=True)
@@ -872,9 +872,9 @@ def templates_list(req: Request, scope: str = "", q: str = "", limit: int = 50, 
 
 
 @router.post("/api/mailbox/templates", status_code=201)
-async def templates_create(req: Request):
+def templates_create(req: Request, raw: bytes = Depends(raw_body)):
     c = ctx(req)
-    d = body_json(await req.body())
+    d = body_json(raw)
     scope = d.get("scope", "personal")
     if scope not in ("personal", "org"):
         raise Fail(422, "invalid", {"fields": {"scope": "invalid"}})
@@ -901,9 +901,9 @@ def templates_get(req: Request, template_id: uuid.UUID):
 
 
 @router.patch("/api/mailbox/templates/{template_id}")
-async def templates_patch(req: Request, template_id: uuid.UUID):
+def templates_patch(req: Request, template_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     c = ctx(req)
-    d = body_json(await req.body())
+    d = body_json(raw)
     t = _tpl_input(d, partial=True)
     with db.tenant(c["org_id"]) as cur:
         r = _tpl_load(cur, c, template_id, lock=True)
@@ -929,11 +929,11 @@ def templates_delete(req: Request, template_id: uuid.UUID):
 
 
 @router.post("/api/mailbox/templates/{template_id}/draft", status_code=201)
-async def templates_draft(req: Request, template_id: uuid.UUID):
+def templates_draft(req: Request, template_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     """Neuer Entwurf mit Betreff und Text der Vorlage. Klassifizierung und Empfänger setzt die Person wie bei jedem Entwurf."""
     c = ctx(req)
     need(c, "messages.write")
-    d = body_json(await req.body(), 1000)
+    d = body_json(raw, 1000)
     mode = d.get("mode", "conversation")
     if mode not in ("conversation", "individual"):
         raise Fail(422, "invalid", {"fields": {"mode": "invalid"}})

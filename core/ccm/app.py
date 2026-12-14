@@ -317,7 +317,7 @@ def _features(o: dict, sender_ok: bool) -> dict:
     return {"send": f(send_ok, send_reason), "send_individual": f(send_ok, send_reason),
             "attachments": f(os.environ.get("CCM_ATTACHMENTS", "1") == "1", "attachments_scanner_down"),
             "contacts_import": f(True), "inbox": f(o["inbox_enabled"], "not_available_yet"),
-            "marketing": f(False, "marketing_requires_consent"), "templates": f(True), "signatures": f(True)}
+            "marketing": f(bool(o.get("marketing_enabled")) and send_ok, "marketing_requires_consent" if not o.get("marketing_enabled") else send_reason), "templates": f(True), "signatures": f(True)}
 
 
 @app.get("/api/me")

@@ -9,11 +9,11 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Request, Response
+from fastapi import Depends, APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from . import db
-from .app import COOKIE, PUBLIC_URL, SESSION_TTL, LIMIT, Fail, audit, body_json, client_ip, ctx, need
+from .app import raw_body, COOKIE, PUBLIC_URL, SESSION_TTL, LIMIT, Fail, audit, body_json, client_ip, ctx, need
 from .security import ip_prefix, new_token, token_hash
 
 router = APIRouter()
@@ -140,10 +140,10 @@ def settings_get(req: Request):
 
 
 @router.patch("/api/org/settings")
-async def settings_patch(req: Request):
+def settings_patch(req: Request, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "org.settings")
-    d = body_json(await req.body())
+    d = body_json(raw)
     sets, errs = {}, {}
     if "display_name" in d:
         v = _text(d, "display_name", 80, errs, required=True)
@@ -235,11 +235,11 @@ def _invitation(cur, inv_id) -> dict:
 
 
 @router.post("/api/org/invitations", status_code=201)
-async def invitations_create(req: Request):
+def invitations_create(req: Request, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "org.members")
     LIMIT.check(f"invite-create:{c['user_id']}", 50, 3600)
-    d = body_json(await req.body(), 4000)
+    d = body_json(raw, 4000)
     email, role = d.get("email"), d.get("role")
     errs = {}
     if not isinstance(email, str) or not _EMAIL.match(email.strip().lower()) or len(email) > 254:
@@ -293,10 +293,10 @@ def _member(cur, org_id: str, user_id, me) -> dict:
 
 
 @router.patch("/api/org/members/{user_id}")
-async def members_patch(req: Request, user_id: uuid.UUID):
+def members_patch(req: Request, user_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "org.members")
-    d = body_json(await req.body(), 2000)
+    d = body_json(raw, 2000)
     role, status = d.get("role"), d.get("status")
     errs = {}
     if role is not None and role not in ROLES:
@@ -407,10 +407,10 @@ def change_requests_list(req: Request):
 
 
 @router.post("/api/org/change-requests", status_code=201)
-async def change_requests_create(req: Request):
+def change_requests_create(req: Request, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "org.settings")
-    d = body_json(await req.body(), 4000)
+    d = body_json(raw, 4000)
     kind, p = d.get("kind"), d.get("payload") or {}
     errs: dict = {}
     if kind not in ("sender_change", "plan_change") or not isinstance(p, dict):
@@ -457,10 +457,10 @@ def change_requests_cancel(req: Request, request_id: uuid.UUID):
 
 
 @router.post("/api/org/deletion-request", status_code=201)
-async def deletion_request(req: Request):
+def deletion_request(req: Request, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "org.delete")
-    d = body_json(await req.body(), 4000)
+    d = body_json(raw, 4000)
     errs: dict = {}
     if d.get("confirm_org_id") != c["org_id"]:
         errs["confirm_org_id"] = "mismatch"

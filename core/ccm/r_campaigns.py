@@ -9,11 +9,11 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 
 import psycopg
-from fastapi import APIRouter, Header, Request, Response
+from fastapi import Depends, APIRouter, Header, Request, Response
 
 from . import content as C
 from . import db, unsub
-from .app import LIMIT, Fail, audit, body_json, client_ip, ctx, dec_cursor, enc_cursor, lim, need
+from .app import raw_body, LIMIT, Fail, audit, body_json, client_ip, ctx, dec_cursor, enc_cursor, lim, need
 from .app import _check, _load_msg, _msg_out, _org_row, _logo_url   # gleiche Vorabprüfung/Ausgabe wie /send
 from .security import fingerprint, ip_prefix
 from .w_campaigns import LOCALES, pick_locale, render
@@ -169,21 +169,14 @@ def _load(cur, campaign_id, lock: bool = False) -> dict:
     return c
 
 
-def _template(cur, tid: str) -> dict:
-    """Vorlage (Strang Postfach, Tabelle ccm.templates) nur lesen, wenn vorhanden; Art muss 'newsletter' sein."""
-    try:
-        with cur.connection.transaction():
-            cur.execute("SELECT to_regclass('ccm.templates') IS NOT NULL AS ok")
-            if not cur.fetchone()["ok"]:
-                raise Fail(422, "invalid", {"fields": {"template_id": "not_available"}})
-            cur.execute("SELECT to_jsonb(t) AS t FROM ccm.templates t WHERE t.template_id = %s", (tid,))
-            row = cur.fetchone()
-    except psycopg.Error:
-        raise Fail(422, "invalid", {"fields": {"template_id": "not_available"}}) from None
-    t = (row or {}).get("t")
-    if not t or t.get("kind", "newsletter") != "newsletter":
+def _template(cur, tid: str, user_id) -> dict:
+    """Newsletter-Vorlage aus ccm.mail_templates (Strang Postfach): Organisationsvorlage oder eigene persönliche Vorlage."""
+    cur.execute("""SELECT subject, body_html FROM ccm.mail_templates
+                    WHERE template_id = %s AND kind = 'newsletter' AND (scope = 'org' OR owner_user_id = %s)""", (tid, user_id))
+    row = cur.fetchone()
+    if not row:
         raise Fail(422, "invalid", {"fields": {"template_id": "not_found"}})
-    return {"subject": t.get("subject") or "", "body_html": t.get("body_html") or t.get("html") or ""}
+    return {"subject": row["subject"] or "", "body_html": row["body_html"] or ""}
 
 
 def _confirm(d: dict) -> dict:
@@ -247,16 +240,16 @@ def campaigns_list(req: Request, status: str = "", q: str = "", limit: int = 50,
 
 
 @router.post("/api/campaigns", status_code=201)
-async def campaigns_create(req: Request):
+def campaigns_create(req: Request, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "campaigns.write")
-    d = body_json(await req.body(), 900_000)
+    d = body_json(raw, 900_000)
     LIMIT.check(f"campaign:{c['user_id']}", 100, 3600)
     with _tenant(c["org_id"]) as cur:
         tpl = {}
         if d.get("template_id"):
             tid = _uuid(d["template_id"], "template_id")
-            tpl = _template(cur, tid)
+            tpl = _template(cur, tid, c["user_id"])
             d = {**{k: v for k, v in tpl.items() if k not in d}, **d}
         f = _campaign_input(cur, d, partial=False)
         f["template_id"] = _uuid(d["template_id"], "template_id") if d.get("template_id") else None
@@ -277,10 +270,10 @@ def campaigns_get(req: Request, campaign_id: uuid.UUID):
 
 
 @router.patch("/api/campaigns/{campaign_id}")
-async def campaigns_patch(req: Request, campaign_id: uuid.UUID):
+def campaigns_patch(req: Request, campaign_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "campaigns.write")
-    d = body_json(await req.body(), 900_000)
+    d = body_json(raw, 900_000)
     if not isinstance(d.get("version"), int):
         raise Fail(422, "invalid", {"fields": {"version": "required"}})
     with _tenant(c["org_id"]) as cur:
@@ -329,10 +322,10 @@ def campaigns_duplicate(req: Request, campaign_id: uuid.UUID):
 
 # ---------------------------------------------------------------- Zielgruppe, Prüfung, Vorschau
 @router.post("/api/campaigns/audience/preview")
-async def audience_preview(req: Request):
+def audience_preview(req: Request, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "campaigns.read")
-    d = body_json(await req.body())
+    d = body_json(raw)
     gids, tags = d.get("group_ids") or [], d.get("tags") or []
     if not isinstance(gids, list) or len(gids) > 50 or not isinstance(tags, list) or len(tags) > 20 \
             or any(not isinstance(t, str) or len(t) > 40 for t in tags):
@@ -353,10 +346,10 @@ def campaigns_check(req: Request, campaign_id: uuid.UUID):
 
 
 @router.post("/api/campaigns/{campaign_id}/preview")
-async def campaigns_preview(req: Request, campaign_id: uuid.UUID):
+def campaigns_preview(req: Request, campaign_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "campaigns.read")
-    d = body_json(await req.body())
+    d = body_json(raw)
     with _tenant(c["org_id"]) as cur:
         camp = _load(cur, campaign_id)
         o = _org_row(cur, c["org_id"])
@@ -371,10 +364,10 @@ async def campaigns_preview(req: Request, campaign_id: uuid.UUID):
 
 
 @router.post("/api/campaigns/{campaign_id}/test", status_code=202)
-async def campaigns_test(req: Request, campaign_id: uuid.UUID):
+def campaigns_test(req: Request, campaign_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "campaigns.write")
-    d = body_json(await req.body())
+    d = body_json(raw)
     emails = d.get("emails") or []
     if not isinstance(emails, list) or len(emails) > 10 or any(not isinstance(e, str) or not C.valid_email(e) for e in emails):
         raise Fail(422, "invalid", {"fields": {"emails": "invalid"}})
@@ -389,11 +382,11 @@ async def campaigns_test(req: Request, campaign_id: uuid.UUID):
 
 # ---------------------------------------------------------------- Versand
 @router.post("/api/campaigns/{campaign_id}/send", status_code=202)
-async def campaigns_send(req: Request, campaign_id: uuid.UUID, idempotency_key: str = Header(..., alias="Idempotency-Key")):
+def campaigns_send(req: Request, campaign_id: uuid.UUID, idempotency_key: str = Header(..., alias="Idempotency-Key"), raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "campaigns.send")
     idem = _idem(idempotency_key)
-    conf = _confirm(body_json(await req.body()))
+    conf = _confirm(body_json(raw))
     _unsub_ready()
     fp = fingerprint("campaign-send", str(campaign_id), conf["version"], conf["recipient_count"])
     with _tenant(c["org_id"]) as cur:
@@ -406,11 +399,11 @@ async def campaigns_send(req: Request, campaign_id: uuid.UUID, idempotency_key: 
 
 
 @router.post("/api/campaigns/{campaign_id}/schedule", status_code=202)
-async def campaigns_schedule(req: Request, campaign_id: uuid.UUID, idempotency_key: str = Header(..., alias="Idempotency-Key")):
+def campaigns_schedule(req: Request, campaign_id: uuid.UUID, idempotency_key: str = Header(..., alias="Idempotency-Key"), raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "campaigns.send")
     idem = _idem(idempotency_key)
-    d = body_json(await req.body())
+    d = body_json(raw)
     conf = _confirm(d)
     when = _send_at(d.get("send_at"))
     _unsub_ready()
@@ -504,12 +497,12 @@ def stats_overview(req: Request, tz: str = DEFAULT_TZ):
 
 # ---------------------------------------------------------------- Geplanter Versand regulärer Nachrichten
 @router.post("/api/messages/{message_id}/schedule", status_code=202)
-async def messages_schedule(req: Request, message_id: uuid.UUID, idempotency_key: str = Header(..., alias="Idempotency-Key")):
+def messages_schedule(req: Request, message_id: uuid.UUID, idempotency_key: str = Header(..., alias="Idempotency-Key"), raw: bytes = Depends(raw_body)):
     """Wie /send, aber Jobs erst ab send_at vergebbar. Limits/Reservierung zählen beim Einreihen (heute)."""
     c = ctx(req)
     need(c, "messages.send")
     idem = _idem(idempotency_key)
-    d = body_json(await req.body())
+    d = body_json(raw)
     conf = d.get("confirm") or {}
     if not isinstance(conf, dict) or not isinstance(conf.get("version"), int) or not isinstance(conf.get("recipient_count"), int) \
             or conf.get("classification") not in ("regular", "marketing"):

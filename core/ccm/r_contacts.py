@@ -20,13 +20,13 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs
 
-from fastapi import APIRouter, File, Request, Response, UploadFile
+from fastapi import Depends, APIRouter, File, Request, Response, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
 from . import content as C
 from . import csvimport, db, unsub
-from .app import (CONTACT_COLS, LIMIT, RELATIONSHIPS, Fail, _contact_out, app, audit, body_json, client_ip, ctx, dec_cursor,
+from .app import (raw_body, CONTACT_COLS, LIMIT, RELATIONSHIPS, Fail, _contact_out, app, audit, body_json, client_ip, ctx, dec_cursor,
                   enc_cursor, lim, need)
 from .security import ip_prefix
 from .w_contacts import doi_token, doi_token_hash
@@ -136,10 +136,10 @@ def groups_list(req: Request, q: str = "", limit: int = 50, cursor: str | None =
 
 
 @router.post("/api/contact-groups", status_code=201)
-async def groups_create(req: Request):
+def groups_create(req: Request, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "contacts.write")
-    d = _group_input(body_json(await req.body()), partial=False)
+    d = _group_input(body_json(raw), partial=False)
     with db.tenant(c["org_id"]) as cur:
         cur.execute("SELECT group_id FROM ccm.contact_groups WHERE name = %s", (d["name"],))
         ex = cur.fetchone()
@@ -161,10 +161,10 @@ def groups_get(req: Request, group_id: uuid.UUID):
 
 
 @router.patch("/api/contact-groups/{group_id}")
-async def groups_patch(req: Request, group_id: uuid.UUID):
+def groups_patch(req: Request, group_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "contacts.write")
-    d = _group_input(body_json(await req.body()), partial=True)
+    d = _group_input(body_json(raw), partial=True)
     with db.tenant(c["org_id"]) as cur:
         _group(cur, c["org_id"], group_id)
         if d:
@@ -220,10 +220,10 @@ def groups_members(req: Request, group_id: uuid.UUID, q: str = "", limit: int = 
 
 
 @router.post("/api/contact-groups/{group_id}/members")
-async def groups_add(req: Request, group_id: uuid.UUID):
+def groups_add(req: Request, group_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "contacts.write")
-    ids = _uuids(body_json(await req.body()).get("contact_ids"), "contact_ids")
+    ids = _uuids(body_json(raw).get("contact_ids"), "contact_ids")
     with db.tenant(c["org_id"]) as cur:
         cur.execute("SELECT group_id FROM ccm.contact_groups WHERE group_id = %s FOR UPDATE", (group_id,))
         if not cur.fetchone():
@@ -240,10 +240,10 @@ async def groups_add(req: Request, group_id: uuid.UUID):
 
 
 @router.post("/api/contact-groups/{group_id}/members/remove")
-async def groups_remove(req: Request, group_id: uuid.UUID):
+def groups_remove(req: Request, group_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "contacts.write")
-    ids = _uuids(body_json(await req.body()).get("contact_ids"), "contact_ids")
+    ids = _uuids(body_json(raw).get("contact_ids"), "contact_ids")
     with db.tenant(c["org_id"]) as cur:
         cur.execute("SELECT group_id FROM ccm.contact_groups WHERE group_id = %s FOR UPDATE", (group_id,))
         if not cur.fetchone():
@@ -382,11 +382,11 @@ def consents_get(req: Request, contact_id: uuid.UUID):
 
 
 @router.post("/api/contacts/{contact_id}/consents", status_code=201)
-async def consents_record(req: Request, contact_id: uuid.UUID):
+def consents_record(req: Request, contact_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     """Einwilligung mit Nachweis erfassen (z. B. unterschriebenes Formular, nachweisbarer Import). Recht contacts.consent."""
     c = ctx(req)
     need(c, "contacts.consent")
-    d = body_json(await req.body(), 20_000)
+    d = body_json(raw, 20_000)
     errs: dict = {}
     method = d.get("method")
     if method not in ("imported_evidence", "form"):
@@ -421,11 +421,11 @@ async def consents_record(req: Request, contact_id: uuid.UUID):
 
 
 @router.post("/api/contacts/{contact_id}/consents/withdraw")
-async def consents_withdraw(req: Request, contact_id: uuid.UUID):
+def consents_withdraw(req: Request, contact_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     """Widerruf (z. B. auf Wunsch per Telefon). Wirkt sofort; idempotent. Recht contacts.write."""
     c = ctx(req)
     need(c, "contacts.write")
-    d = body_json(await req.body(), 20_000)
+    d = body_json(raw, 20_000)
     errs: dict = {}
     note = _str(d, "note", 0, 500, False, errs)
     if errs:
@@ -443,12 +443,12 @@ async def consents_withdraw(req: Request, contact_id: uuid.UUID):
 
 
 @router.post("/api/contacts/{contact_id}/consents/double-opt-in", status_code=202)
-async def consents_doi(req: Request, contact_id: uuid.UUID):
+def consents_doi(req: Request, contact_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     """Bestätigungsanfrage (Double-Opt-in) senden. Legt eine Einwilligung 'pending' und ein Token (nur Hash, 7 Tage) an und reiht
     die Mail in ccm.system_mails ein (Versand im Worker). Recht contacts.consent."""
     c = ctx(req)
     need(c, "contacts.consent")
-    d = body_json(await req.body(), 20_000)
+    d = body_json(raw, 20_000)
     errs: dict = {}
     tv = _str(d, "text_version", 1, 100, True, errs)
     if d.get("locale") is not None and _loc(d.get("locale")) is None:
@@ -575,12 +575,12 @@ def contact_data_export(req: Request, contact_id: uuid.UUID):
 
 
 @router.post("/api/contacts/{contact_id}/forget")
-async def contact_forget(req: Request, contact_id: uuid.UUID):
+def contact_forget(req: Request, contact_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     """Kontakt vergessen (Löschung auf Verlangen). Bestätigung: confirm_email = Adresse des Kontakts. Optional suppress=true:
     Adresse vorher dauerhaft sperren (nur Hash). Recht contacts.delete."""
     c = ctx(req)
     need(c, "contacts.delete")
-    d = body_json(await req.body(), 20_000)
+    d = body_json(raw, 20_000)
     suppress = d.get("suppress", False)
     if not isinstance(suppress, bool):
         raise Fail(422, "invalid", {"fields": {"suppress": "invalid"}})
@@ -657,10 +657,10 @@ def suppressions_list(req: Request, reason: str = "", scope: str = "", q: str = 
 
 
 @router.post("/api/suppressions", status_code=201)
-async def suppressions_add(req: Request):
+def suppressions_add(req: Request, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "suppressions.manage")
-    d = body_json(await req.body(), 20_000)
+    d = body_json(raw, 20_000)
     email = str(d.get("email") or "").strip()
     scope = d.get("scope", "all")
     errs = {}
@@ -683,12 +683,12 @@ async def suppressions_add(req: Request):
 
 
 @router.post("/api/suppressions/remove")
-async def suppressions_remove(req: Request):
+def suppressions_remove(req: Request, raw: bytes = Depends(raw_body)):
     """Sperre aufheben: nur reason 'manual' oder 'unsubscribed', nur mit confirm=true. Beschwerden und harte Bounces nie.
     Eine aufgehobene Abmeldung erlaubt noch keinen Newsletter: dafür braucht es eine neue Einwilligung."""
     c = ctx(req)
     need(c, "suppressions.manage")
-    d = body_json(await req.body(), 20_000)
+    d = body_json(raw, 20_000)
     errs = {}
     if d.get("confirm") is not True:
         errs["confirm"] = "required"
@@ -717,14 +717,14 @@ async def suppressions_remove(req: Request):
 
 
 @router.post("/api/suppressions/import")
-async def suppressions_import(req: Request, scope: str = "all", file: UploadFile = File(...)):
+def suppressions_import(req: Request, scope: str = "all", file: UploadFile = File(...)):
     """CSV mit Spalte email (Kopfzeile wie beim Kontaktimport). Alle gültigen Adressen werden mit reason 'manual' gesperrt."""
     c = ctx(req)
     need(c, "suppressions.manage")
     if scope not in ("all", "marketing"):
         raise Fail(422, "invalid", {"fields": {"scope": "invalid"}})
     LIMIT.check(f"supimport:{c['org_id']}", 20, 3600)
-    data = await file.read(csvimport.MAX_BYTES + 1)
+    data = file.file.read(csvimport.MAX_BYTES + 1)
     cols, rows = csvimport.parse(data)
     col = next(k for k, v in csvimport.suggest(cols).items() if v == "email")
     hashes, invalid = [], 0
@@ -876,8 +876,7 @@ def _public_org(org_id: str) -> dict | None:
         return cur.fetchone()
 
 
-async def _form(req: Request) -> dict:
-    raw = await req.body()
+def _form(raw: bytes) -> dict:
     if len(raw) > 4096:
         raise Fail(413, "too_large")
     try:
@@ -918,11 +917,11 @@ def unsubscribe_page(req: Request, org_id: str, scope: str, ref: str, tok: str):
 
 
 @router.post("/u/{org_id}/{scope}/{ref}/{tok}", include_in_schema=False)
-async def unsubscribe_post(req: Request, org_id: str, scope: str, ref: str, tok: str):
+def unsubscribe_post(req: Request, org_id: str, scope: str, ref: str, tok: str, raw: bytes = Depends(raw_body)):
     """RFC 8058 One-Click (Body List-Unsubscribe=One-Click) und Formular der Seite. Ohne Sitzung, ohne CSRF-Header; das Token
     ist die Berechtigung. Antwort immer 200 bei gültigem Token, auch bei Wiederholung."""
     LIMIT.check(f"pub:{_ip(req)}", 60, 300)
-    form = await _form(req)
+    form = _form(raw)
     email = _unsub_email(org_id, scope, ref, tok)
     o = _public_org(org_id) if email else None
     if not o:
@@ -960,9 +959,9 @@ def doi_page(req: Request, org_id: str, tok: str):
 
 
 @router.post("/c/{org_id}/{tok}", include_in_schema=False)
-async def doi_post(req: Request, org_id: str, tok: str):
+def doi_post(req: Request, org_id: str, tok: str, raw: bytes = Depends(raw_body)):
     LIMIT.check(f"pub:{_ip(req)}", 60, 300)
-    form = await _form(req)
+    form = _form(raw)
     th = _doi_hash(tok)
     o = _public_org(org_id) if th else None
     if not o:
