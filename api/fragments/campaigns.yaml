@@ -51,6 +51,9 @@ tags:
 paths:
   /api/campaigns/features:
     get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
       tags: [campaigns]
       summary: Freischaltung des Newsletter-Moduls und Hilfsangaben für die Oberfläche (Recht campaigns.read)
       responses:
@@ -62,6 +65,9 @@ paths:
 
   /api/campaigns:
     get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
       tags: [campaigns]
       summary: Kampagnen (Recht campaigns.read), neueste zuerst
       parameters:
@@ -81,6 +87,9 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/CampaignsListItem" } }
                   next_cursor: { type: [string, "null"] }
     post:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
       tags: [campaigns]
       summary: Kampagne anlegen (Recht campaigns.write). Optional aus einer Vorlage der Art `newsletter`.
       requestBody:
@@ -95,6 +104,9 @@ paths:
 
   /api/campaigns/audience/preview:
     post:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
       tags: [campaigns]
       summary: Live-Zählung einer Auswahl (Gruppen/Tags) mit Einwilligungs- und Sperrfilter (Recht campaigns.read)
       requestBody:
@@ -104,16 +116,23 @@ paths:
             schema: { $ref: "#/components/schemas/CampaignsAudience" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsAudienceSummary" } } } }
+        "404": { description: "`not_found` – Gruppe oder Segment unbekannt" }
 
   /api/campaigns/{campaign_id}:
     parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
     get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
       tags: [campaigns]
       summary: Kampagne mit Fortschritt (Recht campaigns.read)
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsCampaign" } } } }
         "404": { $ref: "#/components/responses/CampaignsError" }
     patch:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
       tags: [campaigns]
       summary: Entwurf ändern (Recht campaigns.write). Nur im Status `draft`, mit `version` (409 `version_conflict`, 409 `not_a_draft`).
       requestBody:
@@ -126,6 +145,9 @@ paths:
         "409": { $ref: "#/components/responses/CampaignsError" }
         "422": { $ref: "#/components/responses/CampaignsError" }
     delete:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
       tags: [campaigns]
       summary: Entwurf löschen (Recht campaigns.write; nur `draft` ohne Versandjobs, sonst 409 `not_a_draft`)
       responses:
@@ -135,6 +157,9 @@ paths:
   /api/campaigns/{campaign_id}/duplicate:
     parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
     post:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
       tags: [campaigns]
       summary: Kopie als neuer Entwurf (Recht campaigns.write)
       responses:
@@ -143,6 +168,9 @@ paths:
   /api/campaigns/{campaign_id}/check:
     parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
     post:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
       tags: [campaigns]
       summary: Vorabprüfung für den Bestätigungsdialog (Recht campaigns.read). Maßgeblich prüft erst /send bzw. /schedule.
       responses:
@@ -151,6 +179,9 @@ paths:
   /api/campaigns/{campaign_id}/preview:
     parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
     post:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
       tags: [campaigns]
       summary: Gerenderte Mail (HTML nur im Sandbox-iframe zeigen) für einen Beispielempfänger
       requestBody:
@@ -167,6 +198,9 @@ paths:
   /api/campaigns/{campaign_id}/test:
     parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
     post:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: [marketing_enabled, org_active, sending_mode]
       tags: [campaigns]
       summary: Testversand nur an freigegebene Testadressen der Organisation (Recht campaigns.write; max. 10, Betreff mit „[Test] “)
       requestBody:
@@ -189,6 +223,9 @@ paths:
       - { $ref: "#/components/parameters/CampaignsId" }
       - { $ref: "#/components/parameters/CampaignsIdempotencyKey" }
     post:
+      x-permission: campaigns.send
+      x-feature: none
+      x-gates: [marketing_enabled, org_active, sending_mode]
       tags: [campaigns]
       summary: Sofort versenden (Recht campaigns.send). Bestätigung mit Version und Empfängerzahl aus /check.
       requestBody:
@@ -213,6 +250,9 @@ paths:
       - { $ref: "#/components/parameters/CampaignsId" }
       - { $ref: "#/components/parameters/CampaignsIdempotencyKey" }
     post:
+      x-permission: campaigns.send
+      x-feature: none
+      x-gates: [marketing_enabled, org_active, sending_mode]
       tags: [campaigns, scheduling]
       summary: Planen (Recht campaigns.send). Start zum Termin im Server; Einwilligungen werden dann erneut ausgewertet.
       description: |
@@ -239,6 +279,9 @@ paths:
   /api/campaigns/{campaign_id}/unschedule:
     parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
     post:
+      x-permission: campaigns.send
+      x-feature: none
+      x-gates: [marketing_enabled, org_active, sending_mode]
       tags: [campaigns, scheduling]
       summary: Planung zurücknehmen → `draft` (Recht campaigns.send; sonst 409 `invalid_state`)
       responses:
@@ -247,6 +290,9 @@ paths:
   /api/campaigns/{campaign_id}/pause:
     parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
     post:
+      x-permission: campaigns.send
+      x-feature: none
+      x-gates: [marketing_enabled, org_active, sending_mode]
       tags: [campaigns]
       summary: Laufenden Versand anhalten (`sending` → `paused`; Recht campaigns.send). Bereits an den Provider übergebene Einzelmails laufen zu Ende; geplante Wiederholungen warten.
       responses:
@@ -255,6 +301,9 @@ paths:
   /api/campaigns/{campaign_id}/resume:
     parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
     post:
+      x-permission: campaigns.send
+      x-feature: none
+      x-gates: [marketing_enabled, org_active, sending_mode]
       tags: [campaigns]
       summary: Fortsetzen (`paused` → `sending`; prüft Freischaltung/Versandmodus erneut; Recht campaigns.send)
       responses:
@@ -264,6 +313,9 @@ paths:
   /api/campaigns/{campaign_id}/cancel:
     parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
     post:
+      x-permission: campaigns.send
+      x-feature: none
+      x-gates: [marketing_enabled, org_active, sending_mode]
       tags: [campaigns]
       summary: Abbrechen (`scheduled`/`sending`/`paused` → `cancelled`); noch nicht begonnene Mails und wartende Wiederholungen entfallen, Kontingent wird frei
       responses:
@@ -273,6 +325,9 @@ paths:
   /api/campaigns/{campaign_id}/recipients:
     parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
     get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
       tags: [campaigns]
       summary: Zustellstatus je Empfänger (ohne Testversand; Recht campaigns.read)
       parameters:
@@ -302,6 +357,9 @@ paths:
   /api/campaigns/{campaign_id}/stats:
     parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
     get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
       tags: [stats]
       summary: Statistik einer Kampagne mit Tagesreihe (Recht campaigns.read)
       parameters:
@@ -315,6 +373,9 @@ paths:
 
   /api/stats/overview:
     get:
+      x-permission: stats.read
+      x-feature: none
+      x-gates: []
       tags: [stats]
       summary: Versandstatistik der Organisation (Nachrichten und Kampagnen) über Kalendertage (Recht stats.read)
       parameters:
@@ -331,6 +392,9 @@ paths:
     parameters:
       - { name: message_id, in: path, required: true, schema: { type: string, format: uuid } }
     post:
+      x-permission: messages.send
+      x-feature: none
+      x-gates: [marketing_enabled, org_active, sending_mode]
       tags: [scheduling]
       summary: Reguläre Nachricht geplant senden (Recht messages.send). Wie /send, plus send_at.
       parameters:
@@ -369,6 +433,9 @@ paths:
         "422": { $ref: "#/components/responses/CampaignsError" }
         "429": { $ref: "#/components/responses/CampaignsError" }
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [scheduling]
       summary: Geplanter Zeitpunkt einer Nachricht (Recht messages.read)
       responses:
@@ -385,6 +452,9 @@ paths:
 
   /api/scheduled/messages:
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [scheduling]
       summary: Geplante, noch nicht fällige Nachrichten (max. 100, nächste zuerst; Recht messages.read)
       responses:

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RyhCC Mail API
-  version: 2.0.0-pilot
+  version: 2.1.0   # massgeblich ist api/VERSION (tools/apibundle.js setzt sie ins Bündel)
   description: |
     API von RyhCC Mail (mandantenfähiges Mailmodul des Ryh Communication Centers).
     Vertrag in Teilen: diese Datei (Kern: Anmeldung, Versand, Entwürfe, Anhänge, Kontakte, Import, Posteingang, Organisation)
@@ -47,6 +47,45 @@ servers:
   - url: https://ccmail.beryh.com
 security:
   - session: []
+x-common-responses:
+  description: |
+    Fehlerantworten, die nicht an jeder Operation einzeln stehen, aber nach diesen Regeln immer möglich sind.
+    Körper immer `ErrorBody` ({ error, details? }), Codes aus `ErrorCode` (api/fragments/errors.yaml).
+    when: authenticated = Operation mit Sitzung (security nicht leer); write = POST/PUT/PATCH/DELETE (außer /hooks/);
+    permission = x-permission ist ein Recht (nicht public/session/operator*); operator = Betreiberkonsole;
+    path_params = Pfad mit Parametern; input = Parameter oder Body; body = requestBody.
+  rules:
+    - { status: 401, codes: [unauthenticated], when: [authenticated] }
+    - { status: 403, codes: [csrf], when: [write] }
+    - { status: 403, codes: [forbidden], when: [permission] }
+    - { status: 403, codes: [mfa_required, forbidden], when: [operator] }
+    - { status: 404, codes: [not_found], when: [operator] }
+    - { status: 404, codes: [not_found], when: [path_params] }
+    - { status: 413, codes: [too_large], when: [body] }
+    - { status: 422, codes: [invalid], when: [input] }
+x-annotations:
+  description: |
+    Jede Operation trägt
+    - x-permission: Recht aus ccm.role_permissions (GET /api/me → permissions) oder public (ohne Sitzung),
+      session (nur Sitzung), operator / operator_admin (Betreiberkonsole, MFA). Liste = alle nötig.
+    - x-permission-conditional: Rechte, die nur in bestimmten Fällen zusätzlich nötig sind (z. B. mode=individual).
+    - x-feature: Tarif-Funktion (ccm.org_feature), die die Operation prüft oder meldet; none = keine.
+    - x-gates: Schranken (Versandmodus, Freigaben, Einwilligung, MFA …), die die Operation ablehnen bzw. melden kann.
+    - x-enforced-in-db (optional): Einträge aus x-feature/x-gates, die nur in SQL-Triggern o. Ä. geprüft werden.
+    Geprüft gegen den Code von core/tests/contract/test_static.py (AST + SQL-Funktionen).
+  features: [campaigns, automation, events, tracking, custom_fields, segments, forms, api_access, inbox, attachments, contacts_import, ai, mailboxes]
+  gates:
+    sending_mode: "Versandmodus der Organisation (locked → sending_locked; internal_only → nur Testadressen)"
+    marketing_enabled: "Marketing vom Betreiber freigeschaltet (sonst marketing_locked)"
+    consent: "Aktive Einwilligung / Double-Opt-in je Empfänger (requires_double_opt_in)"
+    org_active: "Organisation aktiv (paused → org_paused)"
+    operator_mfa: "Betreiberkonsole nur mit MFA-Anmeldung (mfa_required)"
+    ai_consent: "KI eingeschaltet, Auftragsverarbeitung bestätigt, Funktion/Mailinhalte freigegeben (ai_*)"
+    inbox_enabled: "Posteingang für die Organisation verfügbar (not_available_yet)"
+    attachments_scanner: "Virenprüfung der Anhänge verfügbar (attachments_unavailable)"
+    external_forwarding: "Weiterleitung an externe Adressen freigegeben (external_forwarding_disabled)"
+    tracking_legal_basis: "Messung je Empfänger nur mit bestätigter Rechtsgrundlage (legal_basis + confirm_legal_basis)"
+    legal_info: "Impressum der Organisation vollständig (legal_info_missing)"
 tags:
   - name: auth
   - name: me
@@ -60,6 +99,9 @@ tags:
 paths:
   /auth/login:
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       tags: [auth]
       security: []
       summary: Startet die Anmeldung bei Ryh Identity (302). Optional `?return_to=/pfad` (nur relative Pfade).
@@ -67,6 +109,9 @@ paths:
         "302": { description: Weiterleitung zu identity.beryh.com }
   /auth/callback:
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       tags: [auth]
       security: []
       summary: Rückkehr von Ryh Identity. Setzt die Sitzung und leitet zu `return_to` oder `/`.
@@ -75,6 +120,9 @@ paths:
         "400": { description: "Fehlerseite mit ?error=login_failed|no_membership|org_inactive" }
   /auth/logout:
     post:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       tags: [auth]
       summary: Beendet die Sitzung; Antwort enthält die Abmelde-URL bei Ryh Identity.
       responses:
@@ -85,6 +133,9 @@ paths:
 
   /api/me:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [me]
       summary: Angemeldete Person, aktive Organisation, Rechte, Funktionen.
       responses:
@@ -95,6 +146,9 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
   /api/me/preferences:
     patch:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [me]
       summary: Eigene Einstellungen (Sprache der Oberfläche).
       requestBody:
@@ -102,9 +156,12 @@ paths:
           application/json:
             schema: { type: object, properties: { locale: { $ref: "#/components/schemas/Locale" } } }
       responses:
-        "200": { description: ok }
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/OkResult" } } } }
   /api/session/org:
     post:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [me]
       summary: Aktive Organisation wechseln (nur Organisationen aus `me.memberships`).
       requestBody:
@@ -117,6 +174,9 @@ paths:
 
   /api/contacts:
     get:
+      x-permission: contacts.read
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Kontakte der Organisation. Suche über `q` (Name, E-Mail), Filter `tag`, `relationship`.
       parameters:
@@ -131,6 +191,9 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ContactPage" }
     post:
+      x-permission: contacts.write
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Kontakt anlegen. Recht `contacts.write`.
       requestBody:
@@ -141,8 +204,12 @@ paths:
         "201": { content: { application/json: { schema: { $ref: "#/components/schemas/Contact" } } } }
         "409": { description: "`contact_exists` (E-Mail schon vorhanden), details.contact_id" }
         "422": { $ref: "#/components/responses/Invalid" }
+        "429": { description: "`limit_reached` – Kontingent des Tarifs erreicht (details: kind, limit, used, adding)" }
   /api/contacts/suggest:
     get:
+      x-permission: contacts.read
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Schnelle Vorschläge für das Empfängerfeld (max. 10).
       parameters:
@@ -166,11 +233,18 @@ paths:
   /api/contacts/{contact_id}:
     parameters: [ { $ref: "#/components/parameters/contact_id" } ]
     get:
+      x-permission: contacts.read
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Contact" } } } }
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
+      x-permission: contacts.write
+      x-permission-conditional: [contacts.read]
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Kontakt ändern. Einwilligung und Sperre sind hier nicht änderbar.
       requestBody:
@@ -180,6 +254,9 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Contact" } } } }
     delete:
+      x-permission: contacts.delete
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Kontakt löschen (Recht `contacts.delete`). Eine bestehende Sperre bleibt als Hash erhalten.
       responses:
@@ -187,6 +264,9 @@ paths:
 
   /api/contacts/imports:
     post:
+      x-permission: contacts.import
+      x-feature: none
+      x-gates: []
       tags: [imports]
       summary: CSV hochladen (max. 2 MB, 5.000 Zeilen, UTF-8 oder UTF-8 mit BOM, Trennzeichen , oder ;). Recht `contacts.import`.
       requestBody:
@@ -200,10 +280,16 @@ paths:
   /api/contacts/imports/{import_id}:
     parameters: [ { in: path, name: import_id, required: true, schema: { type: string, format: uuid } } ]
     get:
+      x-permission: contacts.import
+      x-feature: none
+      x-gates: []
       tags: [imports]
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Import" } } } }
     delete:
+      x-permission: contacts.import
+      x-feature: none
+      x-gates: []
       tags: [imports]
       summary: Noch nicht übernommenen Import verwerfen (Datei wird gelöscht).
       responses:
@@ -211,6 +297,9 @@ paths:
   /api/contacts/imports/{import_id}/commit:
     parameters: [ { in: path, name: import_id, required: true, schema: { type: string, format: uuid } } ]
     post:
+      x-permission: contacts.import
+      x-feature: none
+      x-gates: []
       tags: [imports]
       summary: Import mit Spaltenzuordnung übernehmen. Bestehende Kontakte (gleiche E-Mail) werden nur ergänzt, nie überschrieben, außer `update_existing`.
       requestBody:
@@ -222,8 +311,13 @@ paths:
               properties:
                 mapping:
                   type: object
-                  description: "Spaltenname der CSV → Feld. Felder: email (Pflicht), first_name, last_name, salutation, organisation, locale, tags"
-                  additionalProperties: { type: string, enum: [email, first_name, last_name, salutation, organisation, locale, tags, ignore] }
+                  description: |
+                    Spaltenname der CSV → Feld. Felder: email (Pflicht), first_name, last_name, salutation, organisation, locale, tags,
+                    birthday und custom.<key> (aktive Kontaktfelder, Strang Segmente; Vorschlag in suggested_mapping), ignore.
+                  additionalProperties:
+                    anyOf:
+                      - { type: string, enum: [email, first_name, last_name, salutation, organisation, locale, tags, birthday, ignore] }
+                      - { type: string, pattern: "^custom\\.[a-z][a-z0-9_]{0,39}$" }
                 relationship:
                   description: Organisatorische Beziehung aller importierten Kontakte (Pflicht, z. B. member).
                   $ref: "#/components/schemas/Relationship"
@@ -233,9 +327,13 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Import" } } } }
         "409": { description: "`import_already_committed`" }
+        "429": { description: "`limit_reached` – Kontingent des Tarifs erreicht (details: kind, limit, used, adding)" }
 
   /api/attachments:
     post:
+      x-permission: messages.write
+      x-feature: none
+      x-gates: [attachments_scanner]
       tags: [attachments]
       summary: |
         Anhang hochladen (einzeln). Erlaubt: pdf, png, jpg, jpeg, gif, webp, txt, csv, ics, docx, xlsx, pptx, odt, ods, odp.
@@ -248,15 +346,22 @@ paths:
         "201": { content: { application/json: { schema: { $ref: "#/components/schemas/Attachment" } } } }
         "413": { description: "`file_too_large`" }
         "415": { description: "`file_type_not_allowed`" }
+        "429": { description: "`rate_limited` (Uploads je Stunde) oder `limit_reached` (Speicherkontingent)" }
         "503": { description: "`attachments_unavailable` (Virenprüfung nicht bereit)" }
   /api/attachments/{attachment_id}:
     parameters: [ { in: path, name: attachment_id, required: true, schema: { type: string, format: uuid } } ]
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [attachments]
       summary: Status abfragen (Oberfläche fragt alle 2 s, solange `scan_status = pending`).
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Attachment" } } } }
     delete:
+      x-permission: messages.write
+      x-feature: none
+      x-gates: []
       tags: [attachments]
       summary: Nur möglich, solange der Anhang an keiner versendeten Nachricht hängt.
       responses:
@@ -264,13 +369,19 @@ paths:
   /api/attachments/{attachment_id}/download:
     parameters: [ { in: path, name: attachment_id, required: true, schema: { type: string, format: uuid } } ]
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [attachments]
-      summary: Datei herunterladen (immer als Download, `Content-Disposition: attachment`). Nur `clean`.
+      summary: "Datei herunterladen (immer als Download, `Content-Disposition: attachment`). Nur `clean`."
       responses:
         "200": { description: Datei }
 
   /api/messages:
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [messages]
       summary: Ausgehende Nachrichten. `folder`= drafts | outbox (queued/sending) | sent | failed.
       parameters:
@@ -281,6 +392,10 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MessagePage" } } } }
     post:
+      x-permission: messages.write
+      x-permission-conditional: [inbox.write, messages.send_individual]
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [messages]
       summary: Neuen Entwurf anlegen (auch als Antwort auf eine Unterhaltung, `reply_to_conversation_id`).
       requestBody:
@@ -298,11 +413,17 @@ paths:
   /api/messages/{message_id}:
     parameters: [ { $ref: "#/components/parameters/message_id" } ]
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [messages]
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } } }
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
+      x-permission: messages.write
+      x-feature: none
+      x-gates: []
       tags: [messages]
       summary: |
         Entwurf speichern (auch automatisch). `version` aus der letzten Antwort mitschicken;
@@ -316,6 +437,9 @@ paths:
         "409": { description: "`version_conflict` | `not_a_draft`" }
         "422": { $ref: "#/components/responses/Invalid" }
     delete:
+      x-permission: messages.write
+      x-feature: none
+      x-gates: []
       tags: [messages]
       summary: Entwurf löschen (nur Entwürfe).
       responses:
@@ -323,6 +447,9 @@ paths:
   /api/messages/{message_id}/check:
     parameters: [ { $ref: "#/components/parameters/message_id" } ]
     post:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: [marketing_enabled, org_active, sending_mode]
       tags: [messages]
       summary: |
         Prüft den Entwurf vor dem Versand, ändert nichts. Die Oberfläche zeigt das Ergebnis im Bestätigungsdialog.
@@ -331,6 +458,9 @@ paths:
   /api/messages/{message_id}/preview:
     parameters: [ { $ref: "#/components/parameters/message_id" } ]
     post:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [messages]
       summary: Gerenderte Vorschau, bei `individual` für einen Beispielempfänger.
       requestBody:
@@ -347,13 +477,16 @@ paths:
                   subject: { type: string }
                   html: { type: string, description: "Vollständiges, bereinigtes HTML. Nur in einem sandboxed iframe (srcdoc, sandbox ohne allow-scripts) anzeigen." }
                   text: { type: string }
-                  recipient: { type: string }
+                  recipient: { type: [string, "null"], description: "null, wenn (noch) kein Empfänger gewählt ist" }
                   missing_fields: { type: array, items: { type: string } }
   /api/messages/{message_id}/send:
     parameters:
       - { $ref: "#/components/parameters/message_id" }
       - { in: header, name: Idempotency-Key, required: true, schema: { type: string, format: uuid } }
     post:
+      x-permission: messages.send
+      x-feature: none
+      x-gates: [marketing_enabled, org_active, sending_mode]
       tags: [messages]
       summary: |
         Versand freigeben. `confirm` muss die Werte aus dem letzten `/check` wiederholen
@@ -382,6 +515,9 @@ paths:
   /api/messages/{message_id}/cancel:
     parameters: [ { $ref: "#/components/parameters/message_id" } ]
     post:
+      x-permission: messages.send
+      x-feature: none
+      x-gates: []
       tags: [messages]
       summary: Noch nicht begonnene Versandjobs abbrechen. Bereits zugestellte bleiben zugestellt.
       responses:
@@ -389,6 +525,9 @@ paths:
   /api/messages/{message_id}/recipients:
     parameters: [ { $ref: "#/components/parameters/message_id" } ]
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [messages]
       summary: Zustellstatus je Empfänger mit Verlauf.
       parameters:
@@ -407,6 +546,9 @@ paths:
 
   /api/conversations:
     get:
+      x-permission: inbox.read
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [inbox]
       summary: Posteingang (Modul `inbox`). `folder` = inbox | archive | spam.
       parameters:
@@ -427,11 +569,17 @@ paths:
   /api/conversations/{conversation_id}:
     parameters: [ { in: path, name: conversation_id, required: true, schema: { type: string, format: uuid } } ]
     get:
+      x-permission: inbox.read
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [inbox]
       summary: Unterhaltung mit allen ein- und ausgehenden Mails, chronologisch.
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Conversation" } } } }
     patch:
+      x-permission: inbox.write
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [inbox]
       summary: Gelesen/ungelesen, Ordner.
       requestBody:
@@ -447,6 +595,9 @@ paths:
   /api/inbound/{inbound_id}/body:
     parameters: [ { in: path, name: inbound_id, required: true, schema: { type: string, format: uuid } } ]
     get:
+      x-permission: inbox.read
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [inbox]
       summary: |
         Bereinigtes HTML einer eingegangenen Mail. Externe Bilder sind entfernt, bis `?remote_images=1`.
@@ -456,11 +607,17 @@ paths:
 
   /api/org:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: Einstellungen der aktiven Organisation (lesen für alle Mitglieder).
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Org" } } } }
     patch:
+      x-permission: org.settings
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: Branding, Signatur und Standardsprache ändern (Recht `org.settings`). Absender und Limits nur durch den Betreiber.
       requestBody:
@@ -477,6 +634,9 @@ paths:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Org" } } } }
   /api/org/logo:
     put:
+      x-permission: org.settings
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: Logo hochladen (PNG/JPG, max. 512 KB, wird serverseitig auf 600 px Breite neu kodiert).
       requestBody:
@@ -487,6 +647,9 @@ paths:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Org" } } } }
   /api/org/members:
     get:
+      x-permission: org.members
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: Mitglieder der Organisation (Recht `org.members`).
       responses:
@@ -510,12 +673,18 @@ paths:
                         is_me: { type: boolean }
   /api/org/usage:
     get:
+      x-permission: usage.read
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: Verbrauch und Limits (heute, Monat, Aufwärmstufe, Zustellqualität 7 Tage).
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Usage" } } } }
   /api/org/audit:
     get:
+      x-permission: org.audit
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: Protokoll der Organisation (Recht `org.audit`). Seiten über `before` = letzte id.
       parameters:
@@ -543,6 +712,9 @@ paths:
 
   /healthz:
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       security: []
       responses:
         "200": { description: ok }
@@ -564,6 +736,7 @@ components:
     NotFound: { description: "`not_found` (auch für Daten fremder Organisationen, nie 403)" }
     Invalid: { description: "`invalid` mit details.fields: { feld: code }" }
   schemas:
+    OkResult: { type: object, required: [ok], properties: { ok: { type: boolean, const: true } } }
     Locale: { type: string, enum: [en, de, vi] }
     Role: { type: string, enum: [owner, admin, sender, viewer] }
     Mode: { type: string, enum: [conversation, individual] }
@@ -594,10 +767,12 @@ components:
         role: { $ref: "#/components/schemas/Role" }
         permissions:
           type: array
+          description: |
+            Rechte der Rolle (ccm.role_permissions). Die Liste wächst mit neuen Bereichen (z. B. campaigns.*, automation.*,
+            events.*, ai.*); vollständige Matrix: GET /api/org/roles. Jede Operation nennt ihr Recht in x-permission.
           items:
             type: string
-            enum: [messages.read, messages.write, messages.send, messages.send_individual, contacts.read, contacts.write,
-                   contacts.delete, contacts.import, inbox.read, inbox.write, org.settings, org.members, org.audit, usage.read]
+            pattern: "^[a-z_]+\\.[a-z_]+$"
         memberships:
           type: array
           items: { type: object, properties: { org_id: { type: string }, name: { type: string }, role: { $ref: "#/components/schemas/Role" } } }
@@ -657,7 +832,7 @@ components:
         today: { type: object, properties: { sent: { type: integer }, cap: { type: integer }, resets_at: { type: string, format: date-time } } }
         month: { type: object, properties: { sent: { type: integer }, cap: { type: integer } } }
         warmup: { type: object, properties: { stage: { type: integer }, daily_cap: { type: integer }, held: { type: boolean }, reason: { type: [string, "null"] } } }
-        quality_7d: { type: object, properties: { delivered_rate: { type: number }, bounce_rate: { type: number }, complaint_rate: { type: number }, sample: { type: integer } } }
+        quality_7d: { type: object, properties: { delivered_rate: { type: [number, "null"] }, bounce_rate: { type: [number, "null"] }, complaint_rate: { type: [number, "null"] }, sample: { type: integer } }, description: "Raten null, solange keine Zustellereignisse vorliegen" }
     Contact:
       type: object
       properties:
@@ -767,7 +942,7 @@ components:
         to: { type: array, items: { $ref: "#/components/schemas/Address" } }
         cc: { type: array, items: { $ref: "#/components/schemas/Address" } }
         bcc: { type: array, items: { $ref: "#/components/schemas/Address" } }
-        recipients: { type: object, properties: { contact_ids: { type: array, items: { type: string } }, tags: { type: array, items: { type: string } }, resolved_count: { type: integer } } }
+        recipients: { type: object, properties: { contact_ids: { type: array, items: { type: string } }, tags: { type: array, items: { type: string } }, resolved_count: { type: [integer, "null"], description: "null, solange nicht aufgelöst (z. B. ohne Empfängerauswahl)" } } }
         attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } }
         conversation_id: { type: [string, "null"], format: uuid }
         created_by: { type: string }

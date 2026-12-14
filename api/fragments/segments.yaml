@@ -47,6 +47,9 @@ paths:
   # ------------------------------------------------------------------ Kontaktfelder
   /api/contact-fields:
     get:
+      x-permission: contacts.read
+      x-feature: none
+      x-gates: []
       tags: [segments]
       summary: Kontaktfelder der Organisation (sortiert nach position, key). Recht `contacts.read`.
       parameters:
@@ -55,6 +58,9 @@ paths:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsFieldList" } } } }
         "401": { $ref: "#/components/responses/Unauthenticated" }
     post:
+      x-permission: contacts.fields
+      x-feature: custom_fields
+      x-gates: []
       tags: [segments]
       summary: Kontaktfeld anlegen. Recht `contacts.fields`.
       requestBody:
@@ -67,6 +73,9 @@ paths:
   /api/contact-fields/{field_id}:
     parameters: [ { $ref: "#/components/parameters/SegmentsFieldId" } ]
     patch:
+      x-permission: contacts.fields
+      x-feature: none
+      x-gates: []
       tags: [segments]
       summary: Bezeichnung, Optionen, Pflicht, Position, archiviert ändern (`key`/`type` → 422 `immutable`). Recht `contacts.fields`.
       requestBody:
@@ -77,6 +86,9 @@ paths:
         "409": { description: "`option_in_use`: entfernte Option ist bei Kontakten gesetzt (details.values, details.contacts)" }
         "422": { $ref: "#/components/responses/Invalid" }
     delete:
+      x-permission: contacts.fields
+      x-feature: none
+      x-gates: []
       tags: [segments]
       summary: Feld löschen. Recht `contacts.fields`. Empfehlung in der Oberfläche – Archivieren statt Löschen.
       parameters:
@@ -88,12 +100,18 @@ paths:
   /api/contacts/{contact_id}/custom:
     parameters: [ { $ref: "#/components/parameters/contact_id" } ]
     get:
+      x-permission: contacts.read
+      x-feature: none
+      x-gates: []
       tags: [segments]
       summary: Feldwerte und Geburtstag eines Kontakts. Recht `contacts.read`.
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsCustomValues" } } } }
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
+      x-permission: contacts.write
+      x-feature: none
+      x-gates: []
       tags: [segments]
       summary: |
         Feldwerte zusammenführen (nur genannte Schlüssel; `null`, `""` oder `[]` entfernen den Wert) und/oder Geburtstag setzen.
@@ -107,6 +125,9 @@ paths:
   # ------------------------------------------------------------------ Segmente
   /api/segments:
     get:
+      x-permission: segments.read
+      x-feature: none
+      x-gates: []
       tags: [segments]
       summary: Segmente (neueste Änderung zuerst). Recht `segments.read`.
       parameters:
@@ -116,6 +137,9 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsSegmentPage" } } } }
     post:
+      x-permission: segments.write
+      x-feature: segments
+      x-gates: []
       tags: [segments]
       summary: Segment anlegen; der Stand wird sofort berechnet. Recht `segments.write`.
       requestBody:
@@ -128,6 +152,9 @@ paths:
         "429": { description: "`rate_limited`" }
   /api/segments/preview:
     post:
+      x-permission: [contacts.read, segments.read]
+      x-feature: segments
+      x-gates: []
       tags: [segments]
       summary: |
         Definition auswerten, ohne zu speichern: Anzahl, davon newsletterfähig (Einwilligung granted, keine Sperre), bis zu 5 Beispiele.
@@ -142,11 +169,17 @@ paths:
   /api/segments/{segment_id}:
     parameters: [ { $ref: "#/components/parameters/SegmentsSegmentId" } ]
     get:
+      x-permission: segments.read
+      x-feature: none
+      x-gates: []
       tags: [segments]
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsSegment" } } } }
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
+      x-permission: segments.write
+      x-feature: segments
+      x-gates: []
       tags: [segments]
       summary: Name, Beschreibung, Definition ändern. Neue Definition → version + 1 und neuer Stand. Recht `segments.write`.
       requestBody:
@@ -157,6 +190,9 @@ paths:
         "409": { description: "`version_conflict` | `segment_exists`" }
         "422": { $ref: "#/components/responses/Invalid" }
     delete:
+      x-permission: segments.write
+      x-feature: none
+      x-gates: []
       tags: [segments]
       summary: Segment löschen. Recht `segments.write`.
       responses:
@@ -166,6 +202,9 @@ paths:
   /api/segments/{segment_id}/refresh:
     parameters: [ { $ref: "#/components/parameters/SegmentsSegmentId" } ]
     post:
+      x-permission: segments.write
+      x-feature: segments
+      x-gates: []
       tags: [segments]
       summary: Stand jetzt neu berechnen. Recht `segments.write`. Höchstens 60 je 10 Minuten und Organisation.
       responses:
@@ -175,6 +214,9 @@ paths:
   /api/segments/{segment_id}/contacts:
     parameters: [ { $ref: "#/components/parameters/SegmentsSegmentId" } ]
     get:
+      x-permission: [contacts.read, segments.read]
+      x-feature: none
+      x-gates: []
       tags: [segments]
       summary: Mitglieder (Kontakte wie in `/api/contacts`). Rechte `segments.read` und `contacts.read`.
       parameters:
@@ -265,7 +307,8 @@ components:
         values:
           type: object
           maxProperties: 50
-          additionalProperties: { oneOf: [ { $ref: "#/components/schemas/SegmentsCustomValue" }, { type: "null" } ] }
+          description: "null, \"\" oder [] entfernen den Wert"
+          additionalProperties: { anyOf: [ { $ref: "#/components/schemas/SegmentsCustomValue" }, { type: "null" }, { type: array, maxItems: 0 } ] }
         birthday: { type: [string, "null"], format: date }
     SegmentsGroup:
       type: object

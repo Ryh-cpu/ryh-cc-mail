@@ -104,3 +104,11 @@ def api(su):
     yield make
     for c in clients:
         c.close()
+
+
+# ------------------------------------------------------------------ Vertragsprüfung (tests/contract, docs/API-VERTRAG.md)
+# Rein beobachtend: jeder TestClient zeichnet Anfragen/Antworten auf; die Auswertung läuft als letzter Test.
+from .contract import recorder as _contract_recorder  # noqa: E402
+from .contract.plugin import pytest_collection_modifyitems, pytest_terminal_summary  # noqa: E402,F401
+
+_contract_recorder.install()

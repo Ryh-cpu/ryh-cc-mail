@@ -63,6 +63,9 @@ info:
 paths:
   /api/admin/me:
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Betreiber zur Sitzung. 200 → Konsole anzeigen; 404 → keine Konsole; 403 mfa_required → Hinweis „MFA nötig“.
       responses:
@@ -72,6 +75,9 @@ paths:
 
   /api/admin/orgs:
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Organisationen mit Kennzahlen, Filtern und Seiten (nach org_id).
       parameters:
@@ -100,6 +106,9 @@ paths:
   /api/admin/orgs/{org_id}:
     parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Detail einer Organisation (wird protokolliert).
       responses:
@@ -110,6 +119,9 @@ paths:
   /api/admin/orgs/{org_id}/pause:
     parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
     post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Versand der Organisation anhalten (status paused, paused_reason operator). Anmeldung bleibt möglich.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminReason" } } } }
@@ -122,6 +134,9 @@ paths:
   /api/admin/orgs/{org_id}/resume:
     parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
     post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Versand fortsetzen (status active, hebt auch eine Notbremse auf – Grund vorher in der Qualität prüfen).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminReason" } } } }
@@ -129,6 +144,9 @@ paths:
   /api/admin/orgs/{org_id}/sending-mode:
     parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
     post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Versandmodus. `live` nur mit `approved_by` und `confirm = "LIVE <org_id>"` und verifiziertem Standardabsender.
       requestBody:
@@ -148,6 +166,9 @@ paths:
   /api/admin/orgs/{org_id}/warmup:
     parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
     post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Aufwärmstufe setzen (1–10, Tagesgrenzen siehe Resend-Empfehlung). Hebt „gehalten“ auf.
       requestBody:
@@ -162,6 +183,9 @@ paths:
   /api/admin/orgs/{org_id}/plan:
     parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
     post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Tarif zuweisen (nur aktive Tarife). `result.warnings` nennt überschrittene Grenzen (es wird nichts gelöscht).
       requestBody:
@@ -176,6 +200,9 @@ paths:
   /api/admin/orgs/{org_id}/limits:
     parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
     patch:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Grenzen je Organisation überschreiben (nur genannte Felder; `null` bei den beiden Caps = Tarif/Aufwärmstufe).
       requestBody:
@@ -190,6 +217,9 @@ paths:
   /api/admin/orgs/{org_id}/marketing:
     parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
     post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Marketing/Newsletter frei- oder abschalten. Einschalten mit `approved_by` und `confirm = "MARKETING <org_id>"`.
       requestBody:
@@ -211,6 +241,9 @@ paths:
       - { $ref: "#/components/parameters/AdminOrgId" }
       - { in: path, name: feature, required: true, schema: { type: string, pattern: "^[a-z][a-z0-9_]{1,39}$" } }
     put:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Feature-Schalter je Organisation setzen (`true`/`false`) oder Override entfernen (`null` → Tarif gilt).
       requestBody:
@@ -225,6 +258,9 @@ paths:
   /api/admin/orgs/{org_id}/revoke-sessions:
     parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
     post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Alle Sitzungen der Organisation beenden (die eigene Betreibersitzung bleibt). `confirm = "<org_id>"`.
       requestBody:
@@ -239,6 +275,9 @@ paths:
 
   /api/admin/domains:
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Absenderdomains aller Organisationen mit letztem DNS-Prüfergebnis.
       parameters: [ { in: query, name: status, schema: { type: string, enum: [verified, pending, failed] } } ]
@@ -255,6 +294,9 @@ paths:
   /api/admin/domains/{sender_id}/verify:
     parameters: [ { $ref: "#/components/parameters/AdminSenderId" } ]
     post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Absenderdomain als verifiziert markieren (nach grüner Prüfung im Resend-Team).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminReason" } } } }
@@ -276,6 +318,9 @@ paths:
   /api/admin/domains/{sender_id}/checks:
     parameters: [ { $ref: "#/components/parameters/AdminSenderId" } ]
     post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: DNS-Prüfergebnis festhalten (manuell/Skript/Provider). Kein Pflichtgrund; wird protokolliert.
       requestBody:
@@ -292,13 +337,29 @@ paths:
                 source: { type: string, enum: [manual, ops, provider], default: manual }
                 note: { type: [string, "null"], maxLength: 300 }
       responses:
-        "201": { description: "{ check_id, sender_id, domain, spf, dkim, dmarc }" }
+        "201":
+          description: Prüfergebnis gespeichert
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [check_id, sender_id, domain, spf, dkim, dmarc]
+                properties:
+                  check_id: { type: [integer, string] }
+                  sender_id: { type: string, format: uuid }
+                  domain: { type: string }
+                  spf: { $ref: "#/components/schemas/AdminCheckValue" }
+                  dkim: { $ref: "#/components/schemas/AdminCheckValue" }
+                  dmarc: { $ref: "#/components/schemas/AdminCheckValue" }
         "403": { $ref: "#/components/responses/AdminForbidden" }
         "404": { $ref: "#/components/responses/AdminNotFound" }
         "422": { $ref: "#/components/responses/AdminInvalid" }
 
   /api/admin/change-requests:
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Änderungsanträge aller Organisationen (Standard nur offene; `status=all` für alle, höchstens 200).
       parameters: [ { in: query, name: status, schema: { type: string, enum: [pending, applied, rejected, cancelled, all], default: pending } } ]
@@ -315,6 +376,9 @@ paths:
   /api/admin/change-requests/{request_id}/decide:
     parameters: [ { in: path, name: request_id, required: true, schema: { type: string, format: uuid } } ]
     post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: |
         Antrag anwenden oder ablehnen. sender_change → Standardabsender (Name/Reply-To); plan_change → Tarif;
@@ -332,7 +396,18 @@ paths:
                     decision: { type: string, enum: [apply, reject] }
                     confirm: { type: string }
       responses:
-        "200": { description: "{ request_id, kind, org_id, status: applied|rejected }" }
+        "200":
+          description: Entschieden
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [request_id, kind, org_id, status]
+                properties:
+                  request_id: { type: string, format: uuid }
+                  kind: { type: string, enum: [sender_change, plan_change, org_deletion] }
+                  org_id: { type: string }
+                  status: { type: string, enum: [applied, rejected] }
         "403": { $ref: "#/components/responses/AdminForbidden" }
         "404": { $ref: "#/components/responses/AdminNotFound" }
         "409": { description: "`confirm_mismatch`, `request_closed`" }
@@ -340,6 +415,9 @@ paths:
 
   /api/admin/plans:
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Tarife (aktuelle Version) mit Zahl der Organisationen.
       responses:
@@ -355,6 +433,9 @@ paths:
   /api/admin/plans/{plan_id}:
     parameters: [ { $ref: "#/components/parameters/AdminPlanId" } ]
     put:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: |
         Tarif anlegen (name und monthly_cap Pflicht) oder ändern (nur genannte Felder). Jede tatsächliche Änderung erzeugt eine
@@ -382,6 +463,9 @@ paths:
   /api/admin/plans/{plan_id}/history:
     parameters: [ { $ref: "#/components/parameters/AdminPlanId" } ]
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Versionen eines Tarifs, neueste zuerst (auch Änderungen über deploy/ops/plan.sh).
       responses:
@@ -406,6 +490,9 @@ paths:
 
   /api/admin/usage:
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Verbrauch gesamt, je Tarif, Tagesreihe und stärkste Organisationen (Monat).
       parameters: [ { in: query, name: days, schema: { type: integer, minimum: 1, maximum: 90, default: 30 } } ]
@@ -414,6 +501,9 @@ paths:
         "404": { $ref: "#/components/responses/AdminNotFound" }
   /api/admin/quality:
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Zustellqualität aller Organisationen (Tagesreihe und je Organisation, Schwellen).
       parameters: [ { in: query, name: days, schema: { type: integer, minimum: 1, maximum: 90, default: 30 } } ]
@@ -422,6 +512,9 @@ paths:
         "404": { $ref: "#/components/responses/AdminNotFound" }
   /api/admin/errors:
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Technische Fehler und Warnungen (ops_events), neueste zuerst, mit Zusammenfassung je Komponente/Stufe.
       parameters:
@@ -453,6 +546,9 @@ paths:
         "422": { $ref: "#/components/responses/AdminInvalid" }
   /api/admin/abuse:
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Missbrauchsschutz – Auffälligkeiten der letzten Tage.
       responses:
@@ -460,6 +556,9 @@ paths:
         "404": { $ref: "#/components/responses/AdminNotFound" }
   /api/admin/audit:
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
       tags: [admin]
       summary: Betreiberprotokoll (Konsole und Betreiberskripte), neueste zuerst. Leseaufrufe nur mit `views=true`.
       parameters:

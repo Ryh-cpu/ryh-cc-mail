@@ -36,6 +36,9 @@ tags:
 paths:
   /api/ai/features:
     get:
+      x-permission: session
+      x-feature: ai
+      x-gates: []
       tags: [ai]
       summary: Was ist für diesen Benutzer nutzbar und warum nicht (jede angemeldete Rolle)
       responses:
@@ -44,6 +47,9 @@ paths:
 
   /api/ai/settings:
     get:
+      x-permission: ai.settings
+      x-feature: ai
+      x-gates: []
       tags: [ai]
       summary: KI-Einstellungen der Organisation (Recht ai.settings)
       responses:
@@ -58,7 +64,11 @@ paths:
                     properties:
                       plan_allows_ai: { type: boolean }
         "403": { $ref: "#/components/responses/AiError" }
+        "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
     put:
+      x-permission: ai.settings
+      x-feature: none
+      x-gates: [ai_consent]
       tags: [ai]
       summary: KI-Einstellungen ändern (Recht ai.settings). Teiländerung; nur übergebene Felder ändern sich.
       requestBody:
@@ -69,6 +79,7 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AiSettings" } } } }
         "403": { $ref: "#/components/responses/AiError" }
+        "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
         "409":
           description: "`ai_confirmation_required` (Einschalten ohne gültige Bestätigung) oder `ai_dpa_version_mismatch`; details.dpa_version = aktuelle Version"
           content: { application/json: { schema: { $ref: "#/components/schemas/AiErrorBody" } } }
@@ -76,20 +87,32 @@ paths:
 
   /api/ai/data-processing:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [ai]
       summary: Kurzangaben zur KI-Auftragsverarbeitung für den Bestätigungsdialog (verbindlicher Text vom Betreiber)
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AiDataProcessing" } } } }
+        "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
 
   /api/ai/usage:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [ai]
       summary: KI-Verbrauch des laufenden Monats (UTC) (Recht ai.use oder usage.read)
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AiUsage" } } } }
+        "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
 
   /api/ai/compose:
     post:
+      x-permission: ai.use
+      x-permission-conditional: [campaigns.write, inbox.read]
+      x-feature: ai
+      x-gates: [ai_consent, inbox_enabled]
       tags: [ai]
       summary: Neue Mail aus Stichpunkten/Anweisungen (Vorschlag)
       requestBody:
@@ -107,10 +130,15 @@ paths:
                 locale: { $ref: "#/components/schemas/AiLocale" }
       responses:
         "200": { $ref: "#/components/responses/AiTextSuggestion" }
+        "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
         default: { $ref: "#/components/responses/AiError" }
 
   /api/ai/reply:
     post:
+      x-permission: ai.use
+      x-permission-conditional: [campaigns.write, inbox.read]
+      x-feature: ai
+      x-gates: [ai_consent, inbox_enabled]
       tags: [ai]
       summary: Antwortvorschlag zu einer Unterhaltung (verwendet Mail-Inhalte → allow_mail_content nötig)
       requestBody:
@@ -129,10 +157,15 @@ paths:
                 locale: { $ref: "#/components/schemas/AiLocale" }
       responses:
         "200": { $ref: "#/components/responses/AiTextSuggestion" }
+        "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
         default: { $ref: "#/components/responses/AiError" }
 
   /api/ai/improve:
     post:
+      x-permission: ai.use
+      x-permission-conditional: [campaigns.write, inbox.read]
+      x-feature: ai
+      x-gates: [ai_consent, inbox_enabled]
       tags: [ai]
       summary: Text verbessern (Grammatik, Klarheit, Ton). Eigener Entwurfstext, keine Mail-Inhalte.
       requestBody:
@@ -149,10 +182,15 @@ paths:
                 locale: { $ref: "#/components/schemas/AiLocale" }
       responses:
         "200": { $ref: "#/components/responses/AiTextSuggestion" }
+        "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
         default: { $ref: "#/components/responses/AiError" }
 
   /api/ai/translate:
     post:
+      x-permission: ai.use
+      x-permission-conditional: [campaigns.write, inbox.read]
+      x-feature: ai
+      x-gates: [ai_consent, inbox_enabled]
       tags: [ai]
       summary: Übersetzen – eigener Text (`text`) oder eine eingegangene Mail (`inbound_id`, verwendet Mail-Inhalte)
       requestBody:
@@ -170,10 +208,15 @@ paths:
                 source_locale: { $ref: "#/components/schemas/AiLocale" }
       responses:
         "200": { $ref: "#/components/responses/AiTextSuggestion" }
+        "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
         default: { $ref: "#/components/responses/AiError" }
 
   /api/ai/summarise:
     post:
+      x-permission: ai.use
+      x-permission-conditional: [campaigns.write, inbox.read]
+      x-feature: ai
+      x-gates: [ai_consent, inbox_enabled]
       tags: [ai]
       summary: Zusammenfassung einer Unterhaltung (verwendet Mail-Inhalte)
       requestBody:
@@ -197,10 +240,15 @@ paths:
                   - type: object
                     properties:
                       suggestion: { $ref: "#/components/schemas/AiSummary" }
+        "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
         default: { $ref: "#/components/responses/AiError" }
 
   /api/ai/subject-suggestions:
     post:
+      x-permission: ai.use
+      x-permission-conditional: [campaigns.write, inbox.read]
+      x-feature: ai
+      x-gates: [ai_consent, inbox_enabled]
       tags: [ai]
       summary: 3–5 Betreffvorschläge zu einem Text
       requestBody:
@@ -228,10 +276,15 @@ paths:
                         type: object
                         properties:
                           subjects: { type: array, maxItems: 5, items: { type: string, maxLength: 120 } }
+        "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
         default: { $ref: "#/components/responses/AiError" }
 
   /api/ai/newsletter-draft:
     post:
+      x-permission: ai.use
+      x-permission-conditional: [campaigns.write, inbox.read]
+      x-feature: ai
+      x-gates: [ai_consent, inbox_enabled]
       tags: [ai]
       summary: Newsletter-Entwurf aus Thema und Zielgruppe (zusätzlich Recht campaigns.write)
       requestBody:
@@ -259,10 +312,15 @@ paths:
                   - type: object
                     properties:
                       suggestion: { $ref: "#/components/schemas/AiNewsletterDraft" }
+        "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
         default: { $ref: "#/components/responses/AiError" }
 
   /api/ai/search-assist:
     post:
+      x-permission: ai.use
+      x-permission-conditional: [campaigns.write, inbox.read]
+      x-feature: ai
+      x-gates: [ai_consent, inbox_enabled]
       tags: [ai]
       summary: Suchanfrage in natürlicher Sprache → Filter für bestehende Suchendpunkte (keine Mail-Inhalte)
       requestBody:
@@ -286,6 +344,7 @@ paths:
                   - type: object
                     properties:
                       suggestion: { $ref: "#/components/schemas/AiSearchFilters" }
+        "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
         default: { $ref: "#/components/responses/AiError" }
 
 components:
