@@ -70,3 +70,21 @@ def tenant(org_id: str):
                 yield cur
         except psycopg.Error as e:
             _translate(e)
+
+
+_ops_last: dict = {}
+
+
+def ops_event(component: str, code: str, org: str | None = None, level: str = "error"):
+    """Technisches Ereignis für die Betreiberkonsole (ccm.ops_event, Migration 090). Nie Inhalte/Adressen im Code.
+    Höchstens einmal je Minute und Schlüssel je Prozess; Fehler hier dürfen nie den eigentlichen Ablauf stören."""
+    k = (component, code, org)
+    now = __import__("time").time()
+    if now - _ops_last.get(k, 0) < 60:
+        return
+    _ops_last[k] = now
+    try:
+        with system() as cur:
+            cur.execute("SELECT ccm.ops_event(%s, %s, %s, %s)", (component, code[:80], org, level))
+    except Exception:  # noqa: BLE001
+        pass

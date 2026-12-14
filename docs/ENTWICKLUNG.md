@@ -58,3 +58,8 @@ Bestehende Migrationen 001–006 nie ändern; Änderungen an bestehenden Funktio
 - Tarif-Funktionen: `ccm.org_feature(_org, _feature)` kommt aus dem Betreiber-Strang (090). Bis dahin in der eigenen Migration
   nur anlegen, wenn nicht vorhanden (DO-Block, pg_proc), Rückgabe true.
 - Eigenständiges Produkt: keine Abhängigkeit und keine Bezüge zu anderen Ryh-Produkten (außer Ryh Identity/RyhPay im Hintergrund).
+
+## Gemeinsame Funktionen aus dem Betreiber-Strang (090)
+- `ccm.org_feature(_org text, _feature text) -> boolean` (Org-Ausnahme, sonst Tarif-Features, sonst false); `ccm.org_features(_org) -> jsonb`.
+  Schlüssel: campaigns, automation, events, tracking, custom_fields, forms, api_access, inbox, attachments, contacts_import, ai, mailboxes.
+- `db.ops_event(component, code, org=None, level)` in Python (gedrosselt, fehlertolerant) bzw. `ccm.ops_event(...)` in SQL – nie Inhalte/Adressen.

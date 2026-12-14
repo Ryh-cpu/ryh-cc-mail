@@ -358,6 +358,7 @@ def main():
                 last_house = time.time()
         except Exception as e:  # noqa: BLE001
             log("loop_error", error=type(e).__name__)   # keine Details: können Adressen enthalten
+            db.ops_event("worker", "loop_error:" + type(e).__name__)
             time.sleep(5)
         if not busy:
             time.sleep(2)

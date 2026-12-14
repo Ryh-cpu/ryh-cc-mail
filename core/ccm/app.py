@@ -52,6 +52,7 @@ class _Limiter:
         while q and q[0] < now - per:
             q.popleft()
         if len(q) >= n:
+            db.ops_event("api", "rate_limited:" + key.split(":", 1)[0], None, "warn")
             raise Fail(429, "rate_limited")
         q.append(now)
 
@@ -279,6 +280,12 @@ def auth_callback(req: Request, code: str = "", state: str = "", error: str = ""
         return fail("login_failed")
     if "error" in res:
         return fail(res["error"] if res["error"] in LOGIN_ERRORS else "login_failed", pend if res.get("pending") else None)
+    # Betreiberkonsole (Strang Betreiber-Admin): MFA-Nachweis aus dem ID-Token (amr) an der neuen Sitzung merken.
+    # Zitadel: pwd, mfa, otp, u2f, user, hwk, swk – die Bewertung trifft ccm.session_set_mfa (090_admin.sql).
+    amr = claims.get("amr")
+    if isinstance(amr, list) and amr:
+        with db.system() as cur:
+            cur.execute("SELECT ccm.session_set_mfa(%s,%s)", (token_hash(tok), [str(x)[:20] for x in amr[:10]]))
     if flow["invite_hash"] and res.get("invite") not in (None, "accepted"):
         # angemeldet (andere Mitgliedschaft), Einladung aber abgelehnt: Grund auf der Landeseite zeigen
         dest = f"{flow['return_to']}?error={res['invite'] if res['invite'] in LOGIN_ERRORS else 'invite_invalid'}"
@@ -1383,6 +1390,7 @@ def hook_resend(req: Request, raw: bytes = Depends(raw_body)):
     h = req.headers
     if not verify_webhook(os.environ.get("RESEND_WEBHOOK_SECRET", ""), h.get("svix-id", ""), h.get("svix-timestamp", ""), body,
                           h.get("svix-signature", "")):
+        db.ops_event("webhook", "invalid_signature", None, "warn")
         raise Fail(401, "invalid_signature")
     try:
         ev = json.loads(body)
