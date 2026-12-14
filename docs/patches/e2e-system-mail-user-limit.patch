@@ -1,0 +1,28 @@
+diff --git a/core/sql/080_events.sql b/core/sql/080_events.sql
+index e935660..05a4bad 100644
+--- a/core/sql/080_events.sql
++++ b/core/sql/080_events.sql
+@@ -473,6 +473,8 @@ BEGIN
+       RETURNING attachment_id INTO aid;
+       INSERT INTO ccm.message_attachments(org_id, message_id, attachment_id, position) VALUES (mg.org_id, mid, aid, 0);
+     END IF;
++    -- vor enqueue_message verknüpfen: so erkennt 129 die Systemmail (bei Fehler rollt der Block die Verknüpfung zurück)
++    UPDATE ccm.event_mailings SET message_id = mid WHERE mailing_id = _mailing;
+     r := ccm.enqueue_message(mg.org_id, mg.created_by, mid, md5(mg.org_id || ':' || mg.idem_key)::uuid, 1, 1, 'regular',
+                              public.digest(mg.idem_key, 'sha256'), NULL);
+   EXCEPTION WHEN OTHERS THEN
+diff --git a/core/sql/129_system_send_limits.sql b/core/sql/129_system_send_limits.sql
+index bb1a698..b6b98c4 100644
+--- a/core/sql/129_system_send_limits.sql
++++ b/core/sql/129_system_send_limits.sql
+@@ -100,7 +100,9 @@ BEGIN
+    WHERE org_id = _org AND queued_by = _user AND queued_at > now() - interval '1 hour'
+      AND automation_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM ccm.event_mailings x WHERE x.message_id = messages.message_id);
+-  IF user_actions >= l.per_user_hourly_sends THEN
++  -- Systemmails (Automation, Veranstaltung) zählen nicht und werden vom ausgeschöpften Personenlimit auch nicht aufgehalten
++  IF user_actions >= l.per_user_hourly_sends AND m.automation_id IS NULL
++     AND NOT EXISTS (SELECT 1 FROM ccm.event_mailings x WHERE x.message_id = _message) THEN
+     PERFORM ccm.fail('limit_reached', jsonb_build_object('limit', 'user_rate', 'resets_at', now() + interval '1 hour'));
+   END IF;
+   SELECT * INTO lim FROM ccm.effective_limits(_org);
