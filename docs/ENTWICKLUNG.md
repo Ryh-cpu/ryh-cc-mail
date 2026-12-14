@@ -15,6 +15,10 @@
 | Kontakte/Einwilligung | `020_contacts.sql` | `r_contacts.py` | `w_contacts.py` | `test_contacts.py` | `contacts.yaml` | `ccm2-kontakte-einwilligung.md` |
 | Kampagnen/Planung | `030_campaigns.sql` | `r_campaigns.py` | `w_campaigns.py` | `test_campaigns.py` | `campaigns.yaml` | `ccm2-kampagnen.md` |
 | Organisation/RyhPay | `040_org.sql` | `r_org.py` | `w_org.py` | `test_org.py` | `org.yaml` | `ccm2-organisation.md` |
+| Betreiber-Admin | `090_admin.sql` | `r_admin.py` | `w_admin.py` | `test_admin.py` | `admin.yaml` | `ccm2-betreiber.md` |
+| Kontaktfelder/Segmente | `060_segments.sql` | `r_segments.py` | – | `test_segments.py` | `segments.yaml` | `ccm3-segmente.md` |
+| Formulare/Automationen | `070_automation.sql` | `r_automation.py` | `w_automation.py` | `test_automation.py` | `automation.yaml` | `ccm3-automation.md` |
+| Veranstaltungen | `080_events.sql` | `r_events.py` | `w_events.py` | `test_events.py` | `events.yaml` | `ccm3-veranstaltungen.md` |
 Ausnahme: Strang Kampagnen darf in `core/ccm/worker.py` nur `build_payload` erweitern (List-Unsubscribe, Planung).
 Bestehende Migrationen 001–006 nie ändern; Änderungen an bestehenden Funktionen per `CREATE OR REPLACE` in der eigenen Migration.
 
