@@ -38,6 +38,10 @@ def build_payload(cur, job: dict) -> tuple[dict, str]:
         # Newsletter: Einwilligung/Sperrliste erneut prüfen, Abmeldelink, Impressum, List-Unsubscribe (One-Click)
         from .w_campaigns import build_campaign_payload
         return build_campaign_payload(cur, job)
+    # Geplante Nachricht (not_before): Rechte des Einreihenden und Versandmodus der Organisation gelten zum Versandzeitpunkt
+    cur.execute("SELECT ccm.job_revalidate(%s) AS r", (job["job_id"],))
+    if cur.fetchone()["r"]:
+        raise LookupError("revalidation_failed")
     cur.execute("SELECT * FROM ccm.messages WHERE message_id = %s", (job["message_id"],))
     m = cur.fetchone()
     cur.execute("SELECT o.*, (o.logo_png IS NOT NULL) AS has_logo FROM ccm.orgs o WHERE org_id = %s", (job["org_id"],))

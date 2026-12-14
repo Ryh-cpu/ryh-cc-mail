@@ -139,7 +139,7 @@ Die Anmeldeseite (`/login`) zeigt `?error=` wie bisher und zusätzlich die Codes
 | `invite_not_open` | 409 | „This invitation is no longer open.“ |
 | `request_exists` | 409 | „There is already an open request.“ |
 | `request_closed` | 409 | „This request is already closed.“ |
-| `limit_reached` (+`details.kind`) | 429 | „Your plan limit for {kind} is reached ({used}/{limit}).“ |
+| `limit_reached` (+`details.kind`) | 429 | „Your plan limit for {kind} is reached ({used}/{limit}).“ – `kind`: `members` (Einladen, Mitglied reaktivieren), `contacts` (Kontakt anlegen, Import übernehmen; `adding` = neue Adressen), `storage_bytes` (Anhang hochladen). |
 | `invite_invalid`, `invite_used`, `invite_expired` | 410 | siehe 4 |
 | `invite_email_unverified`, `invite_email_mismatch`, `invite_org_mismatch`, `account_disabled` | 403 | siehe 4 |
 

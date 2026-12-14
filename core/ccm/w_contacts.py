@@ -121,7 +121,9 @@ def build_system_mail(cur, mail: dict) -> tuple[str, dict | None, str | None, st
         cur.execute("SELECT 1 FROM ccm.test_recipients WHERE email_norm = %s", (norm,))
         if not cur.fetchone():
             return "blocked", None, None, "recipient_not_allowed_in_test_mode"
-    cur.execute("SELECT 1 FROM ccm.suppressions WHERE email_hash = %s", (hashlib.sha256(f"{m['org_id']}:{norm}".encode()).digest(),))
+    # Abmeldesperre gilt nicht für die Bestätigungsanfrage selbst (Wiederanmeldung nur per Double-Opt-in)
+    cur.execute("SELECT 1 FROM ccm.suppressions WHERE email_hash = %s AND reason <> 'unsubscribed'",
+                (hashlib.sha256(f"{m['org_id']}:{norm}".encode()).digest(),))
     if cur.fetchone():
         return "blocked", None, None, "suppressed"
     if m["kind"] != "doi_confirm":

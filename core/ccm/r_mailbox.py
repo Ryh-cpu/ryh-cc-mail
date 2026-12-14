@@ -332,6 +332,9 @@ def _delete(cur, c: dict, kind: str, id_, req: Request):
         raise Fail(409, "not_in_trash")
     if r == "in_use":
         raise Fail(409, "in_use")
+    if r == "too_recent":
+        # Versand < 7 Tage: Zustellereignisse/Beschwerden können noch eintreffen (Sperrliste, Notbremse)
+        raise Fail(409, "too_recent")
 
 
 BULK_ACTIONS = {"mark_read", "mark_unread", "move", "trash", "restore", "set_custom_folder"}
@@ -418,7 +421,8 @@ def _msg_item(r: dict) -> dict:
 
 
 def _msg_row(cur, mid, lock: bool = True) -> dict:
-    cur.execute(f"SELECT message_id, state, mailbox_folder FROM ccm.messages WHERE message_id = %s{' FOR UPDATE' if lock else ''}", (mid,))
+    cur.execute(f"SELECT message_id, state, mailbox_folder FROM ccm.messages WHERE message_id = %s AND mailbox_folder <> 'deleted'"
+                f"{' FOR UPDATE' if lock else ''}", (mid,))
     r = cur.fetchone()
     if not r:
         raise Fail(404, "not_found")
@@ -467,12 +471,15 @@ def trash_empty(req: Request):
     """Papierkorb leeren (je Aufruf höchstens 200 Einträge; `remaining` > 0 → erneut aufrufen)."""
     c = ctx(req)
     need(c, "mailbox.delete")
-    deleted = in_use = 0
+    deleted = in_use = too_recent = 0
     with db.tenant(c["org_id"]) as cur:
         items: list[tuple[str, str]] = []
         if "messages.write" in c["permissions"]:
-            cur.execute("SELECT message_id AS id FROM ccm.messages WHERE mailbox_folder = 'trash' ORDER BY trashed_at LIMIT %s",
-                        (BULK_MAX,))
+            # zu frisch versandte Nachrichten (< 7 Tage) zuletzt, damit sie die übrigen nicht blockieren
+            cur.execute("""SELECT message_id AS id FROM ccm.messages WHERE mailbox_folder = 'trash'
+                            ORDER BY NOT EXISTS (SELECT 1 FROM ccm.send_jobs j WHERE j.message_id = messages.message_id
+                                                    AND coalesce(j.sent_at, j.first_attempt_at) > now() - interval '7 days') DESC,
+                                     trashed_at LIMIT %s""", (BULK_MAX,))
             items += [("message", r["id"]) for r in cur.fetchall()]
         if "inbox.write" in c["permissions"] and _inbox_enabled(cur, c["org_id"]):
             cur.execute("SELECT conversation_id AS id FROM ccm.conversations WHERE folder = 'trash' ORDER BY trashed_at LIMIT %s",
@@ -485,14 +492,18 @@ def trash_empty(req: Request):
             r = cur.fetchone()["r"]
             deleted += r == "deleted"
             in_use += r == "in_use"
-        cur.execute("""SELECT (SELECT count(*) FROM ccm.messages WHERE mailbox_folder = 'trash')
+            too_recent += r == "too_recent"
+        # remaining: was ein erneuter Aufruf noch löschen könnte (ohne zu frisch versandte Nachrichten)
+        cur.execute("""SELECT (SELECT count(*) FROM ccm.messages m WHERE m.mailbox_folder = 'trash'
+                                 AND NOT EXISTS (SELECT 1 FROM ccm.send_jobs j WHERE j.message_id = m.message_id
+                                                    AND coalesce(j.sent_at, j.first_attempt_at) > now() - interval '7 days'))
                             + (SELECT count(*) FROM ccm.conversations WHERE folder = 'trash') AS n""")
         remaining = cur.fetchone()["n"]
-    return {"deleted": deleted, "in_use": in_use, "remaining": remaining}
+    return {"deleted": deleted, "in_use": in_use, "too_recent": too_recent, "remaining": remaining}
 
 
 def _load(cur, message_id) -> dict:
-    cur.execute(f"SELECT {MSG_COLS} FROM ccm.messages WHERE message_id = %s", (message_id,))
+    cur.execute(f"SELECT {MSG_COLS} FROM ccm.messages WHERE message_id = %s AND mailbox_folder <> 'deleted'", (message_id,))
     m = cur.fetchone()
     if not m:
         raise Fail(404, "not_found")
@@ -608,7 +619,8 @@ def _forward(cur, c: dict, d: dict) -> tuple[dict, list[dict]]:
         mid = _uuid(d["message_id"], "message_id")
         cur.execute("""SELECT m.message_id, m.state, m.subject, m.body_html, m.to_addrs, m.cc_addrs, coalesce(m.queued_at, m.updated_at) AS at,
                               s.from_name, s.from_email
-                         FROM ccm.messages m LEFT JOIN ccm.sender_identities s USING (sender_id) WHERE m.message_id = %s""", (mid,))
+                         FROM ccm.messages m LEFT JOIN ccm.sender_identities s USING (sender_id)
+                        WHERE m.message_id = %s AND m.mailbox_folder <> 'deleted'""", (mid,))
         src = cur.fetchone()
         if not src:
             raise Fail(404, "not_found")
@@ -975,7 +987,7 @@ def mailbox_search(req: Request, q: str = "", scope: str = "all", limit: int = 5
             parts.append("""SELECT 'message'::text AS kind, message_id AS id, subject, ''::text AS party, left(body_html, 2000) AS snippet,
                                    mailbox_folder AS folder, false AS unread, updated_at AS at, state, to_addrs, mode,
                                    recipient_contact_ids AS contact_ids
-                              FROM ccm.messages WHERE (subject ILIKE %s OR to_addrs::text ILIKE %s)""")
+                              FROM ccm.messages WHERE mailbox_folder <> 'deleted' AND (subject ILIKE %s OR to_addrs::text ILIKE %s)""")
             args += [pat, pat]
         if not parts:
             return {"items": [], "next_cursor": None}

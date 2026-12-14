@@ -104,6 +104,8 @@ def test_groups_crud_members_and_isolation(api, orgs, su):
     assert ca.patch(f"/api/contact-groups/{gid}", json={"name": "Vorstand"}).json()["name"] == "Vorstand"
     grant(su, a["org"], c1)
     g = ca.get("/api/contact-groups").json()["items"][0]
+    assert g["member_count"] == 2 and g["marketing_allowed_count"] is None     # Liste: nicht berechnet
+    g = ca.get(f"/api/contact-groups/{gid}").json()
     assert g["member_count"] == 2 and g["marketing_allowed_count"] == 1
     assert ca.post(f"/api/contact-groups/{gid}/members/remove", json={"contact_ids": [str(c1), str(cx)]}).json() == {"removed": 1}
     assert ca.delete(f"/api/contact-groups/{gid}").status_code == 204
@@ -258,7 +260,7 @@ def test_marketing_audience(su, orgs):
         assert aud(w, None, ["news"]) == ["m1@a.test"]
         assert aud(w, [gid], None) == ["m2@a.test"]
         assert aud(w, [gid], ["news"]) == ["m1@a.test", "m2@a.test"]
-        assert aud(w, None, None) == aud(w, [], []) == ["m1@a.test", "m2@a.test"]
+        assert aud(w, None, None) == aud(w, [], []) == []          # keine Auswahl = niemand (nie „alle Kontakte“)
         row = w.execute("SELECT * FROM ccm.marketing_audience(%s,NULL,%s)", (A, ["news"])).fetchone()
         assert set(row) == {"contact_id", "email", "email_norm", "first_name", "last_name", "salutation", "locale"}
         assert w.execute("SELECT ccm.marketing_allowed(%s,%s) AS ok", (A, m5)).fetchone()["ok"] is False

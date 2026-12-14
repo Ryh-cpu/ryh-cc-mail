@@ -122,7 +122,7 @@ Ist die Kampagne nicht mehr `draft`, ist der Editor **nur lesbar** und oben steh
    - **Blocker** rot (Texte in 7). Gibt es einen, sind Senden und Planen gesperrt. Besonders:
      - `limit_reached` mit `exceeds_daily_cap: true` → „This audience (required) is larger than your current daily limit (daily_cap). Reduce the audience or wait until your sending limit grows.“
      - `limit_reached` sonst → „Today's limit is almost used (remaining left). Schedule the campaign for another day.“ mit Knopf, der direkt die Planung öffnet.
-     - `legal_info_missing`, `marketing_locked`, `sending_locked`, `sender_missing`, `no_recipients`, `subject_required`, `body_required`, `permission_missing`, `org_paused`.
+     - `legal_info_missing`, `marketing_locked`, `sending_locked`, `sender_missing`, `audience_required`, `no_recipients`, `subject_required`, `body_required`, `permission_missing`, `org_paused`.
    - Rechtlicher Kasten (immer, nicht wegklickbar): „You confirm that all recipients agreed to receive newsletters from your organisation. Each email contains an unsubscribe link and your legal information.“ mit Checkbox (Pflicht).
    - Ab 20 Empfängern muss die Person die Empfängerzahl eintippen (wie CCM1).
 3. Zwei Wege:
@@ -198,6 +198,7 @@ Ist die Kampagne nicht mehr `draft`, ist der Editor **nur lesbar** und oben steh
 | `org_paused` | „Sending is paused for your organisation. Contact RyhCC support.“ |
 | `legal_info_missing` | „Your organisation's legal name and address are missing. They are required in every newsletter.“ |
 | `sender_missing` | „No verified sender address. Contact RyhCC support.“ |
+| `audience_required` | „Choose at least one group or tag. There is no “all contacts” option.“ |
 | `no_recipients` | „Nobody in this selection can receive newsletters (consent missing or address blocked).“ |
 | `subject_required` / `body_required` | „Add a subject.“ / „Add some content.“ |
 | `permission_missing` | „Sending newsletters needs the Owner or Admin role.“ |
@@ -206,6 +207,10 @@ Ist die Kampagne nicht mehr `draft`, ist der Editor **nur lesbar** und oben steh
 | `confirm_mismatch` | „The audience changed since you confirmed. Please review again.“ |
 | `invalid_state` | „This action is not possible in the current status. The page was reloaded.“ |
 | `unsubscribe_unavailable` | „Newsletters are temporarily unavailable. Please try again later.“ |
+| `rate_limited` (Statistik) | „Too many statistics requests. Please wait a few minutes.“ (60 je Stunde und Benutzer) |
+| `stats_timeout` (503) | „The statistics took too long. Choose a shorter period.“ |
+| `recipient_changed` (Empfänger-`detail`) | „Not sent: the contact's email address changed after the newsletter was queued.“ |
+| `revalidation_failed` (Empfänger-`detail`, geplante Nachrichten) | „Not sent: at the scheduled time the sender no longer had permission or the organisation's sending mode no longer allowed it.“ |
 | `error` (in `last_error`) | „An unexpected problem occurred. Please try again.“ |
 | Tracking-Hinweis | „We do not track opens or clicks. Your recipients' reading behaviour stays private.“ |
 

@@ -3,6 +3,8 @@
 }
 
 {$CCM_PUBLIC_HOST} {
+	# Bewusst kein `log`: URLs enthalten Einmal-Token (Einladung /invite/<token>, ?invite=, Abmeldung /u/…, DOI /c/…).
+	# Zugriffsprotokolle hier (oder uvicorn ohne --no-access-log) würden sie speichern.
 	encode zstd gzip
 	request_body {
 		max_size 25MB

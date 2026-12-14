@@ -137,6 +137,17 @@ def audit(cur, c: dict, action: str, ttype: str | None, tid: str | None, details
                 (c["user_id"], action, ttype, tid, json.dumps(details or {}), ip_prefix(client_ip(req)) if req else None))
 
 
+def quota(cur, org: str, kind: str, adding: int, lock: bool = True):
+    """Kontingent (ccm.quota_check) prüfen, sonst 429 limit_reached mit Details. lock: parallele Anlagen je Organisation
+    und Art serialisieren (Sperre bis Transaktionsende)."""
+    if lock:
+        cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"ccm.quota:{kind}:{org}",))
+    cur.execute("SELECT ccm.quota_check(%s,%s,%s) AS q", (org, kind, adding))
+    q = cur.fetchone()["q"]
+    if not q.get("allowed", True):
+        raise Fail(429, "limit_reached", q)
+
+
 # ---------------------------------------------------------------- Middleware
 @app.exception_handler(Fail)
 async def _fail(_req, e: Fail):
@@ -464,6 +475,7 @@ def contacts_create(req: Request, raw: bytes = Depends(raw_body)):
         ex = cur.fetchone()
         if ex:
             raise Fail(409, "contact_exists", {"contact_id": str(ex["contact_id"])})
+        quota(cur, c["org_id"], "contacts", 1)
         cols = ["org_id", "created_by", "source"] + list(d)
         cur.execute(f"INSERT INTO ccm.contacts({', '.join(cols)}) VALUES ({', '.join(['%s'] * len(cols))}) RETURNING {CONTACT_COLS}",
                     [c["org_id"], c["user_id"], "manual"] + list(d.values()))
@@ -581,6 +593,10 @@ def import_commit(req: Request, import_id: uuid.UUID, raw: bytes = Depends(raw_b
         mapping = {k: v for k, v in d["mapping"].items() if k in imp["columns"]}
         _, rows = csvimport.parse(bytes(imp["data"]))
         good, errors = csvimport.records(rows, mapping)
+        # Kontingent: nur neu anzulegende Adressen zählen
+        cur.execute("SELECT count(*) AS n FROM (SELECT DISTINCT unnest(%s::text[]) AS e) x "
+                    "WHERE NOT EXISTS (SELECT 1 FROM ccm.contacts k WHERE k.email_norm = x.e)", ([r["email_norm"] for r in good],))
+        quota(cur, c["org_id"], "contacts", cur.fetchone()["n"])
         created = updated = unchanged = 0
         for r in good:
             r_tags = sorted(set(r["tags"]) | {t.strip() for t in tags if t.strip()})[:20]
@@ -648,6 +664,7 @@ def att_upload(req: Request, file: UploadFile = File(...)):
         except UnicodeDecodeError:
             raise Fail(415, "file_type_not_allowed") from None
     with db.tenant(c["org_id"]) as cur:
+        quota(cur, c["org_id"], "storage_bytes", len(data))
         cur.execute(f"""INSERT INTO ccm.attachments(org_id, direction, created_by, filename, content_type, size, sha256, data)
                         VALUES (%s,'out',%s,%s,%s,%s,%s,%s) RETURNING {ATT_COLS}""",
                     (c["org_id"], c["user_id"], name, ALLOWED_EXT[ext], len(data), hashlib.sha256(data).digest(), data))
@@ -721,7 +738,9 @@ def _msg_out(cur, m: dict) -> dict:
 
 
 def _load_msg(cur, message_id, lock: bool = False) -> dict:
-    cur.execute(f"SELECT {MSG_COLS} FROM ccm.messages WHERE message_id = %s{' FOR UPDATE' if lock else ''}", (message_id,))
+    # Hüllen endgültig gelöschter Nachrichten (mailbox_folder 'deleted') gibt es für die API nicht
+    cur.execute(f"SELECT {MSG_COLS} FROM ccm.messages WHERE message_id = %s AND mailbox_folder <> 'deleted'"
+                f"{' FOR UPDATE' if lock else ''}", (message_id,))
     m = cur.fetchone()
     if not m:
         raise Fail(404, "not_found")
