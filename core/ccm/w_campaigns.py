@@ -1,0 +1,157 @@
+"""Worker-Modul Kampagnen: geplante Kampagnen zum Termin starten (Einwilligung/Sperrliste/Limits werden dann ausgewertet),
+Statistik-Zwischenspeicher, Abschluss. Außerdem der Aufbau einer Newsletter-Mail (von worker.build_payload für kind 'campaign'
+aufgerufen): Platzhalter, Sprachfassung, Vorschauzeile, sichtbarer Abmeldelink, Impressum, List-Unsubscribe (One-Click).
+Keine Öffnungs-/Klickmessung."""
+from __future__ import annotations
+
+import html
+import json
+import os
+
+from . import content as C
+from . import db, unsub
+from .security import unseal
+
+PUBLIC_URL = os.environ.get("CCM_PUBLIC_URL", "https://ccmail.beryh.com").rstrip("/")
+LOCALES = ("en", "de", "vi")
+# Fußzeile je Sprache: (Grund, Linktext)
+FOOTER = {
+    "en": ("You receive this newsletter from {org} because you agreed to receive it.", "Unsubscribe"),
+    "de": ("Sie erhalten diesen Newsletter von {org}, weil Sie dem Empfang zugestimmt haben.", "Abmelden"),
+    "vi": ("Bạn nhận được bản tin này từ {org} vì bạn đã đồng ý nhận.", "Hủy đăng ký"),
+}
+TEST_PREFIX = "[Test] "
+
+
+def log(event: str, **kw):
+    print(json.dumps({"svc": "ccm-worker", "mod": "campaigns", "event": event, **kw}, default=str), flush=True)
+
+
+def _fmt(name: str | None, email: str) -> str:
+    n = (name or "").replace('"', "").replace("<", "").replace(">", "").replace("\r", "").replace("\n", "").strip()
+    return f'"{n}" <{email}>' if n else email
+
+
+def pick_locale(contact_locale: str | None, org_locale: str | None) -> str:
+    loc = (contact_locale or "").strip().lower()[:2]
+    if loc in LOCALES:
+        return loc
+    return org_locale if org_locale in LOCALES else "en"
+
+
+def render(org: dict, camp: dict, contact: dict, locale: str, unsub_url: str, logo_url: str | None, test: bool = False) -> dict:
+    """Eine Quelle für Vorschau (API) und Versand (Worker). -> {subject, preheader, html, text}"""
+    v = (camp.get("locale_variants") or {}).get(locale) or {}
+    subject = v.get("subject") or camp["subject"]
+    preheader = v.get("preheader") or camp["preheader"]
+    body = v.get("body_html") or camp["body_html"]
+    vals = C.values_for(contact, org["display_name"])
+    subject = C.fill(subject, vals, escape=False)
+    preheader = C.fill(preheader or "", vals, escape=False)
+    body = C.fill(body, vals, escape=True)
+    why, link = FOOTER.get(locale, FOOTER["en"])
+    e = html.escape
+    pre = (f'<span style="display:none!important;visibility:hidden;opacity:0;color:transparent;height:0;width:0;max-height:0;'
+           f'max-width:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px">{e(preheader)}</span>') if preheader else ""
+    foot = (f'<hr style="border:0;border-top:1px solid #e3e7ee;margin:24px 0 12px">'
+            f'<p style="font-size:12px;line-height:1.5;color:#6b7385;margin:0">{e(why.format(org=org["display_name"]))} '
+            f'<a href="{e(unsub_url)}" style="color:#6b7385;text-decoration:underline">{e(link)}</a></p>')
+    out_html = C.layout(org, pre + body + foot, logo_url)
+    text = C.html_to_text(body) + f"\n\n{why.format(org=org['display_name'])}\n{link}: {unsub_url}" + C.text_footer(org)
+    return {"subject": (TEST_PREFIX if test else "") + subject, "preheader": preheader, "html": out_html, "text": text}
+
+
+def build_campaign_payload(cur, job: dict) -> tuple[dict, str]:
+    """Mail eines Kampagnenjobs im Mandantenkontext (RLS). -> (payload, api_key). LookupError = endgültig nicht senden."""
+    cur.execute("SELECT campaign_id, is_test, recipient_norm, contact_id FROM ccm.send_jobs WHERE job_id = %s", (job["job_id"],))
+    sj = cur.fetchone()
+    if not sj or not sj["campaign_id"]:
+        raise LookupError("campaign_missing")
+    cur.execute("SELECT * FROM ccm.campaigns WHERE campaign_id = %s", (sj["campaign_id"],))
+    camp = cur.fetchone()
+    cur.execute("SELECT o.*, (o.logo_png IS NOT NULL) AS has_logo FROM ccm.orgs o WHERE org_id = %s", (job["org_id"],))
+    o = cur.fetchone()
+    if not camp or not o:
+        raise LookupError("campaign_missing")
+    if not sj["is_test"] and not o["marketing_enabled"]:
+        raise LookupError("marketing_locked")
+    if not (o["legal_name"] or "").strip() or not (o["legal_address"] or "").strip():
+        raise LookupError("legal_info_missing")      # Impressum ist Pflicht
+    cur.execute("""SELECT * FROM ccm.sender_identities WHERE domain_status = 'verified' AND api_key_enc IS NOT NULL
+                    AND (sender_id = %s OR (%s::uuid IS NULL AND is_default))""", (camp["sender_id"], camp["sender_id"]))
+    s = cur.fetchone()
+    if not s:
+        raise LookupError("sender_missing")
+    api_key = unseal(bytes(s["api_key_enc"]), str(s["sender_id"]))
+    norm = sj["recipient_norm"]
+    k = {}
+    if sj["contact_id"]:
+        cur.execute("SELECT email, first_name, last_name, salutation, locale FROM ccm.contacts WHERE contact_id = %s", (sj["contact_id"],))
+        k = cur.fetchone() or {}
+    email = k.get("email") or norm
+    # Unmittelbar vor dem Versand erneut: Sperrliste und (außer Testversand) Einwilligung
+    cur.execute("""SELECT 1 FROM ccm.suppressions WHERE email_hash = ccm.email_hash(%s, %s) AND scope = ANY(%s)""",
+                (job["org_id"], norm, ["all"] if sj["is_test"] else ["all", "marketing"]))
+    if cur.fetchone():
+        raise LookupError("recipient_suppressed")
+    if not sj["is_test"]:
+        cur.execute("""SELECT status FROM ccm.consents WHERE contact_id = %s AND purpose = 'marketing'
+                        ORDER BY at DESC, (status = 'withdrawn') DESC LIMIT 1""", (sj["contact_id"],))
+        row = cur.fetchone()
+        if not row or row["status"] != "granted":
+            raise LookupError("consent_withdrawn")
+    locale = pick_locale(k.get("locale"), o["default_locale"])
+    logo = f"{PUBLIC_URL}/brand/{o['org_id']}/logo.png" if o["has_logo"] else None
+    r = render(o, camp, {**k, "email": email}, locale, unsub.url(o["org_id"], norm, "marketing"), logo, test=sj["is_test"])
+    try:
+        subject = C.safe_header(r["subject"], 250)
+    except ValueError:
+        raise LookupError("subject_invalid") from None
+    name = " ".join(x for x in ((k.get("first_name") or "").strip(), (k.get("last_name") or "").strip()) if x)
+    payload = {"from": _fmt(s["from_name"], s["from_email"]), "to": [_fmt(name, email)], "subject": subject,
+               "html": r["html"], "text": r["text"],
+               "headers": {"Message-ID": f"<ccm-{job['job_id']}@{s['domain']}>", **unsub.headers(o["org_id"], norm, "marketing")},
+               "tags": [{"name": "org", "value": o["org_id"].replace("-", "_")}, {"name": "job", "value": str(job["job_id"])},
+                        {"name": "campaign", "value": str(camp["campaign_id"])}]}
+    if s["reply_to"]:
+        payload["reply_to"] = s["reply_to"]
+    return payload, api_key
+
+
+# ---------------------------------------------------------------- Runden
+def start_due_round() -> int:
+    """Geplante Kampagnen zum Termin starten (je Kampagne eigene Transaktion)."""
+    try:
+        with db.system() as cur:
+            cur.execute("SELECT campaign_id, org_id FROM ccm.due_campaigns(%s)", (5,))
+            due = cur.fetchall()
+        for d in due:
+            with db.system() as cur:
+                cur.execute("SELECT ccm.start_scheduled_campaign(%s) AS r", (d["campaign_id"],))
+                r = cur.fetchone()["r"] or {}
+            log("campaign_start", campaign=d["campaign_id"], org=d["org_id"], status=r.get("status"), error=r.get("error"),
+                recipients=r.get("recipients"))
+        return len(due)
+    except Exception as e:  # noqa: BLE001 – keine Details (können Adressen enthalten)
+        log("campaign_start_error", error=type(e).__name__)
+        return 0
+
+
+def refresh_round() -> int:
+    """Statistik-Zwischenspeicher je Kampagne höchstens einmal pro Minute; Abschluss, wenn nichts mehr offen ist."""
+    try:
+        with db.system() as cur:
+            cur.execute("SELECT campaign_id, org_id FROM ccm.campaigns_to_refresh(%s)", (20,))
+            todo = cur.fetchall()
+        for t in todo:
+            with db.system() as cur:
+                cur.execute("SELECT ccm.refresh_campaign(%s) AS done", (t["campaign_id"],))
+                if cur.fetchone()["done"]:
+                    log("campaign_sent", campaign=t["campaign_id"], org=t["org_id"])
+        return len(todo)
+    except Exception as e:  # noqa: BLE001
+        log("campaign_refresh_error", error=type(e).__name__)
+        return 0
+
+
+ROUNDS = [start_due_round, refresh_round]
