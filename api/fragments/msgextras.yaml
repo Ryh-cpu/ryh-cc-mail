@@ -1,0 +1,566 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment Nachrichten-Extras
+  version: 1.0.0-pilot
+  description: |
+    Fragment des Strangs Nachrichten-Extras. Wird vom Integrator in `api/openapi.yaml` übernommen. Es gelten alle Grundregeln
+    von dort: Sitzung per Cookie, `X-CCM-Request: 1` bei jedem schreibenden Aufruf, Fehler `{ error, details? }`,
+    Listen `{ items, next_cursor }`. Mandant immer aus der Sitzung; fremde IDs → 404 `not_found`.
+
+    Inhalt: Versandart eines Entwurfs wechseln, Nachrichtenoptionen (Priorität, geplanter Versand, Absenderidentität),
+    Vertretung (senden als / im Auftrag von), Senden rückgängig (Rückrufzeit), geplante Nachrichten, EML-Export,
+    Termineinladung (ICS), Kontaktnotizen und Kontaktverlauf.
+
+    Fehlercodes dieses Fragments: 409 `not_a_draft`, 409 `version_conflict`, 409 `too_late` (Rückruf nicht mehr möglich),
+    409 `not_queued` (Rückruf einer Nachricht, die nicht eingereiht ist), 422 `invalid` (`details.fields`),
+    403 `forbidden` (bei Identitäten mit `details.code = identity_not_allowed`), 429 `rate_limited`.
+
+    Senden rückgängig: `POST /api/messages/{id}/send` liefert zusätzlich `undo_until` (Zeitpunkt, bis zu dem
+    `POST /api/messages/{id}/recall` sicher wirkt; `null` bei Rückrufzeit 0) und `scheduled_for` (bei geplantem Versand).
+    Der Rückruf gelingt, solange noch kein Versandjob vom Worker übernommen wurde – auch nach Ablauf von `undo_until`,
+    falls der Worker noch nicht dran war. Danach 409 `too_late`.
+
+    Priorität `high` / `low` wird beim Versand als `X-Priority` und `Importance` gesetzt; `normal` setzt nichts.
+servers:
+  - url: https://ccmail.beryh.com
+security:
+  - session: []
+tags:
+  - name: messages
+  - name: sending
+  - name: delegations
+  - name: contacts
+
+paths:
+  /api/messages/{message_id}/mode:
+    patch:
+      tags: [messages]
+      summary: Versandart eines Entwurfs wechseln (messages.write; für individual zusätzlich messages.send_individual)
+      description: |
+        `conversation` (eine Mail an alle, Alias `group`) ↔ `individual` (eine Mail je Kontakt, Platzhalter werden ersetzt).
+        Umgang mit Empfängern und Personalisierung:
+        - conversation → individual: Adressen aus An/Cc/Bcc werden über `contact_id` oder Adresse den vorhandenen Kontakten
+          zugeordnet. Adressen ohne Kontakt entfallen (`mode_change.dropped_addresses`); es werden keine Kontakte angelegt.
+          Platzhalter im Text werden ab jetzt ersetzt.
+        - individual → conversation: Kontakte und Tags werden zu **Bcc**-Empfängern (niemand sieht die anderen). Höchstens
+          so viele wie die Empfängergrenze einer Unterhaltung (sonst 422 `fields.mode = too_many_recipients`). Platzhalter
+          werden in Unterhaltungen nicht ersetzt: Standard `placeholders: keep` lässt sie als Text stehen und meldet sie in
+          `mode_change.placeholders_inactive`; `placeholders: remove` entfernt sie aus Betreff und Text.
+        - Die Erklärung „regulär“ wird zurückgesetzt (`review_required: true`), die Prüfung vor dem Senden ist erneut nötig.
+        - Antwortentwürfe können nicht auf `individual` wechseln (422). Eine vorhandene Einladung wird mit den neuen
+          Teilnehmern neu erzeugt.
+      parameters: [ { $ref: "#/components/parameters/MsgxMessageId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode, version]
+              properties:
+                mode: { type: string, enum: [conversation, individual, group] }
+                version: { type: integer }
+                placeholders: { type: string, enum: [keep, remove], default: keep }
+      responses:
+        "200":
+          description: "Nachricht (Schema `Message` aus openapi.yaml) plus `mode_change`"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mode_change: { $ref: "#/components/schemas/MsgxModeChange" }
+        "403": { $ref: "#/components/responses/MsgxError" }
+        "404": { $ref: "#/components/responses/MsgxError" }
+        "409": { $ref: "#/components/responses/MsgxError" }
+        "422": { $ref: "#/components/responses/MsgxError" }
+
+  /api/messages/{message_id}/options:
+    get:
+      tags: [messages]
+      summary: Nachrichtenoptionen lesen (messages.read)
+      parameters: [ { $ref: "#/components/parameters/MsgxMessageId" } ]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MsgxOptions" } } }, description: Optionen }
+        "404": { $ref: "#/components/responses/MsgxError" }
+    put:
+      tags: [messages]
+      summary: Optionen eines Entwurfs setzen (messages.write). PATCH ist gleichwertig.
+      description: |
+        Nur übergebene Felder ändern sich. `send_at: null` hebt die Planung auf, `identity_id: null` setzt den Standardabsender.
+        `send_at` mit Zeitzone, 60 Sekunden bis 30 Tage in der Zukunft. `identity_id` muss in
+        `GET /api/delegations/identities` des aktuellen Benutzers vorkommen (sonst 403 `forbidden`,
+        `details.code = identity_not_allowed`). Jede Änderung erhöht `version` (Bestätigung beim Senden bezieht sich darauf).
+        Der Versand selbst bleibt `POST /api/messages/{id}/send`: Mit gesetztem `send_at` wird geplant statt sofort gesendet.
+      parameters: [ { $ref: "#/components/parameters/MsgxMessageId" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MsgxOptionsInput" } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MsgxOptions" } } }, description: Optionen }
+        "403": { $ref: "#/components/responses/MsgxError" }
+        "404": { $ref: "#/components/responses/MsgxError" }
+        "409": { $ref: "#/components/responses/MsgxError" }
+        "422": { $ref: "#/components/responses/MsgxError" }
+    patch:
+      tags: [messages]
+      summary: Wie PUT
+      parameters: [ { $ref: "#/components/parameters/MsgxMessageId" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MsgxOptionsInput" } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MsgxOptions" } } }, description: Optionen }
+
+  /api/sending/policy:
+    get:
+      tags: [sending]
+      summary: Versandrichtlinie der Organisation (jedes Mitglied)
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MsgxPolicy" } } }, description: Richtlinie }
+    put:
+      tags: [sending]
+      summary: Rückrufzeit setzen (org.settings)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [undo_seconds]
+              properties: { undo_seconds: { type: integer, enum: [0, 5, 10, 20, 30] } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MsgxPolicy" } } }, description: Richtlinie }
+        "403": { $ref: "#/components/responses/MsgxError" }
+        "422": { $ref: "#/components/responses/MsgxError" }
+
+  /api/messages/{message_id}/recall:
+    post:
+      tags: [sending]
+      summary: Senden rückgängig (messages.send; nur wer eingereiht hat, oder owner/admin)
+      description: |
+        Löscht die noch nicht übernommenen Versandjobs, gibt das reservierte Tageskontingent frei und macht die Nachricht
+        wieder zum Entwurf (`version` + 1). Ein verspäteter erneuter Sendeaufruf mit dem alten Idempotency-Key sendet
+        deshalb nicht noch einmal (409 `version_conflict`). Ist ein Job bereits übernommen: 409 `too_late`.
+      parameters: [ { $ref: "#/components/parameters/MsgxMessageId" } ]
+      responses:
+        "200":
+          description: "Nachricht (Schema `Message`) plus `recall`"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { recall: { $ref: "#/components/schemas/MsgxRecall" } }
+        "403": { $ref: "#/components/responses/MsgxError" }
+        "404": { $ref: "#/components/responses/MsgxError" }
+        "409": { $ref: "#/components/responses/MsgxError" }
+
+  /api/sending/scheduled:
+    get:
+      tags: [sending]
+      summary: Geplante Nachrichten (messages.read), früheste zuerst
+      description: Nur Nachrichten mit Versandtermin; Nachrichten in der Rückrufzeit erscheinen hier nicht.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Liste
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/MsgxScheduledItem" } }
+                  next_cursor: { type: [string, "null"] }
+
+  /api/sending/scheduled/{message_id}:
+    delete:
+      tags: [sending]
+      summary: Planung aufheben (messages.send) – Nachricht wird wieder Entwurf, `send_at` gelöscht
+      parameters: [ { $ref: "#/components/parameters/MsgxMessageId" } ]
+      responses:
+        "200": { description: "Nachricht (Schema `Message`) plus `recall`" }
+        "409": { $ref: "#/components/responses/MsgxError" }
+
+  /api/delegations:
+    get:
+      tags: [delegations]
+      summary: Vertretungen (owner/admin sehen alle, andere nur eigene erteilte und erhaltene)
+      responses:
+        "200":
+          description: Liste (ohne Cursor, höchstens 500 je Organisation)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/MsgxDelegation" } }
+                  next_cursor: { type: "null" }
+    post:
+      tags: [delegations]
+      summary: Vertretung erteilen
+      description: |
+        Mit `sender_id`: Organisationsidentität (nur owner/admin). Ohne `sender_id`: persönliche Identität der/des Erteilenden
+        (eigene Adresse auf einer verifizierten Versanddomain der Organisation; sonst 422 `details.code = no_personal_identity`).
+        `send_as`: Absender ist die Identität. `on_behalf`: Absender ist die Identität, `Sender` ist die vertretende Person.
+        `read`: wird gespeichert, gewährt derzeit nichts zusätzlich (Posteingang ist rollenbasiert für alle sichtbar).
+        Vertretene Person muss aktives Mitglied derselben Organisation sein (sonst 404) und für Sendemodi `messages.send`
+        haben (422 `fields.user_id = cannot_send`). Erneutes Erteilen ändert den Modus.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id, mode]
+              properties:
+                user_id: { type: string, format: uuid }
+                mode: { type: string, enum: [read, send_as, on_behalf] }
+                sender_id: { type: [string, "null"], format: uuid }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/MsgxDelegation" } } }, description: Erteilt }
+        "403": { $ref: "#/components/responses/MsgxError" }
+        "404": { $ref: "#/components/responses/MsgxError" }
+        "422": { $ref: "#/components/responses/MsgxError" }
+
+  /api/delegations/{delegation_id}:
+    delete:
+      tags: [delegations]
+      summary: Vertretung entziehen (owner/admin alle; sonst eigene erteilte persönliche oder als Vertreter selbst abgeben)
+      parameters: [ { name: delegation_id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "204": { description: Entzogen }
+        "404": { $ref: "#/components/responses/MsgxError" }
+
+  /api/delegations/identities:
+    get:
+      tags: [delegations]
+      summary: Absenderidentitäten, die der aktuelle Benutzer verwenden darf
+      responses:
+        "200":
+          description: Identitäten
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  current: { type: [string, "null"], format: uuid, description: Standardabsender der Organisation }
+                  items: { type: array, items: { $ref: "#/components/schemas/MsgxIdentity" } }
+
+  /api/delegations/candidates:
+    get:
+      tags: [delegations]
+      summary: Mitglieder, denen eine Vertretung erteilt werden kann (messages.send) – ohne E-Mail-Adressen
+      responses:
+        "200":
+          description: Liste
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        user_id: { type: string, format: uuid }
+                        display_name: { type: [string, "null"] }
+                        can_send: { type: boolean }
+                  next_cursor: { type: "null" }
+
+  /api/messages/{message_id}/eml:
+    get:
+      tags: [messages]
+      summary: Nachricht als EML (messages.read)
+      description: |
+        `message/rfc822`, `Content-Disposition: attachment; filename="<betreff>.eml"` (nur sichere Zeichen),
+        `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`. Enthält Text- und HTML-Teil wie versendet (Layout,
+        Fußzeile) und alle sauberen Anhänge. Einzelversand: `To: undisclosed-recipients:;`, Platzhalter bleiben ungefüllt.
+      parameters: [ { $ref: "#/components/parameters/MsgxMessageId" } ]
+      responses:
+        "200": { description: EML, content: { message/rfc822: { schema: { type: string, format: binary } } } }
+        "404": { $ref: "#/components/responses/MsgxError" }
+        "429": { $ref: "#/components/responses/MsgxError" }
+
+  /api/conversations/{conversation_id}/messages/{item_id}/eml:
+    get:
+      tags: [messages]
+      summary: Eintrag einer Unterhaltung als EML (inbox.read; Posteingang aktiv)
+      description: |
+        `item_id` ist eine `inbound_id` (eingegangen) oder `message_id` (gesendet). Eingegangene Mails werden aus den
+        gespeicherten, bereinigten Teilen **rekonstruiert** (`X-RyhCC-Export: reconstructed`): Rohmail, Originalkopfzeilen,
+        DKIM-Signatur und unsaubere Anhänge sind nicht enthalten (`X-RyhCC-Omitted-Attachments`).
+      parameters:
+        - { name: conversation_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: item_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: EML, content: { message/rfc822: { schema: { type: string, format: binary } } } }
+        "403": { $ref: "#/components/responses/MsgxError" }
+        "404": { $ref: "#/components/responses/MsgxError" }
+
+  /api/messages/{message_id}/invite:
+    get:
+      tags: [messages]
+      summary: Einladung eines Entwurfs lesen (messages.read) – 404 wenn keine
+      parameters: [ { $ref: "#/components/parameters/MsgxMessageId" } ]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MsgxInvite" } } }, description: Einladung }
+        "404": { $ref: "#/components/responses/MsgxError" }
+    post:
+      tags: [messages]
+      summary: Termineinladung anhängen oder ersetzen (messages.write)
+      description: |
+        Der Server erzeugt die ICS-Datei (RFC 5545, `METHOD:REQUEST`, UID, DTSTAMP, ORGANIZER = Absender, ATTENDEE = An/Cc,
+        nie Bcc) und hängt sie als `invite.ics` (`text/calendar; method=REQUEST`) an. Ein Feld `ics` vom Client wird ignoriert.
+        Erneuter Aufruf ersetzt die Einladung (gleiche UID, `sequence` + 1). Einzelversand: je Empfänger eigene Einladung beim
+        Versand. Hinweis: Resend versendet die Einladung als Anhang, nicht als `multipart/alternative`; Outlook zeigt dann
+        ggf. keine Zu-/Absage-Schaltflächen, die Datei lässt sich aber öffnen bzw. importieren.
+      parameters: [ { $ref: "#/components/parameters/MsgxMessageId" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MsgxInviteInput" } } }
+      responses:
+        "200":
+          description: "Nachricht (Schema `Message`) plus `invite`"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { invite: { $ref: "#/components/schemas/MsgxInvite" } }
+        "404": { $ref: "#/components/responses/MsgxError" }
+        "409": { $ref: "#/components/responses/MsgxError" }
+        "422": { $ref: "#/components/responses/MsgxError" }
+    delete:
+      tags: [messages]
+      summary: Einladung entfernen (messages.write) – 404 wenn keine
+      parameters: [ { $ref: "#/components/parameters/MsgxMessageId" } ]
+      responses:
+        "200": { description: "Nachricht (Schema `Message`)" }
+        "404": { $ref: "#/components/responses/MsgxError" }
+
+  /api/contacts/{contact_id}/notes:
+    get:
+      tags: [contacts]
+      summary: Notizen zu einem Kontakt (contacts.read), neueste zuerst
+      parameters:
+        - { $ref: "#/components/parameters/MsgxContactId" }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Liste
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/MsgxNote" } }
+                  next_cursor: { type: [string, "null"] }
+    post:
+      tags: [contacts]
+      summary: Notiz anlegen (contacts.write), höchstens 5000 Zeichen, 500 je Kontakt
+      parameters: [ { $ref: "#/components/parameters/MsgxContactId" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MsgxNoteInput" } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/MsgxNote" } } }, description: Angelegt }
+        "422": { $ref: "#/components/responses/MsgxError" }
+
+  /api/contacts/{contact_id}/notes/{note_id}:
+    patch:
+      tags: [contacts]
+      summary: Notiz ändern (nur Verfasser, contacts.write)
+      parameters: [ { $ref: "#/components/parameters/MsgxContactId" }, { $ref: "#/components/parameters/MsgxNoteId" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MsgxNoteInput" } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MsgxNote" } } }, description: Geändert }
+        "403": { $ref: "#/components/responses/MsgxError" }
+        "404": { $ref: "#/components/responses/MsgxError" }
+    delete:
+      tags: [contacts]
+      summary: Notiz löschen (Verfasser mit contacts.write oder contacts.delete)
+      parameters: [ { $ref: "#/components/parameters/MsgxContactId" }, { $ref: "#/components/parameters/MsgxNoteId" } ]
+      responses:
+        "204": { description: Gelöscht }
+        "403": { $ref: "#/components/responses/MsgxError" }
+        "404": { $ref: "#/components/responses/MsgxError" }
+
+  /api/contacts/{contact_id}/history:
+    get:
+      tags: [contacts]
+      summary: Kommunikationsverlauf ohne Inhalte (contacts.read), neueste zuerst
+      description: |
+        Jede Quelle nur mit ihrem Leserecht: Nachrichten (`messages.read`, eingehende zusätzlich `inbox.read` und Posteingang
+        aktiv), Kampagnen (`campaigns.read`), Veranstaltungen (`events.read`), Formulare (`automation.read`), Einwilligungen
+        (immer mit `contacts.read`).
+      parameters:
+        - { $ref: "#/components/parameters/MsgxContactId" }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Liste
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/MsgxHistoryItem" } }
+                  next_cursor: { type: [string, "null"] }
+        "404": { $ref: "#/components/responses/MsgxError" }
+
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: __Host-ccm }
+  parameters:
+    MsgxMessageId: { name: message_id, in: path, required: true, schema: { type: string, format: uuid } }
+    MsgxContactId: { name: contact_id, in: path, required: true, schema: { type: string, format: uuid } }
+    MsgxNoteId: { name: note_id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    MsgxError:
+      description: Fehler
+      content: { application/json: { schema: { $ref: "#/components/schemas/MsgxErrorBody" } } }
+  schemas:
+    MsgxErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [not_found, forbidden, invalid, not_a_draft, version_conflict, too_late, not_queued, rate_limited, limit_reached,
+                 not_available_yet, sending_locked, csrf, unauthenticated]
+        details: { type: object, additionalProperties: true }
+    MsgxModeChange:
+      type: object
+      properties:
+        from: { type: string, enum: [conversation, individual] }
+        to: { type: string, enum: [conversation, individual] }
+        recipients: { type: integer }
+        dropped_addresses: { type: integer }
+        review_required: { type: boolean }
+        placeholders_inactive: { type: array, items: { type: string } }
+    MsgxOptionsInput:
+      type: object
+      properties:
+        priority: { type: string, enum: [low, normal, high] }
+        send_at: { type: [string, "null"], format: date-time }
+        identity_id: { type: [string, "null"], format: uuid }
+        version: { type: integer, description: Optional – bei Angabe 409 version_conflict, wenn veraltet }
+    MsgxOptions:
+      type: object
+      properties:
+        message_id: { type: string, format: uuid }
+        version: { type: integer }
+        state: { type: string }
+        priority: { type: string, enum: [low, normal, high] }
+        send_at: { type: [string, "null"], format: date-time }
+        identity_id: { type: [string, "null"], format: uuid }
+        identity: { oneOf: [ { $ref: "#/components/schemas/MsgxIdentity" }, { type: "null" } ] }
+        undo_until: { type: [string, "null"], format: date-time, description: Nur solange eingereiht und Rückrufzeit läuft }
+        scheduled_for: { type: [string, "null"], format: date-time }
+    MsgxPolicy:
+      type: object
+      properties:
+        undo_seconds: { type: integer, enum: [0, 5, 10, 20, 30], default: 10 }
+        choices: { type: array, items: { type: integer } }
+        updated_at: { type: [string, "null"], format: date-time }
+    MsgxRecall:
+      type: object
+      properties:
+        state: { type: string, enum: [draft] }
+        version: { type: integer }
+        jobs: { type: integer, description: Gelöschte Versandjobs }
+        released: { type: integer, description: Freigegebenes Tageskontingent }
+    MsgxScheduledItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, description: Betreff }
+        subject: { type: string }
+        mode: { type: string, enum: [conversation, individual] }
+        scheduled_at: { type: string, format: date-time }
+        recipients: { type: integer }
+        queued_at: { type: [string, "null"], format: date-time }
+        mine: { type: boolean }
+    MsgxIdentity:
+      type: object
+      properties:
+        id: { type: string, format: uuid, description: "sender_id (kind org) oder user_id der Person (kind personal)" }
+        email: { type: string }
+        display_name: { type: [string, "null"] }
+        mode: { type: string, enum: [own, send_as, on_behalf] }
+        kind: { type: string, enum: [org, personal] }
+        is_default: { type: boolean }
+    MsgxDelegation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid, description: Vertretende Person }
+        display_name: { type: [string, "null"] }
+        mode: { type: string, enum: [read, send_as, on_behalf] }
+        scope: { type: string, enum: [org, personal] }
+        sender_id: { type: [string, "null"], format: uuid }
+        identity_email: { type: [string, "null"] }
+        grantor_id: { type: string, format: uuid }
+        grantor_name: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        direction: { type: string, enum: [granted, received, other] }
+    MsgxInviteInput:
+      type: object
+      required: [title, starts_at, ends_at]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        starts_at: { type: string, format: date-time, description: Mit Zeitzone }
+        ends_at: { type: string, format: date-time, description: Nach starts_at, höchstens 31 Tage }
+        location: { type: [string, "null"], maxLength: 300 }
+        description: { type: [string, "null"], maxLength: 5000 }
+        timezone: { type: [string, "null"], description: "IANA-Name, z. B. Europe/Berlin (nur Anzeige; Zeiten werden in UTC geschrieben)" }
+        ics: { description: Wird ignoriert }
+    MsgxInvite:
+      type: object
+      properties:
+        uid: { type: string }
+        sequence: { type: integer }
+        title: { type: string }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        timezone: { type: [string, "null"] }
+        location: { type: [string, "null"] }
+        description: { type: [string, "null"] }
+        method: { type: string, enum: [REQUEST] }
+        content_type: { type: string }
+        attachment: { type: object, description: "Schema `Attachment` aus openapi.yaml" }
+        updated_at: { type: string, format: date-time }
+    MsgxNoteInput:
+      type: object
+      required: [body]
+      properties: { body: { type: string, minLength: 1, maxLength: 5000 } }
+    MsgxNote:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        contact_id: { type: string, format: uuid }
+        body: { type: string, description: Klartext – nur als Text anzeigen, nie als HTML }
+        author:
+          type: object
+          properties:
+            user_id: { type: string, format: uuid }
+            display_name: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        edited_at: { type: [string, "null"], format: date-time }
+        can_edit: { type: boolean }
+        can_delete: { type: boolean }
+    MsgxHistoryItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [message, campaign, event, form, consent] }
+        direction: { type: [string, "null"], enum: [in, out, null] }
+        subject: { type: [string, "null"], description: "Betreff, Veranstaltungs-/Formularname bzw. `status:methode` bei Einwilligungen" }
+        status: { type: [string, "null"] }
+        at: { type: string, format: date-time }
