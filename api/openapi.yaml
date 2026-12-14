@@ -1,9 +1,13 @@
 openapi: 3.1.0
 info:
   title: RyhCC Mail API
-  version: 1.0.0-pilot
+  version: 2.0.0-pilot
   description: |
     API von RyhCC Mail (mandantenfähiges Mailmodul des Ryh Communication Centers).
+    Vertrag in Teilen: diese Datei (Kern: Anmeldung, Versand, Entwürfe, Anhänge, Kontakte, Import, Posteingang, Organisation)
+    plus die Fragmente api/fragments/mailbox.yaml, contacts.yaml, campaigns.yaml, org.yaml (gleiche Regeln, Schemanamen mit Präfix).
+    Rechte (permissions) liefert GET /api/me; vollständige Rollenmatrix GET /api/org/roles.
+
     Gleiche Herkunft wie die Oberfläche: https://ccmail.beryh.com, alle Aufrufe relativ (/api/...), kein CORS.
 
     Grundregeln
@@ -560,7 +564,7 @@ components:
     NotFound: { description: "`not_found` (auch für Daten fremder Organisationen, nie 403)" }
     Invalid: { description: "`invalid` mit details.fields: { feld: code }" }
   schemas:
-    Locale: { type: string, enum: [en, vi] }
+    Locale: { type: string, enum: [en, de, vi] }
     Role: { type: string, enum: [owner, admin, sender, viewer] }
     Mode: { type: string, enum: [conversation, individual] }
     Classification: { type: string, enum: [regular, marketing] }
