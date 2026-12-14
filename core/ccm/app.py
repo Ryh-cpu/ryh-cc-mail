@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 import jwt
-from fastapi import FastAPI, File, Header, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Header, Request, Response, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from . import content as C
@@ -149,6 +149,11 @@ async def _fail(_req, e: Fail):
 from fastapi.exceptions import RequestValidationError  # noqa: E402
 from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa: E402
 
+
+
+async def raw_body(req: Request) -> bytes:
+    """Body asynchron lesen; der Endpunkt selbst läuft synchron im Threadpool (DB-Aufrufe blockieren die Event-Loop nicht)."""
+    return await req.body()
 
 @app.exception_handler(RequestValidationError)
 async def _invalid(req: Request, e: RequestValidationError):
@@ -306,9 +311,9 @@ def me(req: Request):
 
 
 @app.patch("/api/me/preferences")
-async def me_prefs(req: Request):
+def me_prefs(req: Request, raw: bytes = Depends(raw_body)):
     c = ctx(req)
-    d = body_json(await req.body())
+    d = body_json(raw)
     if d.get("locale") not in ("en", "vi"):
         raise Fail(422, "invalid", {"fields": {"locale": "invalid"}})
     with db.system() as cur:
@@ -317,9 +322,9 @@ async def me_prefs(req: Request):
 
 
 @app.post("/api/session/org")
-async def switch_org(req: Request):
+def switch_org(req: Request, raw: bytes = Depends(raw_body)):
     ctx(req)
-    d = body_json(await req.body())
+    d = body_json(raw)
     with db.system() as cur:
         cur.execute("SELECT ccm.session_switch(%s,%s) AS ok", (token_hash(req.cookies.get(COOKIE)), str(d.get("org_id", ""))))
     return me(req)
@@ -426,10 +431,10 @@ def contacts_suggest(req: Request, q: str):
 
 
 @app.post("/api/contacts", status_code=201)
-async def contacts_create(req: Request):
+def contacts_create(req: Request, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "contacts.write")
-    d = _contact_input(body_json(await req.body()), partial=False)
+    d = _contact_input(body_json(raw), partial=False)
     with db.tenant(c["org_id"]) as cur:
         cur.execute("SELECT contact_id FROM ccm.contacts WHERE email_norm = %s", (d["email_norm"],))
         ex = cur.fetchone()
@@ -456,10 +461,10 @@ def contacts_get(req: Request, contact_id: uuid.UUID):
 
 
 @app.patch("/api/contacts/{contact_id}")
-async def contacts_patch(req: Request, contact_id: uuid.UUID):
+def contacts_patch(req: Request, contact_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "contacts.write")
-    d = _contact_input(body_json(await req.body()), partial=True)
+    d = _contact_input(body_json(raw), partial=True)
     if not d:
         return contacts_get(req, contact_id)
     with db.tenant(c["org_id"]) as cur:
@@ -489,11 +494,11 @@ IMPORT_COLS = "import_id, status, filename, row_count, columns, suggested_mappin
 
 
 @app.post("/api/contacts/imports", status_code=201)
-async def import_upload(req: Request, file: UploadFile = File(...)):
+def import_upload(req: Request, file: UploadFile = File(...)):
     c = ctx(req)
     need(c, "contacts.import")
     LIMIT.check(f"import:{c['org_id']}", 20, 3600)
-    data = await file.read(csvimport.MAX_BYTES + 1)
+    data = file.file.read(csvimport.MAX_BYTES + 1)
     cols, rows = csvimport.parse(data)
     mapping = csvimport.suggest(cols)
     sample = [{k: (v or "")[:100] for k, v in r.items()} for r in rows[:5]]
@@ -532,10 +537,10 @@ def import_discard(req: Request, import_id: uuid.UUID):
 
 
 @app.post("/api/contacts/imports/{import_id}/commit")
-async def import_commit(req: Request, import_id: uuid.UUID):
+def import_commit(req: Request, import_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "contacts.import")
-    d = body_json(await req.body())
+    d = body_json(raw)
     rel, note = d.get("relationship"), str(d.get("source_note") or "").strip()
     tags = d.get("tags") or []
     if rel not in RELATIONSHIPS or not (3 <= len(note) <= 200) or not isinstance(d.get("mapping"), dict) \
@@ -591,7 +596,7 @@ ATT_COLS = "attachment_id, filename, content_type, size, scan_status"
 
 
 @app.post("/api/attachments", status_code=201)
-async def att_upload(req: Request, file: UploadFile = File(...)):
+def att_upload(req: Request, file: UploadFile = File(...)):
     c = ctx(req)
     need(c, "messages.write")
     if os.environ.get("CCM_ATTACHMENTS", "1") != "1":
@@ -604,7 +609,7 @@ async def att_upload(req: Request, file: UploadFile = File(...)):
     with db.tenant(c["org_id"]) as cur:
         cur.execute("SELECT max_attachment_bytes FROM ccm.org_limits")
         maxb = cur.fetchone()["max_attachment_bytes"]
-    data = await file.read(maxb + 1)
+    data = file.file.read(maxb + 1)
     if len(data) > maxb:
         raise Fail(413, "file_too_large")
     if not data:
@@ -738,10 +743,10 @@ def messages_list(req: Request, folder: str = "sent", q: str = "", limit: int = 
 
 
 @app.post("/api/messages", status_code=201)
-async def messages_create(req: Request):
+def messages_create(req: Request, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "messages.write")
-    d = body_json(await req.body())
+    d = body_json(raw)
     mode = d.get("mode")
     if mode not in ("conversation", "individual"):
         raise Fail(422, "invalid", {"fields": {"mode": "invalid"}})
@@ -771,10 +776,10 @@ def messages_get(req: Request, message_id: uuid.UUID):
 
 
 @app.patch("/api/messages/{message_id}")
-async def messages_patch(req: Request, message_id: uuid.UUID):
+def messages_patch(req: Request, message_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "messages.write")
-    d = body_json(await req.body())
+    d = body_json(raw)
     if not isinstance(d.get("version"), int):
         raise Fail(422, "invalid", {"fields": {"version": "required"}})
     with db.tenant(c["org_id"]) as cur:
@@ -956,10 +961,10 @@ def messages_check(req: Request, message_id: uuid.UUID):
 
 
 @app.post("/api/messages/{message_id}/preview")
-async def messages_preview(req: Request, message_id: uuid.UUID):
+def messages_preview(req: Request, message_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "messages.read")
-    d = body_json(await req.body())
+    d = body_json(raw)
     with db.tenant(c["org_id"]) as cur:
         m = _load_msg(cur, message_id)
         o = _org_row(cur, c["org_id"])
@@ -977,14 +982,14 @@ async def messages_preview(req: Request, message_id: uuid.UUID):
 
 
 @app.post("/api/messages/{message_id}/send", status_code=202)
-async def messages_send(req: Request, message_id: uuid.UUID, idempotency_key: str = Header(..., alias="Idempotency-Key")):
+def messages_send(req: Request, message_id: uuid.UUID, idempotency_key: str = Header(..., alias="Idempotency-Key"), raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "messages.send")
     try:
         idem = uuid.UUID(idempotency_key)
     except ValueError:
         raise Fail(422, "invalid", {"fields": {"Idempotency-Key": "uuid_required"}}) from None
-    d = body_json(await req.body())
+    d = body_json(raw)
     conf = d.get("confirm") or {}
     if not isinstance(conf.get("version"), int) or not isinstance(conf.get("recipient_count"), int) \
             or conf.get("classification") not in ("regular", "marketing"):
@@ -1127,10 +1132,10 @@ def conversations_get(req: Request, conversation_id: uuid.UUID):
 
 
 @app.patch("/api/conversations/{conversation_id}")
-async def conversations_patch(req: Request, conversation_id: uuid.UUID):
+def conversations_patch(req: Request, conversation_id: uuid.UUID, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "inbox.write")
-    d = body_json(await req.body(), 1000)
+    d = body_json(raw, 1000)
     sets: dict = {}
     if "read" in d:
         if not isinstance(d["read"], bool):
@@ -1212,10 +1217,10 @@ def org_get(req: Request):
 
 
 @app.patch("/api/org")
-async def org_patch(req: Request):
+def org_patch(req: Request, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "org.settings")
-    d = body_json(await req.body())
+    d = body_json(raw)
     sets, errs = {}, {}
     if "display_name" in d:
         v = str(d["display_name"] or "").strip()
@@ -1247,10 +1252,10 @@ async def org_patch(req: Request):
 
 
 @app.put("/api/org/logo")
-async def org_logo(req: Request, file: UploadFile = File(...)):
+def org_logo(req: Request, file: UploadFile = File(...)):
     c = ctx(req)
     need(c, "org.settings")
-    data = await file.read(524289)
+    data = file.file.read(524289)
     if len(data) > 524288:
         raise Fail(413, "file_too_large")
     from PIL import Image  # neu kodieren: entfernt Metadaten und alles, was kein Bild ist
@@ -1328,8 +1333,8 @@ def org_audit(req: Request, before: int | None = None, limit: int = 50):
 
 # ---------------------------------------------------------------- Webhook Resend
 @app.post("/hooks/resend")
-async def hook_resend(req: Request):
-    body = await req.body()
+def hook_resend(req: Request, raw: bytes = Depends(raw_body)):
+    body = raw
     if len(body) > 1_000_000:
         raise Fail(413, "too_large")
     h = req.headers
