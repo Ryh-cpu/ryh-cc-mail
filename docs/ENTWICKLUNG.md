@@ -20,6 +20,7 @@
 | Formulare/Automationen | `070_automation.sql` | `r_automation.py` | `w_automation.py` | `test_automation.py` | `automation.yaml` | `ccm3-automation.md` |
 | Öffnungen/Klicks |`100_tracking.sql` | `r_tracking.py` | `w_tracking.py` | `test_tracking.py` | `tracking.yaml` | `ccm3-statistik.md` |
 | Veranstaltungen | `080_events.sql` | `r_events.py` | `w_events.py` | `test_events.py` | `events.yaml` | `ccm3-veranstaltungen.md` |
+| KI (optional) | `120_ai.sql` | `r_ai.py` (+ `ai.py`) | – (bewusst keiner) | `test_ai.py` | `ai.yaml` | `ccm4-ki.md` |
 Ausnahme: Strang Kampagnen darf in `core/ccm/worker.py` nur `build_payload` erweitern (List-Unsubscribe, Planung).
 Bestehende Migrationen 001–006 nie ändern; Änderungen an bestehenden Funktionen per `CREATE OR REPLACE` in der eigenen Migration.
 

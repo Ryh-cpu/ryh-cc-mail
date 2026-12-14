@@ -34,6 +34,12 @@ services:
       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
       CCM_ATTACHMENTS: ${CCM_ATTACHMENTS:-1}
       CCM_UNSUB_KEY: ${CCM_UNSUB_KEY:?}
+      # KI (optional, Standard aus; docs/KI-DATENSCHUTZ.md). Schlüssel nur per set-secret.sh.
+      CCM_AI_ENABLED: ${CCM_AI_ENABLED:-0}
+      CCM_AI_ANTHROPIC_KEY: ${CCM_AI_ANTHROPIC_KEY:-}
+      CCM_AI_MODEL: ${CCM_AI_MODEL:-claude-sonnet-5-5}
+      CCM_AI_DEFAULT_MONTHLY_TOKENS: ${CCM_AI_DEFAULT_MONTHLY_TOKENS:-200000}
+      CCM_AI_RATE_PER_MIN: ${CCM_AI_RATE_PER_MIN:-20}
     depends_on:
       postgres: { condition: service_healthy }
     healthcheck:

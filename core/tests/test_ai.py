@@ -29,6 +29,8 @@ def _env(monkeypatch, su):
                       CREATE FUNCTION ccm.org_feature(_org text, _feature text) RETURNS boolean LANGUAGE sql STABLE
                         AS 'SELECT true';
                     END IF; END$$""")
+    # Mit der echten Tarif-Funktion (090) ist ai standardmäßig aus: für die Tests in allen Tarifen freischalten.
+    su.execute("""UPDATE ccm.plans SET features = coalesce(features, '{}'::jsonb) || '{"ai": true}'::jsonb""")
 
 
 @pytest.fixture()
