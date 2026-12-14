@@ -1,0 +1,20 @@
+diff --git a/core/ccm/app.py b/core/ccm/app.py
+index de746d6..9c0ea20 100644
+--- a/core/ccm/app.py
++++ b/core/ccm/app.py
+@@ -1358,10 +1358,14 @@ def org_logo(req: Request, file: UploadFile = File(...)):
+     data = file.file.read(524289)
+     if len(data) > 524288:
+         raise Fail(413, "file_too_large")
++    # nur PNG, JPEG, WebP nach Signatur (kein SVG: Skripte/externe Verweise); danach immer neu als PNG kodiert
++    if not (data.startswith(b"\x89PNG\r\n\x1a\n") or data.startswith(b"\xff\xd8\xff")
++            or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")):
++        raise Fail(415, "file_type_not_allowed")
+     from PIL import Image  # neu kodieren: entfernt Metadaten und alles, was kein Bild ist
+     try:
+         img = Image.open(io.BytesIO(data))
+-        if img.format not in ("PNG", "JPEG"):
++        if img.format not in ("PNG", "JPEG", "WEBP"):
+             raise Fail(415, "file_type_not_allowed")
+         img.thumbnail((600, 200))
+         buf = io.BytesIO()

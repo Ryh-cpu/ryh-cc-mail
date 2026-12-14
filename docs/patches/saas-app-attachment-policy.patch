@@ -1,0 +1,14 @@
+diff --git a/core/ccm/app.py b/core/ccm/app.py
+index de746d6..bd3c627 100644
+--- a/core/ccm/app.py
++++ b/core/ccm/app.py
+@@ -696,6 +696,9 @@ def att_upload(req: Request, file: UploadFile = File(...)):
+     with db.tenant(c["org_id"]) as cur:
+         cur.execute("SELECT max_attachment_bytes FROM ccm.org_limits")
+         maxb = cur.fetchone()["max_attachment_bytes"]
++        cur.execute("SELECT ccm.attachment_ext_allowed(%s, %s) AS ok", (c["org_id"], ext))   # org_security.attachment_policy (170)
++        if not cur.fetchone()["ok"]:
++            raise Fail(415, "file_type_blocked_by_policy")
+     data = file.file.read(maxb + 1)
+     if len(data) > maxb:
+         raise Fail(413, "file_too_large")
