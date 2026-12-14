@@ -21,6 +21,16 @@
 		path /api/* /auth/* /hooks/* /healthz /u/* /c/* /e/* /f/* /t/* /o/*
 	}
 	@orglogo path_regexp ^/brand/[a-z0-9][a-z0-9-]{1,39}/logo\.png$
+	# Verbindlicher API-Vertrag für Lovable (deploy/contract-publish.sh); Pfad mit nicht erratbarem Token aus .env
+	handle_path /contract/{$CCM_CONTRACT_TOKEN}/* {
+		root * /srv/contract/current
+		header {
+			X-Robots-Tag "noindex, nofollow"
+			Cache-Control "no-cache"
+			X-Content-Type-Options nosniff
+		}
+		file_server browse
+	}
 	# Einmalige Eingabeseite (deploy/drop/open.sh); ohne laufenden Dienst 502
 	handle /drop/* {
 		reverse_proxy ccm-drop:8080
