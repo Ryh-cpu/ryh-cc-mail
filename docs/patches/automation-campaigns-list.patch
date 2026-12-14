@@ -1,0 +1,13 @@
+diff --git a/core/ccm/r_campaigns.py b/core/ccm/r_campaigns.py
+index 5a3cecd..9c4612b 100644
+--- a/core/ccm/r_campaigns.py
++++ b/core/ccm/r_campaigns.py
+@@ -215,7 +215,7 @@ def campaigns_features(req: Request):
+ def campaigns_list(req: Request, status: str = "", q: str = "", limit: int = 50, cursor: str | None = None):
+     c = ctx(req)
+     need(c, "campaigns.read")
+-    where, args = ["TRUE"], []
++    where, args = ["automation_id IS NULL"], []          # Einzel-Kampagnen der Automationen (070) gehören nicht in die Liste
+     if status:
+         sts = [s for s in status.split(",") if s]
+         if any(s not in STATUSES for s in sts):
