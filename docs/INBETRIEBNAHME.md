@@ -120,6 +120,31 @@ Platzhalter: `<D>` = Plattformdomain (z. B. die Domain von RyhCC Mail), Mail-Hos
 4. **Pilot-Tarif:** alle eigenständigen Funktionen sind für den Pilot-Tarif freigeschaltet (KI aus, Marketing zusätzlich
    per Freigabe E3). Änderung jederzeit über die Betreiberkonsole.
 
+## R. Recht und Datenschutz – vor echten Mitgliederdaten (blockiert den technischen Testbetrieb nicht)
+
+Entwürfe: `docs/legal/` (de/en/vi, alle `status: draft`, nicht in Kraft). Vollständige Liste offener Punkte:
+`docs/legal/README.md` Abschnitt 5; Vietnam-Checkliste: `docs/legal/VIETNAM-SHESLAYS.md` Abschnitt 7.
+
+1. **Angaben, die nur du kennst:**
+   - USt-IdNr.
+   - Hosting-Anbieter, Vertragspartner und Standort von ryh-ccmail-01 und ryh-identity-01, AVV mit dem Hoster.
+   - Ob Hoster-Sicherungen bzw. eine Verschlüsselung im Ruhezustand bestehen.
+   - Adressen für Support, Abuse und Sicherheit.
+2. **Verträge abschließen:**
+   - Resend-DPA: Wem gehört das Team?
+   - Anthropic-DPA und Zero Data Retention, erst nötig, wenn KI eingeschaltet wird.
+   - Ziel der externen Sicherung, z. B. eine Storage Box.
+3. **Pilot SheSlays:** 90 Tage bestätigen, kostenfrei oder vergütet; Haftungshöchstbetrag, Gerichtsstand, maßgebliche Sprache.
+4. **Fristen festlegen:**
+   - Löschung nach Vertragsende
+   - Meldefrist an Kunden bei Vorfällen (vorgeschlagen 24 h)
+   - Ankündigung neuer Unterauftragsverarbeiter
+5. **Anwaltliche Prüfung beauftragen:**
+   - **DE/EU:** Aufsichtsbehörde, Rangfolge der Dokumente und Sprachen, Haftung, Übermittlung an Resend und Anthropic, TDDDG § 25, KI-VO.
+   - **Vietnam:** Pflichten der Keyperion als ausländischer Auftragsverarbeiter, Einreichung bei A05, Dekret 91/2020, Prüfung der vietnamesischen Übersetzung.
+6. **SheSlays (Verantwortlicher nach PDPL):** Folgenabschätzung für die grenzüberschreitende Übermittlung erstellen und bei A05 einreichen. Empfehlung: vor dem Live-Gang.
+7. **Freigabe:** Erst nach der Prüfung gibst du die Dokumentversionen in der Betreiberkonsole frei. Claude gibt nichts frei.
+
 ## Was bereits läuft (zur Kontrolle)
 - `https://ccmail.beryh.com` mit Oberfläche (CCM1), API und Worker; Stufe 1–5 vollständig deployt (426 automatisierte Tests, alle 527 API-Operationen abgedeckt,
   inkl. Ende-zu-Ende-Abläufe und Vertragsprüfung bei jedem Deploy), Versand und Registrierung gesperrt. Externe Dienste sind
