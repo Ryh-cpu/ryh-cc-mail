@@ -18,6 +18,7 @@
 | Betreiber-Admin | `090_admin.sql` | `r_admin.py` | `w_admin.py` | `test_admin.py` | `admin.yaml` | `ccm2-betreiber.md` |
 | Kontaktfelder/Segmente | `060_segments.sql` | `r_segments.py` | – | `test_segments.py` | `segments.yaml` | `ccm3-segmente.md` |
 | Formulare/Automationen | `070_automation.sql` | `r_automation.py` | `w_automation.py` | `test_automation.py` | `automation.yaml` | `ccm3-automation.md` |
+| Öffnungen/Klicks |`100_tracking.sql` | `r_tracking.py` | `w_tracking.py` | `test_tracking.py` | `tracking.yaml` | `ccm3-statistik.md` |
 | Veranstaltungen | `080_events.sql` | `r_events.py` | `w_events.py` | `test_events.py` | `events.yaml` | `ccm3-veranstaltungen.md` |
 Ausnahme: Strang Kampagnen darf in `core/ccm/worker.py` nur `build_payload` erweitern (List-Unsubscribe, Planung).
 Bestehende Migrationen 001–006 nie ändern; Änderungen an bestehenden Funktionen per `CREATE OR REPLACE` in der eigenen Migration.
@@ -48,3 +49,12 @@ Bestehende Migrationen 001–006 nie ändern; Änderungen an bestehenden Funktio
 - Regulärer Versand: bestehende Regeln (Klassifizierung, Erklärung, Limits, Idempotenz) bleiben; nichts darf sie umgehen.
 - Sprachen: en, de, vi (Mails/Seiten des Backends, z. B. Abmeldeseite, in allen drei).
 - Keine neuen externen Abhängigkeiten ohne Not; Versionen fest.
+
+## Gemeinsame Regeln für Stränge der Stufe 3 (Segmente, Automationen, Veranstaltungen, Tracking)
+- Versand nur über die bestehenden Wege – keine neue Warteschlange:
+  regulär → Nachricht im Modus individual + ccm.enqueue_message (alle Limits, Idempotenz, Klassifizierung);
+  Marketing → Kampagne + ccm.enqueue_campaign (Einwilligung, Sperre, marketing_enabled).
+  Worker-Aufrufe über eigene SECURITY DEFINER-Wrapper in der eigenen Migration, die Rechte des verantwortlichen Benutzers prüfen.
+- Tarif-Funktionen: `ccm.org_feature(_org, _feature)` kommt aus dem Betreiber-Strang (090). Bis dahin in der eigenen Migration
+  nur anlegen, wenn nicht vorhanden (DO-Block, pg_proc), Rückgabe true.
+- Integration in die Ryh-Welt: siehe docs/RYH-INTEGRATION.md (external_ref-Felder statt Parallelsystemen).
