@@ -524,3 +524,147 @@ def test_segments_preview_rate_limit(su, orgs, api):
     d = {"definition": all_(cond("tags", "has_any", ["vip"]))}
     codes = [cl.post("/api/segments/preview", json=d).status_code for _ in range(31)]
     assert codes[:30] == [200] * 30 and codes[30] == 429
+
+
+# ------------------------------------------------------------------ Patches (docs/patches/segments-*.patch)
+# Diese Tests laufen nur, wenn der jeweilige Patch eingespielt ist; sonst werden sie übersprungen.
+def _need_patch(name: str):
+    import importlib
+    ok = {"import": lambda: hasattr(importlib.import_module("ccm.csvimport"), "is_extra"),
+          "placeholders": lambda: hasattr(importlib.import_module("ccm.content"), "is_placeholder"),
+          "campaign-audience": lambda: "audience_segment_ids" in importlib.import_module("ccm.r_campaigns").CAMP_COLS}[name]()
+    if not ok:
+        pytest.skip(f"docs/patches/segments-{name}.patch nicht eingespielt")
+
+
+def _marketing_org(su):
+    from .conftest import make_org
+    o = make_org(su, f"s-{uuid.uuid4().hex[:10]}", mode="live")
+    su.execute("UPDATE ccm.orgs SET marketing_enabled = true, legal_name = 'Netzwerk e.V.', legal_address = 'Hauptstr. 1, Berlin' "
+               "WHERE org_id = %s", (o["org"],))
+    return o
+
+
+def _upload(cl, text: str) -> dict:
+    r = cl.post("/api/contacts/imports", files={"file": ("kontakte.csv", text.encode(), "text/csv")})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_segments_patch_import_mapping(su, orgs, api):
+    _need_patch("import")
+    a, _ = orgs
+    cl = api(a)
+    field(cl, "plan", "select", options=["gold", "silver"])
+    field(cl, "score", "number")
+    cl.post("/api/contact-fields", json={"key": "member_no", "type": "text", "label": {"de": "Mitgliedsnummer"}})
+    imp = _upload(cl, "Email,Plan,Score,Geburtstag,Mitgliedsnummer,Sonstiges\n"
+                      "a@x.test,Gold,\"1,5\",24.12.1990,=cmd,foo\n"
+                      "b@x.test,bronze,2,,,\n"
+                      "c@x.test,silver,abc,,,\n"
+                      "d@x.test,,,,,\n")
+    m = imp["suggested_mapping"]
+    assert m == {"Email": "email", "Plan": "custom.plan", "Score": "custom.score", "Geburtstag": "birthday",
+                 "Mitgliedsnummer": "custom.member_no", "Sonstiges": "ignore"}
+    r = cl.post(f"/api/contacts/imports/{imp['import_id']}/commit",
+                json={"mapping": m, "relationship": "member", "source_note": "Testimport", "update_existing": True})
+    assert r.status_code == 200, r.text
+    res = r.json()["result"]
+    assert res["created"] == 2 and res["skipped"] == 2
+    assert res["errors"] == [{"row": 3, "code": "value_invalid", "field": "custom.plan"},
+                             {"row": 4, "code": "value_invalid", "field": "custom.score"}]
+    k = su.execute("SELECT contact_id, custom, birthday::text AS b FROM ccm.contacts WHERE org_id = %s AND email_norm = 'a@x.test'",
+                   (a["org"],)).fetchone()
+    assert k["custom"] == {"plan": "gold", "score": 1.5, "member_no": "cmd"} and k["b"] == "1990-12-24"
+    got = cl.get(f"/api/contacts/{k['contact_id']}").json()          # Kontaktausgabe enthält custom und birthday
+    assert got["custom"]["plan"] == "gold" and got["birthday"] == "1990-12-24"
+    # Aktualisieren füllt nur leere Werte
+    imp2 = _upload(cl, "Email,Plan\nd@x.test,silver\na@x.test,silver\n")
+    r = cl.post(f"/api/contacts/imports/{imp2['import_id']}/commit",
+                json={"mapping": imp2["suggested_mapping"], "relationship": "member", "source_note": "Zweiter Import",
+                      "update_existing": True})
+    assert r.status_code == 200 and r.json()["result"]["updated"] == 2
+    vals = {x["email_norm"]: x["custom"].get("plan") for x in
+            su.execute("SELECT email_norm, custom FROM ccm.contacts WHERE org_id = %s", (a["org"],)).fetchall()}
+    assert vals["a@x.test"] == "gold" and vals["d@x.test"] == "silver"
+
+
+def test_segments_patch_placeholders(su, api):
+    _need_patch("placeholders")
+    from ccm import content as C
+    vals = C.values_for({"first_name": "Lan", "custom": {"plan": "gold", "langs": ["de", "vi"], "vip": True, "score": 2.0,
+                                                         "note": "<b>x</b>\nY"}}, "Org")
+    assert vals["custom.plan"] == "gold" and vals["custom.langs"] == "de, vi" and vals["custom.vip"] == "yes"
+    assert vals["custom.score"] == "2" and vals["custom.note"] == "<b>x</b> Y"
+    assert C.fill("<p>{{custom.note}}</p>", vals) == "<p>&lt;b&gt;x&lt;/b&gt; Y</p>"          # Standard: escape=True
+    assert C.fill("{{ custom.plan }} {{first_name}}", vals, escape=False) == "gold Lan"
+    assert C.placeholders_used("{{custom.plan}} {{ custom.Bad }} {{custom.}} {{custom.x;y}}") == {"custom.plan"}
+    assert C.missing_values(["{{custom.unknown}} {{custom.plan}}"], vals) == ["custom.unknown"]
+    assert C.is_placeholder("custom.plan") and not C.is_placeholder("custom_plan")
+
+    # Vorschau und Versand-Payload (Worker) einer Kampagne
+    from ccm.security import seal
+    from ccm.w_campaigns import build_campaign_payload
+    o = _marketing_org(su)
+    cl = api(o)
+    su.execute("UPDATE ccm.sender_identities SET api_key_enc = %s WHERE sender_id = %s", (seal("re_test_key", str(o["sender"])), o["sender"]))
+    field(cl, "note", "text")
+    cid = mk(su, o["org"], "lan@x.test", first_name="Lan", tags=["news"], custom={"note": "<i>Hi</i>"})
+    grant(su, o["org"], cid)
+    r = cl.post("/api/campaigns", json={"name": "N", "subject": "Für {{custom.note}}", "body_html": "<p>{{custom.note}}</p>",
+                                        "audience": {"tags": ["news"]}})
+    assert r.status_code == 201, r.text
+    camp = r.json()
+    p = cl.post(f"/api/campaigns/{camp['campaign_id']}/preview", json={}).json()
+    assert "&lt;i&gt;Hi&lt;/i&gt;" in p["html"] and "<i>Hi</i>" not in p["html"] and p["missing_fields"] == []
+    chk = cl.post(f"/api/campaigns/{camp['campaign_id']}/check").json()
+    r = cl.post(f"/api/campaigns/{camp['campaign_id']}/send", headers={"Idempotency-Key": str(uuid.uuid4())},
+                json={"confirm": {"version": camp["version"], "recipient_count": chk["recipient_count"]}})
+    assert r.status_code == 202, r.text
+    job = su.execute("SELECT job_id, org_id FROM ccm.send_jobs WHERE campaign_id = %s", (camp["campaign_id"],)).fetchone()
+    with connect("ccm_worker") as w:
+        w.execute("SELECT set_config('ccm.org_id', %s, false)", (o["org"],))
+        payload, _key = build_campaign_payload(w.cursor(), job)
+    assert "&lt;i&gt;Hi&lt;/i&gt;" in payload["html"] and payload["subject"] == "Für <i>Hi</i>"
+    su.execute("UPDATE ccm.orgs SET sending_mode = 'locked' WHERE org_id = %s", (o["org"],))   # Jobs nie vergeben
+
+
+def test_segments_patch_campaign_audience(su, orgs, api):
+    _need_patch("campaign-audience")
+    o = _marketing_org(su)
+    cl = api(o)
+    for e in ("v1@x.test", "v2@x.test"):
+        grant(su, o["org"], mk(su, o["org"], e, tags=["vip"]))
+    mk(su, o["org"], "noconsent@x.test", tags=["vip"])
+    grant(su, o["org"], mk(su, o["org"], "other@x.test", tags=["other"]))
+    sid = cl.post("/api/segments", json={"name": "VIP", "definition": all_(cond("tags", "has_any", ["vip"]))}).json()["segment_id"]
+    # Kontakt nach dem letzten Stand: Prüfung/Versand berechnen den Stand neu
+    grant(su, o["org"], mk(su, o["org"], "v3@x.test", tags=["vip"]))
+    pv = cl.post("/api/campaigns/audience/preview", json={"segment_ids": [sid]}).json()
+    assert pv["recipient_count"] == 3 and pv["matching"] == 4
+    pv = cl.post("/api/campaigns/audience/preview", json={"segment_ids": [sid], "tags": ["other"]}).json()
+    assert pv["recipient_count"] == 4
+    r = cl.post("/api/campaigns", json={"name": "N", "subject": "S", "body_html": "<p>Hallo</p>", "audience": {"segment_ids": [sid]}})
+    assert r.status_code == 201, r.text
+    camp = r.json()
+    assert camp["audience"] == {"group_ids": [], "tags": [], "segment_ids": [sid]}
+    grant(su, o["org"], mk(su, o["org"], "v4@x.test", tags=["vip"]))
+    chk = cl.post(f"/api/campaigns/{camp['campaign_id']}/check").json()
+    assert chk["recipient_count"] == 4 and chk["blockers"] == [], chk
+    dup = cl.post(f"/api/campaigns/{camp['campaign_id']}/duplicate").json()
+    assert dup["audience"]["segment_ids"] == [sid]
+    r = cl.post(f"/api/campaigns/{camp['campaign_id']}/send", headers={"Idempotency-Key": str(uuid.uuid4())},
+                json={"confirm": {"version": camp["version"], "recipient_count": 4}})
+    assert r.status_code == 202, r.text
+    sent = {x["recipient_norm"] for x in su.execute("SELECT recipient_norm FROM ccm.send_jobs WHERE campaign_id = %s",
+                                                    (camp["campaign_id"],)).fetchall()}
+    assert sent == {"v1@x.test", "v2@x.test", "v3@x.test", "v4@x.test"}                   # ohne Einwilligung: nie
+    assert cl.delete(f"/api/segments/{sid}").status_code == 409
+    su.execute("UPDATE ccm.orgs SET sending_mode = 'locked' WHERE org_id = %s", (o["org"],))
+    # fremdes/unbekanntes Segment
+    a, b = orgs
+    sb = api(b).post("/api/segments", json={"name": "B", "definition": all_(cond("tags", "has_any", ["x"]))}).json()["segment_id"]
+    r = cl.post("/api/campaigns", json={"name": "M", "audience": {"segment_ids": [sb]}})
+    assert r.status_code == 422 and r.json()["details"]["fields"]["audience"] == "segment_not_found"
+    assert cl.post("/api/campaigns/audience/preview", json={"segment_ids": [sb]}).status_code == 404
+    assert cl.post("/api/campaigns/audience/preview", json={"segment_ids": ["x"]}).status_code == 422
