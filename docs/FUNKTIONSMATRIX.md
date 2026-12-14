@@ -19,7 +19,7 @@ sind in Tests **gemockt**. Echt geprüft ist die Integration erst nach der Inbet
 | Sitzungsverwaltung, Abmeldung anderer Geräte | ✓ | I+T | Brief |
 | Sprachen en/de/vi | ✓ (viele) | I+T (Backend-Seiten), Übersetzungen CCM1 fertig | Brief |
 | Sicherung, Wiederherstellungstest, Rollback, CI | – | I+T | – |
-| Betreiberkonsole (Organisationen, Qualität, Missbrauch, Tarife) | ✓ | E | Brief folgt |
+| Betreiberkonsole (Organisationen, Qualität, Missbrauch, Tarife) | ✓ | I+T | Brief |
 | Tarife ohne Preise, Kontingente, RyhPay-Ereignisse | ✓ | I+T (Tarife/Kontingente), V (RyhPay) | Brief |
 
 ## 2. Versand
@@ -30,10 +30,10 @@ sind in Tests **gemockt**. Echt geprüft ist die Integration erst nach der Inbet
 | Anhänge mit Virenprüfung | ✓ | I+T | CCM1 |
 | Idempotenz, Limits, Aufwärmstufen, Notbremse | teilw. | I+T | CCM1 |
 | Geplanter Versand | ✓ | I+T | Brief |
-| Verzögerter Versand mit Rückgängig | ✓ | O (Stufe 4 Webmail) | – |
+| Verzögerter Versand mit Rückgängig | ✓ | E (Webmail-Gateway) | – |
 | Mehrere Signaturen, Org-Signatur | ✓ | I+T | Brief |
 | Vorlagen | ✓ | I+T | Brief |
-| KI: schreiben, verbessern, übersetzen, Betreff | ✓ (Zia) | E | Brief folgt |
+| KI: schreiben, verbessern, übersetzen, Betreff | ✓ (Zia) | I+T (standardmäßig aus; Freigabe je Org, nichts Vertrauliches ohne Zustimmung) | Brief |
 
 ## 3. Posteingang und klassische Mailfunktionen
 | Funktion | Zoho | RyhCC Mail | UI |
@@ -42,40 +42,40 @@ sind in Tests **gemockt**. Echt geprüft ist die Integration erst nach der Inbet
 | Antworten, Allen antworten, Weiterleiten | ✓ | I+T | Brief |
 | Ordner, Archiv, Spam, Papierkorb (30 Tage) | ✓ | I+T | Brief |
 | Suche (Betreff/Absender/Vorschau) | ✓ | I+T | Brief |
-| Erweiterte Suche (Operatoren, Datum, Anhang, Größe) | ✓ | O (Stufe 4) | – |
+| Erweiterte Suche (Operatoren, Datum, Anhang, Größe) | ✓ | E (Webmail-Gateway) | – |
 | Sammelaktionen | ✓ | I+T | Brief |
-| Persönliche Postfächer (IMAP/SMTP, eigene Domain) | ✓ | V (Mailserver-Strang: Mailcow-Steuerung) | Brief folgt |
-| Tags/Etiketten, Favoriten (Stern) | ✓ | teilw. (eigene Ordner als Etiketten) – O (Stufe 4) | – |
-| Filter und Regeln (Sieve) | ✓ | O (Stufe 4) | – |
-| Abwesenheitsassistent | ✓ | O (Stufe 4, Sieve vacation) | – |
-| Automatische Weiterleitung | ✓ | E (Mailserver-Strang, mit Admin-Freigabe) | Brief folgt |
-| Snooze | ✓ | O (Stufe 4) | – |
-| Anhangsverwaltung (alle Anhänge, Suche) | ✓ | O (Stufe 4) | – |
+| Persönliche Postfächer (IMAP/SMTP, eigene Domain) | ✓ | I+T Steuerung (Mailcow gemockt) · V Server | Brief |
+| Tags/Etiketten, Favoriten (Stern) | ✓ | teilw. (eigene Ordner als Etiketten); Postfächer: E (Webmail-Gateway) | – |
+| Filter und Regeln (Sieve) | ✓ | E (Webmail-Gateway) | – |
+| Abwesenheitsassistent | ✓ | E (Webmail-Gateway, Sieve vacation) | – |
+| Automatische Weiterleitung | ✓ | I+T Postfach-Weiterleitung (Admin-Freigabe für extern) · E Sieve-Regeln | Brief |
+| Snooze | ✓ | E (Webmail-Gateway) | – |
+| Anhangsverwaltung (alle Anhänge, Suche) | ✓ | E (Webmail-Gateway) | – |
 | Spamfilter, Quarantäne, Freigabe | ✓ | V (Rspamd im Mailserver), Org-Posteingang: DMARC-Fail → Spam I+T | – |
-| Absender-Sperrliste (eingehend) | ✓ | O (Stufe 4) | – |
-| Benachrichtigungen (Web-Push, E-Mail-Digest) | ✓ | O (Stufe 4) | – |
-| Sichere Offline-Nutzung | ✓ (App) | O (Stufe 4: Delta-Sync-API; PWA-Cache ohne Mailinhalte im Klartext auf Geräten ohne Sperre) | – |
-| KI: Zusammenfassen, Antwortvorschlag, Suche in natürlicher Sprache | ✓ | E | Brief folgt |
+| Absender-Sperrliste (eingehend) | ✓ | E (Webmail-Gateway) | – |
+| Benachrichtigungen (Web-Push, E-Mail-Digest) | ✓ | E (Webmail-Gateway) | – |
+| Sichere Offline-Nutzung | ✓ (App) | E (Webmail-Gateway: Delta-Sync-API; PWA-Cache ohne Mailinhalte im Klartext auf Geräten ohne Sperre) | – |
+| KI: Zusammenfassen, Antwortvorschlag, Suche in natürlicher Sprache | ✓ | I+T (Zusammenfassen, Antwort; Suche: O) | Brief |
 
 ## 4. Domains und Postfachverwaltung
 | Funktion | Zoho | RyhCC Mail | UI |
 |---|---|---|---|
-| Eigene Domains je Organisation, Eigentumsnachweis | ✓ | E | Brief folgt |
-| DNS-Assistent mit SPF/DKIM/DMARC/MX-Prüfung | ✓ | E | Brief folgt |
-| Persönliche und gemeinsame Postfächer | ✓ | E (Steuerung) / V (Server) | Brief folgt |
-| Aliase, Verteiler, Weiterleitungen | ✓ | E / V | Brief folgt |
-| Speicherplatz je Postfach/Organisation | ✓ | E | Brief folgt |
-| App-Passwörter für externe Clients | ✓ | E | Brief folgt |
+| Eigene Domains je Organisation, Eigentumsnachweis | ✓ | I+T (DNS/Mailcow gemockt) | Brief |
+| DNS-Assistent mit SPF/DKIM/DMARC/MX-Prüfung | ✓ | I+T (DNS/Mailcow gemockt) | Brief |
+| Persönliche und gemeinsame Postfächer | ✓ | I+T (Steuerung) / V (Server) | Brief |
+| Aliase, Verteiler, Weiterleitungen | ✓ | I+T (Steuerung; moderierte Listen O) / V (Server) | Brief |
+| Speicherplatz je Postfach/Organisation | ✓ | I+T (DNS/Mailcow gemockt) | Brief |
+| App-Passwörter für externe Clients | ✓ | I+T (DNS/Mailcow gemockt) | Brief |
 | Trennung Geschäftsmail (Mailcow) / Marketing (Resend) | – | V (Architektur in MAILSERVER.md) | – |
 
 ## 5. Zusammenarbeit
 | Funktion | Zoho | RyhCC Mail | UI |
 |---|---|---|---|
-| Gemeinsame Postfächer | ✓ | V | – |
-| Interne Kommentare, Erwähnungen | ✓ (Streams) | O (Stufe 4) | – |
-| Zuweisung, Bearbeitungsstatus | ✓ | O (Stufe 4) | – |
-| Gemeinsame Entwürfe, Freigabeprozesse | ✓ | O (Stufe 4) | – |
-| Bearbeitungshistorie | ✓ | teilw. (Audit) – O (Stufe 4) | – |
+| Gemeinsame Postfächer | ✓ | I+T (Steuerung, Rechte je Mitglied) / V (Server) | Brief |
+| Interne Kommentare, Erwähnungen | ✓ (Streams) | E (Strang Zusammenarbeit) | – |
+| Zuweisung, Bearbeitungsstatus | ✓ | E (Strang Zusammenarbeit) | – |
+| Gemeinsame Entwürfe, Freigabeprozesse | ✓ | E (Strang Zusammenarbeit) | – |
+| Bearbeitungshistorie | ✓ | teilw. (Audit) – E (Strang Zusammenarbeit) | – |
 
 ## 6. Kontakte
 | Funktion | Zoho | RyhCC Mail | UI |
@@ -83,8 +83,8 @@ sind in Tests **gemockt**. Echt geprüft ist die Integration erst nach der Inbet
 | Kontakte, Tags, Beziehung, CSV-Import mit Zuordnung | ✓ | I+T | CCM1 |
 | CSV-Export (formelsicher) | ✓ | I+T | Brief |
 | Gruppen | ✓ | I+T | Brief |
-| Benutzerdefinierte Felder, Geburtstag | ✓ | E | Brief folgt |
-| Segmente (Regel-Editor) | ✓ | E | Brief folgt |
+| Benutzerdefinierte Felder, Geburtstag | ✓ | I+T | Brief |
+| Segmente (Regel-Editor) | ✓ | I+T | Brief |
 | Einwilligungen mit Nachweis, Double-Opt-in | ✓ | I+T | Brief |
 | Sperrliste, Abmeldung One-Click | ✓ | I+T | Brief |
 | Betroffenenrechte (Export, Vergessen) | teilw. | I+T | Brief |
@@ -95,26 +95,27 @@ sind in Tests **gemockt**. Echt geprüft ist die Integration erst nach der Inbet
 | Kampagnen mit Zielgruppe, Einwilligungsprüfung, Impressum | ✓ | I+T (Freischaltung je Org durch Betreiber) | Brief |
 | Testversand, Duplizieren, Planen, Pausieren | ✓ | I+T | Brief |
 | Sprachvarianten je Empfänger | teilw. | I+T | Brief |
-| Anmeldeformulare (einbettbar) | ✓ | E | Brief folgt |
-| Automationen (Willkommen, Geburtstag, Abläufe, Erinnerungen) | ✓ | E | Brief folgt |
-| Veranstaltungen mit Zu-/Absagen, ICS | teilw. | E | Brief folgt |
-| Öffnungen/Klicks (Opt-in, datenschutzfreundlich), Berichte | ✓ | E | Brief folgt |
+| Anmeldeformulare (einbettbar) | ✓ | I+T | Brief |
+| Automationen (Willkommen, Geburtstag, Abläufe, Erinnerungen) | ✓ | I+T | Brief |
+| Veranstaltungen mit Zu-/Absagen, ICS | teilw. | I+T | Brief |
+| Öffnungen/Klicks (Opt-in, datenschutzfreundlich), Berichte | ✓ | I+T | Brief |
 | Versandstatistik (Zustellung, Bounces, Beschwerden) | ✓ | I+T | Brief |
-| HTML-Import, Medienbibliothek, Inhaltsblöcke | ✓ | O (Stufe 4) | – |
-| A/B-Tests, dynamische Inhalte, Empfängerzeitzonen | ✓ | O (Stufe 4) | – |
-| Folgeversand, Umfragen, Präferenzcenter | ✓ | O (Stufe 4) | – |
-| Kampagnenarchiv (Webversion), exportierbare Berichte | ✓ | O (Stufe 4) | – |
-| KI-Newsletter-Entwurf | ✓ | E | Brief folgt |
+| HTML-Import, Medienbibliothek, Inhaltsblöcke | ✓ | E (Strang Kampagnen-Ausbau) | – |
+| A/B-Tests, dynamische Inhalte, Empfängerzeitzonen | ✓ | E (Strang Kampagnen-Ausbau) | – |
+| Folgeversand, Umfragen, Präferenzcenter | ✓ | E (Strang Kampagnen-Ausbau) | – |
+| Kampagnenarchiv (Webversion), exportierbare Berichte | ✓ | E (Strang Kampagnen-Ausbau) | – |
+| KI-Newsletter-Entwurf | ✓ | I+T | Brief |
 
 ## 8. Migration
 | Funktion | Zoho | RyhCC Mail | UI |
 |---|---|---|---|
-| Migrationscenter IMAP (Zoho, Google, Microsoft, andere) | ✓ | O (Stufe 4, setzt Postfächer voraus) | – |
-| Kontakte-Import (CSV) | ✓ | I+T; vCard O | CCM1 |
-| Dublettenvermeidung, Fortschritt, Wiederaufnahme, Bericht | ✓ | O (Stufe 4) | – |
+| Migrationscenter IMAP (Zoho, Google, Microsoft, andere) | ✓ | E (Strang Migration; Ziel setzt Mailserver voraus) | – |
+| Kontakte-Import (CSV) | ✓ | I+T; vCard und Anbieter-Vorlagen E | CCM1 |
+| Dublettenvermeidung, Fortschritt, Wiederaufnahme, Bericht | ✓ | E (Strang Migration) | – |
 
 ## Stufenplan
-- **Stufe 1–2 (live, versandgesperrt):** Grundlagen, Versand, Org-Posteingang, Kontakte/Einwilligung, Kampagnen, Organisation.
-- **Stufe 3 (läuft):** Sicherheitskorrekturen, Betreiberkonsole, Felder/Segmente, Formulare/Automationen, Veranstaltungen, Tracking/Statistik.
-- **Stufe 4 (gestartet/folgt):** Mailserver + Domains/Postfächer, KI; danach Webmail-Gateway (klassische Funktionen, Offline),
-  Zusammenarbeit, Kampagnen-Ausbau, Migrationscenter.
+- **Stufe 1–3 (live auf ryh-ccmail-01, Versand gesperrt):** Grundlagen, Versand, Org-Posteingang, Kontakte/Einwilligung, Kampagnen,
+  Organisation, Sicherheitskorrekturen, Betreiberkonsole, Felder/Segmente, Formulare/Automationen, Veranstaltungen,
+  Öffnungen/Klicks (Opt-in), KI (aus), Domains/Postfächer-Steuerung (wartet auf Mailserver). 227 Tests grün.
+- **Stufe 4 (in Arbeit):** Webmail-Gateway (klassische Funktionen, Offline-Delta), Zusammenarbeit, Kampagnen-Ausbau, Migrationscenter.
+- **Nach der Landung:** Mailserver (eigener Server, Port 25), Identity-Client, Resend-Schlüssel – siehe INBETRIEBNAHME.md.
