@@ -322,15 +322,29 @@ def housekeeping():
                 log("warmup", org=org, **r)
 
 
+def module_rounds():
+    """Ausbaumodule ccm/w_<bereich>.py stellen ROUNDS = [funktion, ...] bereit; jede liefert die Zahl bearbeiteter Einträge."""
+    import importlib
+    import pkgutil
+    from . import __path__ as pkg
+    rounds = []
+    for name in sorted(x.name for x in pkgutil.iter_modules(pkg) if x.name.startswith("w_")):
+        rounds += list(getattr(importlib.import_module(f"ccm.{name}"), "ROUNDS", []))
+    return rounds
+
+
 def main():
     db.pool("CCM_WORKER_DB_DSN")
     last_house = 0.0
+    extra = module_rounds()
     while True:
         busy = 0
         try:
             busy += scan_round()
             busy += send_round()
             busy += inbound_round()
+            for r in extra:
+                busy += r() or 0
             if time.time() - last_house > 600:
                 housekeeping()
                 last_house = time.time()

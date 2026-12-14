@@ -78,3 +78,29 @@ def add_test_recipient(su, org: str, email: str):
 def orgs(su):
     tag = uuid.uuid4().hex[:6]
     return make_org(su, f"a-{tag}"), make_org(su, f"b-{tag}")
+
+
+# ------------------------------------------------------------------ HTTP-Tests gegen die echte App (Testdatenbank)
+@pytest.fixture()
+def api(su):
+    """api(org_dict, role='owner') -> TestClient mit gültiger Sitzung (Cookie + CSRF-Header) für diesen Mandanten."""
+    import hashlib
+    import secrets
+    os.environ.setdefault("CCM_DB_DSN", _dsn("ccm_app"))
+    from fastapi.testclient import TestClient
+    from ccm import app as A
+    clients = []
+
+    def make(o: dict, role: str = "owner"):
+        su.execute("UPDATE ccm.memberships SET role = %s WHERE org_id = %s AND user_id = %s", (role, o["org"], o["user"]))
+        tok = secrets.token_urlsafe(32)
+        su.execute("INSERT INTO ccm.sessions(token_hash, user_id, org_id, expires_at) VALUES (%s,%s,%s, now() + interval '1 hour')",
+                   (hashlib.sha256(tok.encode()).digest(), o["user"], o["org"]))
+        c = TestClient(A.app, base_url="https://testserver")
+        c.cookies.set("__Host-ccm", tok)
+        c.headers["X-CCM-Request"] = "1"
+        clients.append(c)
+        return c
+    yield make
+    for c in clients:
+        c.close()

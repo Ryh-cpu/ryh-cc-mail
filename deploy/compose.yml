@@ -33,6 +33,7 @@ services:
       CCM_OIDC_REDIRECT: https://${CCM_PUBLIC_HOST}/auth/callback
       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
       CCM_ATTACHMENTS: ${CCM_ATTACHMENTS:-1}
+      CCM_UNSUB_KEY: ${CCM_UNSUB_KEY:?}
     depends_on:
       postgres: { condition: service_healthy }
     healthcheck:
@@ -49,6 +50,7 @@ services:
       CCM_SECRET_KEY: ${CCM_SECRET_KEY:?}
       CCM_PUBLIC_URL: https://${CCM_PUBLIC_HOST}
       CCM_SEND_RPS: ${CCM_SEND_RPS:-5}
+      CCM_UNSUB_KEY: ${CCM_UNSUB_KEY:?}
       CCM_CLAMD_HOST: clamav
       RESEND_RECEIVING_KEY: ${RESEND_RECEIVING_KEY:-}   # nur Lesen eingegangener Mails (Team RyhCC Mail External)
     depends_on:

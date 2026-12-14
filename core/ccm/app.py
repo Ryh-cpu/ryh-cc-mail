@@ -1364,3 +1364,17 @@ async def hook_resend(req: Request):
                     (h["svix-id"], typ, data.get("email_id"), occurred, to, hard, detail))
         cur.fetchone()
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- Ausbaumodule
+# Jedes Modul ccm/r_<bereich>.py stellt `router = APIRouter()` bereit und importiert Hilfen aus ccm.app
+# (ctx, need, body_json, audit, ...). Einbindung automatisch, Reihenfolge nach Name.
+def _include_modules():
+    import importlib
+    import pkgutil
+    from . import __path__ as _pkg_path
+    for m in sorted(x.name for x in pkgutil.iter_modules(_pkg_path) if x.name.startswith("r_")):
+        app.include_router(importlib.import_module(f"ccm.{m}").router)
+
+
+_include_modules()
