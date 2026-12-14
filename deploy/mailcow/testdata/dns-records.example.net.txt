@@ -1,0 +1,59 @@
+; RyhCC Mail – DNS-Einträge für den Business-Mailserver (Plattform-Domain example.net)
+; Erzeugt mit deploy/mailcow/dns-records.sh. TTL 3600 (vor einem IP-Wechsel auf 300 senken).
+;
+; Variablen für /opt/ryh-ccmail/.env auf ryh-ccmail-01:
+;   CCM_MAIL_HOST=mx1.mail.example.net
+;   CCM_MAIL_SPF_INCLUDE=spf.mail.example.net
+;   CCM_DMARC_RUA=dmarc-reports@mail.example.net
+;   CCM_TLSRPT_RUA=tls-reports@mail.example.net
+;
+; == 1. Beim Server-Anbieter: Reverse DNS (PTR) ==
+; PTR 203.0.113.10 -> mx1.mail.example.net.
+; PTR 2001:db8::10 -> mx1.mail.example.net.
+;
+; == 2. Beim DNS-Anbieter der Plattform-Domain example.net (nur die Zone mail.example.net, die Hauptdomain bleibt unberührt) ==
+; Mail-Host (A/AAAA = PTR, FCrDNS) und SPF für den HELO-Namen
+mx1.mail.example.net.                        3600 IN A     203.0.113.10
+mx1.mail.example.net.                        3600 IN AAAA  2001:db8::10
+mx1.mail.example.net.                        3600 IN TXT   "v=spf1 a -all"
+; SPF-Include für alle Kundendomains (IP-Wechsel = nur dieser Eintrag)
+spf.mail.example.net.                        3600 IN TXT   "v=spf1 ip4:203.0.113.10 ip6:2001:db8::10 -all"
+; Mail-Zone der Plattform: Postfächer reports@/ops@, Aliasse postmaster@ abuse@ dmarc-reports@ tls-reports@
+mail.example.net.                            3600 IN MX    10 mx1.mail.example.net.
+mail.example.net.                            3600 IN TXT   "v=spf1 include:spf.mail.example.net -all"
+; DKIM der Mail-Zone: Wert nach der Installation mit 'configure.sh dkim' ausgeben (Selektor dkim, 2048 Bit)
+; dkim._domainkey.mail.example.net. 3600 IN TXT "v=DKIM1; k=rsa; p=<aus Mailcow>"
+_dmarc.mail.example.net.                     3600 IN TXT   "v=DMARC1; p=none; rua=mailto:dmarc-reports@mail.example.net; adkim=r; aspf=r"
+; Erlaubt DMARC-Berichte fremder Domains (Kundendomains) an dmarc-reports@mail.example.net (RFC 7489 §7.1)
+*._report._dmarc.mail.example.net.           3600 IN TXT   "v=DMARC1"
+; MTA-STS und TLS-Berichte (Policy liefert der Mail-Host unter https://mta-sts.mail.example.net/.well-known/mta-sts.txt)
+_mta-sts.mail.example.net.                   3600 IN TXT   "v=STSv1; id=202612140000"
+mta-sts.mail.example.net.                    3600 IN CNAME mx1.mail.example.net.
+_smtp._tls.mail.example.net.                 3600 IN TXT   "v=TLSRPTv1; rua=mailto:tls-reports@mail.example.net"
+; Client-Einrichtung (Thunderbird, Outlook, Apple Mail, RFC 6186/8314)
+autoconfig.mail.example.net.                 3600 IN CNAME mx1.mail.example.net.
+autodiscover.mail.example.net.               3600 IN CNAME mx1.mail.example.net.
+_autodiscover._tcp.mail.example.net.         3600 IN SRV   0 1 443 mx1.mail.example.net.
+_submissions._tcp.mail.example.net.          3600 IN SRV   0 1 465 mx1.mail.example.net.
+_submission._tcp.mail.example.net.           3600 IN SRV   0 1 587 mx1.mail.example.net.
+_imaps._tcp.mail.example.net.                3600 IN SRV   0 1 993 mx1.mail.example.net.
+_imap._tcp.mail.example.net.                 3600 IN SRV   0 0 0 .
+_pop3._tcp.mail.example.net.                 3600 IN SRV   0 0 0 .
+_pop3s._tcp.mail.example.net.                3600 IN SRV   0 0 0 .
+; Nur Let's Encrypt darf Zertifikate für die Mail-Zone ausstellen
+mail.example.net.                            3600 IN CAA   0 issue "letsencrypt.org"
+;
+; == 3. Je Kundendomain (Beispiel kunde.example) – der DNS-Assistent von RyhCC Mail zeigt die echten Werte ==
+; Pflicht: Eigentum, MX, SPF, DKIM. Empfohlen: DMARC (nach 2–4 Wochen sauberer Berichte p=quarantine).
+; Optional (je Domain in RyhCC Mail einschaltbar): MTA-STS, TLS-RPT. Autodiscover/Autoconfig für Mail-Programme.
+; Marketing-Subdomains (notify.*) bekommen NUR die Resend-Einträge – nie diesen MX/SPF.
+_ryhcc-verify.kunde.example.                 3600 IN TXT   "ryhcc-verify=<token aus RyhCC Mail>"
+kunde.example.                               3600 IN MX    10 mx1.mail.example.net.
+kunde.example.                               3600 IN TXT   "v=spf1 include:spf.mail.example.net ~all"
+dkim._domainkey.kunde.example.               3600 IN TXT   "<DKIM-Wert aus RyhCC Mail>"
+_dmarc.kunde.example.                        3600 IN TXT   "v=DMARC1; p=none; rua=mailto:dmarc-reports@mail.example.net; adkim=r; aspf=r"
+autodiscover.kunde.example.                  3600 IN CNAME mx1.mail.example.net.
+autoconfig.kunde.example.                    3600 IN CNAME mx1.mail.example.net.
+_mta-sts.kunde.example.                      3600 IN TXT   "v=STSv1; id=<JJJJMMTTHHMM>"
+mta-sts.kunde.example.                       3600 IN CNAME mx1.mail.example.net.
+_smtp._tls.kunde.example.                    3600 IN TXT   "v=TLSRPTv1; rua=mailto:tls-reports@mail.example.net"

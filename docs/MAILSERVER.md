@@ -4,6 +4,8 @@ Stand: 2026-12-14. **Status: vorbereitet, nichts davon ist live.** Es gibt noch 
 `MAILCOW_API_URL`/`MAILCOW_API_KEY` leer sind, legt RyhCC Mail Domains, Postfächer, Aliasse und Verteiler nur als
 Sollzustand an (`sync_state = pending_infrastructure`); der Abgleich-Worker ruht, App-Passwörter liefern `503 pending_infrastructure`.
 Alle Mailcow- und DNS-Aufrufe sind bisher **nur gegen Attrappen getestet** (`core/tests/test_domains.py`).
+Betrieb des Mailservers (Installation, Konfiguration, DNS, Sicherung, Überwachung, Integrationstest) ist in `deploy/mailcow/`
+vorbereitet; Schritt für Schritt in **`docs/MAILSERVER-RUNBOOK.md`**, Zusammenfassung in Abschnitt 12.
 
 ## 1. Grundentscheidung
 
@@ -115,8 +117,11 @@ fallen Pflichteinträge später weg, zurück auf `verified`. `suspended` nur dur
   Wird sie wieder ausgeschaltet, entfernt der nächste Abgleich alle externen Ziele (gespeichert bleiben sie, wirksam nicht).
   **Entscheidung:** keine Bestätigungsmail an das externe Ziel in dieser Stufe (dafür bräuchte es Versand über die neue
   Infrastruktur); Ausgleich: Freigabe nur durch Admins, höchstens 10 Ziele je Weiterleitung / 20 je Alias, alles protokolliert.
-  Missbrauchsrisiko (SRS fehlt bei Mailcow-Weiterleitungen → SPF-Fehler beim Ziel) ist dokumentiert; vor Livegang prüfen,
-  ob Mailcow-SRS (Postsrsd) in der gepinnten Version aktiv ist.
+  **SRS:** Mailcow bringt nach unserem Kenntnisstand kein SRS (Postsrsd) mit; Rspamd signiert weitergeleitete Mails mit ARC.
+  Ohne SRS scheitert bei Zielen mit strenger SPF-Prüfung die SPF-Prüfung weitergeleiteter Mails; DMARC besteht meist über die
+  unveränderte DKIM-Signatur des Absenders. `configure.sh verify` meldet, ob die gepinnte Version SRS aktiv hat (`srs`).
+  **Entscheidung:** ohne SRS bleibt externe Weiterleitung für alle Organisationen aus (Betreiber-Freigabe erst nach Test:
+  Weiterleitung an ein Gmail-Postfach, Header prüfen). Ein Postsrsd-Zusatzcontainer ist nicht vorbereitet.
 - **Verteiler:** ohne Moderation/Absenderbeschränkung als Mailcow-Alias. `members_only`, `moderated` oder `allowed_senders`
   brauchen einen Listen-Prozessor (Mail geht an RyhCC Mail, wird geprüft und verteilt), den es noch nicht gibt →
   `sync_state = unsupported`, Code `list_processor_required`; die Oberfläche zeigt das an.
@@ -126,8 +131,10 @@ fallen Pflichteinträge später weg, zurück auf `verified`. `suspended` nur dur
 - **Austritt eines Mitglieds aus der Organisation:** sein persönliches Postfach bleibt bestehen (Daten der Organisation); Admins
   übertragen es (Inhaber ändern ist ein späterer Schritt) oder löschen es. Offener Punkt: automatische Deaktivierung beim Austritt.
 - **Webmail-Zugriff von RyhCC Mail auf die Postfächer** (nächster Strang): IMAP/Submission über das private Netz mit einem
-  Dovecot-Master-Benutzer (`DOVECOT_MASTER_USER`/`DOVECOT_MASTER_PASS` in `mailcow.conf`); Rechte prüft RyhCC Mail
-  (Mitglieder/Rechte oben). Noch nicht gebaut.
+  Dovecot-Master-Benutzer (`DOVECOT_MASTER_USER=ryhcc-webmail`/`DOVECOT_MASTER_PASS` in `mailcow.conf`, erzeugt von
+  `install.sh`; auf ryh-ccmail-01 als `CCM_IMAP_MASTER_USER`/`CCM_IMAP_MASTER_PASS`, übertragen mit `transfer-secrets.sh`);
+  Rechte prüft RyhCC Mail (Mitglieder/Rechte oben). Anmeldeform `<postfach>*<master>` – genaue Form meldet `itest.sh`.
+  Noch nicht gebaut.
 
 ## 7. Abgleich (Reconciler)
 
@@ -156,13 +163,16 @@ Weiterleitung eines Postfachs = Alias mit der Postfach-Adresse selbst (`goto` = 
 
 | Variable | Inhalt |
 |---|---|
-| `MAILCOW_API_URL` | z. B. `https://mail-01.<tailnet>.ts.net` (nur Tailscale) |
+| `MAILCOW_API_URL` | `https://<CCM_MAIL_HOST>` – in den Containern per `extra_hosts` auf die Tailscale-IP des Mailservers (`MAILOPS_TS_IP`, `docs/patches/mailops-compose.patch`); öffentliches Zertifikat passt, nginx/`API_ALLOW_FROM` lassen nur das Tailnet zu |
 | `MAILCOW_API_KEY` | Lese-/Schreib-API-Schlüssel aus Mailcow (Eingabe verdeckt mit `set-secret.sh`, nie im Chat) |
-| `MAILCOW_TLS_VERIFY` | `1` (Standard); `0` nur bei internem Zertifikat ohne öffentliche Kette – besser Tailscale-Zertifikat |
+| `MAILCOW_TLS_VERIFY` | `1` (Standard, mit dem obigen Weg nie `0` nötig) |
 | `CCM_MAIL_HOST` | Mail-Hostname (MX-Ziel), z. B. `mx1.mail.<plattform-domain>` |
 | `CCM_MAIL_SPF_INCLUDE` | z. B. `spf.mail.<plattform-domain>` |
 | `CCM_DMARC_RUA`, `CCM_TLSRPT_RUA` | optionale Sammeladressen für Berichte |
 | `CCM_DNS_RESOLVERS` | optional, Komma-Liste |
+| `MAILOPS_HOST`, `MAILOPS_TS_IP` | Tailscale-Name und -IPv4 des Mailservers (Statusabruf `pull-status.sh`, `extra_hosts`) |
+| `CCM_IMAP_MASTER_USER`, `CCM_IMAP_MASTER_PASS` | Dovecot-Master für das Webmail-Gateway (nächster Strang), nur per `transfer-secrets.sh` |
+| `MAILOPS_RESTIC_PASSWORD` | Schlüssel der externen Mailserver-Sicherung (Wiederherstellung, wenn der Mailserver verloren ist) |
 
 Die Einbindung in `deploy/compose.yml` und `deploy/set-secret.sh` liegt als Patch in `docs/patches/domains-integration.patch`
 (nicht eingespielt, weil gemeinsame Dateien). Abhängigkeit: `dnspython==2.7.0` (in `core/requirements.txt`).
@@ -170,8 +180,8 @@ Die Einbindung in `deploy/compose.yml` und `deploy/set-secret.sh` liegt als Patc
 ## 9. Bounces und Missbrauch
 
 - **Business-Mail:** Unzustellbarkeiten erzeugt Postfix als DSN an den Absender (normales Mailverhalten). Eingehender Spam:
-  Rspamd (Junk-Ordner). Ausgehend: Rspamd-Prüfung + Mailcow-Ratelimits je Domain/Postfach (Startwert z. B. 500/h je Domain,
-  in `deploy/mailcow/README.md`), Warnung bei Sperrlisten-Treffern der Server-IP (Monitoring).
+  Rspamd (Junk-Ordner). Ausgehend: Rspamd-Prüfung + Mailcow-Ratelimits je Domain/Postfach (500/h je Domain, 100/h je Postfach;
+  `configure.sh ratelimits` stündlich für alle Domains/Postfächer ohne eigenen Wert; Aufwärmphase siehe Runbook Abschnitt 4), Warnung bei Sperrlisten-Treffern der Server-IP (Monitoring).
 - **Marketing:** Bounces/Beschwerden weiterhin über den Resend-Webhook (`/hooks/resend`) → Sperrliste, Notbremse wie bisher.
 - **Missbrauch:** Betreiber sperrt eine Domain mit `SELECT ccm.mail_domain_suspend('kunde.vn', '<name>', true, '<grund>')`
   (Mailcow: Domain und Postfächer inaktiv, protokolliert). `abuse@<plattform-domain>` muss existieren und gelesen werden;
@@ -184,18 +194,37 @@ Die Einbindung in `deploy/compose.yml` und `deploy/set-secret.sh` liegt als Patc
 | Datenmodell, RLS, Rechte, API, Kontingent, Freigaben | gebaut, getestet gegen Wegwerf-Postgres |
 | DNS-Assistent und Auswertung | gebaut; Tests mit Fake-Resolver (keine echten DNS-Abfragen) |
 | Mailcow-Client und Reconciler | gebaut; Tests nur mit Fake-Mailcow (`httpx.MockTransport`) – **Endpunkte nicht gegen echtes Mailcow geprüft** |
-| Mailcow-Server | **existiert nicht**; Installationsablauf in `deploy/mailcow/` (nicht ausgeführt) |
+| Mailcow-Server | **existiert nicht** |
+| Betriebsskripte `deploy/mailcow/` (Installation, Konfiguration, DNS, Sicherung, Überwachung, Integrationstest) | geschrieben; geprüft nur Syntax, shellcheck, Selbsttest, DNS-Ausgabe gegen `dnscheck.py` – **nie gegen einen Server gelaufen** |
 | Webmail auf Mailcow-Postfächern (IMAP in RyhCC Mail) | nicht gebaut |
 | Listen-Prozessor (moderierte Verteiler) | nicht gebaut |
 
 ## 11. Inbetriebnahme (Reihenfolge)
 
-1. Server bestellen (Port 25, PTR), Port-25-Test, IP-Sperrlisten prüfen.
-2. Tailscale, Firewall, `deploy/mailcow/install.sh` mit fest gepinnter Mailcow-Version (siehe README dort).
-3. Plattform-DNS: `mx1.mail…` A/AAAA + PTR, `spf.mail…` TXT, `autodiscover`/`mta-sts` für die Plattform, `abuse@`.
-4. API-Schlüssel (Lesen/Schreiben) in Mailcow erzeugen, `API_ALLOW_FROM` auf die Tailscale-IP von `ryh-ccmail-01` beschränken.
-5. Patch `docs/patches/domains-integration.patch` einspielen, Variablen setzen, Migration 110 über den normalen Deploy.
-6. **Endpunkte gegen die gepinnte Mailcow-Version prüfen** (Testdomain auf dem neuen Server, jeden Aufruf aus Abschnitt 7 einmal
-   von Hand), erst dann den Worker mit echten Kunden laufen lassen.
-7. Erste Kundendomain: DNS-Assistent, Eigentum, Postfach, App-Passwort, Testmails an Gmail/Outlook (Header: SPF/DKIM/DMARC pass),
-   mail-tester.com ≥ 9/10.
+Vollständig mit Befehlen: `docs/MAILSERVER-RUNBOOK.md` Abschnitt 1 und Go-live-Liste Abschnitt 3. Kurzform:
+1. Lars: Server bestellen (Port 25 schriftlich, PTR, IPv4+IPv6), Port-25-Freischaltung, PTR, A/AAAA `mx1.mail.<plattform-domain>`,
+   Tailscale-Anmeldung bestätigen.
+2. `preflight.sh` (ohne FAIL), Mailcow-Tag in `deploy/mailcow/versions.env` pinnen, `install.sh` (Durchsicht, dann `DRY_RUN=0`).
+3. Plattform-DNS aus `dns-records.sh` (Lars am Registrar), DKIM der Mail-Zone aus `configure.sh dkim`.
+4. Patches `docs/patches/mailops-*.patch` einspielen, `transfer-secrets.sh` auf ryh-ccmail-01, Variablen (Abschnitt 8), Statusabruf.
+5. `itest.sh` (auch extern), **Endpunkte aus Abschnitt 7 gegen die gepinnte Version prüfen**, erst dann echte Kunden.
+6. Erste Kundendomain nur nach Lars' Freigabe: DNS-Assistent, Eigentum, Postfach, App-Passwort, Testmails an Gmail/Outlook
+   (SPF/DKIM/DMARC pass), mail-tester.com ≥ 9/10.
+
+## 12. Betrieb des Mailservers (Zusammenfassung; Details im Runbook)
+
+| Bereich | Festlegung |
+|---|---|
+| Installation | `deploy/mailcow/install.sh`: Vorprüfung, Docker aus download.docker.com in fester Version (Schlüssel-Fingerabdruck geprüft, `apt-mark hold`), Mailcow nur per Tag (`JJJJ-MM[x]`, nie master/latest), `userland-proxy: false`, unattended-upgrades fürs OS |
+| `mailcow.conf` | `SKIP_SOGO=y` (Webmail ist RyhCC Mail), ClamAV/Olefy/FTS an, `ENABLE_IPV6` nach Vorhandensein, `AUTODISCOVER_SAN=y`, `ADDITIONAL_SAN=mta-sts.*`, `ALLOW_ADMIN_EMAIL_LOGIN=n`, `API_ALLOW_FROM=<Tailscale-IP ryh-ccmail-01>,<Docker-Gateway>`, POP3/IMAP 143/Sieve/Doveadm/SQL/Redis nur `127.0.0.1`; Datei 0600 |
+| Firewall | ufw: 25, 465, 587, 993, 80, 443 öffentlich; alles andere (SSH, Tailscale) nur über `tailscale0`; Docker-Ports zusätzlich durch Bindung an 127.0.0.1 bzw. nginx-Sperre geschützt |
+| Postfix (`extra.cf`) | Nachrichtengröße 50 MB, TLS ≥ 1.2 für Pflicht-TLS, Eingang 25 opportunistisch, Ausgang DANE (DNSSEC über Mailcows Unbound) sonst opportunistisch, MTA-STS ausgehend nur falls die Version einen Resolver mitbringt, kein VRFY, HELO Pflicht, Warteschlange 3 Tage; Submission 465/587 nur mit Anmeldung (Mailcow-Standard, `itest.sh` prüft, auch kein AUTH auf 25) |
+| Dovecot (`extra.conf`) | Kontingent je Postfach von RyhCC Mail; 50 IMAP-Verbindungen je Benutzer+IP (Gateway); Master-Benutzer für das Webmail-Gateway; Lernen aus Junk über Mailcows imapsieve |
+| Rspamd | DKIM je Domain über die Mailcow-API (Selektor `dkim`, 2048 Bit, Reconciler); ARC-Signatur (Mailcow-Standard); **Greylisting aus**; Schwellen `add_header 6`, `reject 15`; ClamAV an |
+| MTA-STS | Policy für alle Domains vom Mail-Host (`site.ryhcc-mtasts.custom`, `MTA_STS_MODE=testing` → nach 2–4 Wochen sauberer TLS-Berichte `enforce`), außer die gepinnte Mailcow-Version liefert sie selbst |
+| TLS | Let's Encrypt über Mailcows acme-Container; `cert-check.sh` täglich + in `health.sh` (Warnung < 21, Fehler < 7 Tage) |
+| DNS | `dns-records.sh <plattform-domain> <ipv4> <ipv6>`: Mail-Host A/AAAA/HELO-SPF, `spf.mail…`, Mail-Zone `mail.…` (MX, SPF, DMARC mit rua, `*._report._dmarc`, MTA-STS, TLS-RPT, autoconfig/autodiscover, SRV nach RFC 6186/8314, CAA), Beispiel je Kundendomain identisch mit `dnscheck.expected_records` (Test) |
+| Sicherung | täglich Mailcow-Hilfsskript (`backup all`, lokal 3 Tage) + restic extern verschlüsselt (14 d / 8 w / 12 m); monatlicher Wiederherstellungstest ohne zweiten Server; **RPO 24 h, RTO 4 h** |
+| Überwachung | `health.sh` alle 5 Min. → `status.txt`; ryh-ccmail-01 holt per SSH (Tailscale, Zwangsbefehl `cat`) → `ccm.ops_event('mailserver', …)`; Schwellen im Runbook Abschnitt 5; zusätzlich Mailcow-Watchdog |
+| Test | `itest.sh` gegen den echten Server (eigene Testdomain, wird abgeräumt): 25/587/465, Relay-Schutz, falsches Passwort, IMAP 993, DKIM-Signatur, Kontingent, ManageSieve-Abwesenheit, Master-Benutzer, App-Passwort-Widerruf, optional SPF/DKIM/DMARC über ein externes Prüfpostfach |
+| Upgrade | `upgrade.sh` mit neuem Tag: Sicherung → Checkout → Start → verify → itest; nicht Mailcows `update.sh` (folgt einem Zweig) |
