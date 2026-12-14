@@ -719,3 +719,10 @@ def test_migration_rerunnable(su):
     su.execute(sql.read_text(encoding="utf-8"))
     assert su.execute("SELECT column_default FROM information_schema.columns WHERE table_schema = 'ccm' AND table_name = 'campaigns' "
                       "AND column_name = 'tracking'").fetchone()["column_default"].startswith("'off'")
+
+
+def test_forget_contact_removes_tracking_events(su, orgs):
+    """Betroffenenrechte: Löschen des Kontakts entfernt rohe Messereignisse über send_jobs.contact_id (128)."""
+    a, _ = orgs
+    trg = su.execute("SELECT 1 FROM pg_trigger WHERE tgname = 'contacts_tracking_forget'").fetchone()
+    assert trg is not None

@@ -17,8 +17,8 @@
 	# /brand/<org>/logo.png kommt aus der API (Mandantenlogo); /brand/<datei> sind statische Dateien der Oberfläche
 	@api {
 		# /u/* Abmeldung (One-Click), /c/* Einwilligungsbestätigung, /e/* Veranstaltungs-Rückmeldung, /f/* Anmeldeformulare
-		# (eigene CSP inkl. frame-ancestors): serverseitige Seiten der API
-		path /api/* /auth/* /hooks/* /healthz /u/* /c/* /e/* /f/*
+		# (eigene CSP inkl. frame-ancestors), /t/* /o/* Klick-/Öffnungsmessung (nur bei Opt-in): serverseitige Seiten der API
+		path /api/* /auth/* /hooks/* /healthz /u/* /c/* /e/* /f/* /t/* /o/*
 	}
 	@orglogo path_regexp ^/brand/[a-z0-9][a-z0-9-]{1,39}/logo\.png$
 	# Einmalige Eingabeseite (deploy/drop/open.sh); ohne laufenden Dienst 502

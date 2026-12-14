@@ -22,7 +22,7 @@ jobs:
         run: |
           docker run --rm --network host -e CCM_TEST_SUPER_DSN="postgresql://postgres:test@127.0.0.1:5432/ccm_test" \
             -e CCM_SECRET_KEY="$(openssl rand -base64 32)" -e RESEND_WEBHOOK_SECRET= -e CCM_OIDC_CLIENT_ID= \
-            -e CCM_UNSUB_KEY="$(openssl rand -hex 32)" -e PYTHONDONTWRITEBYTECODE=1 ccm-ci python -m pytest -q -p no:cacheprovider tests
+            -e CCM_UNSUB_KEY="$(openssl rand -hex 32)" -e CCM_TRACK_KEY="$(openssl rand -hex 32)" -e PYTHONDONTWRITEBYTECODE=1 ccm-ci python -m pytest -q -p no:cacheprovider tests
   lint:
     runs-on: ubuntu-24.04
     steps:

@@ -34,6 +34,7 @@ services:
       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
       CCM_ATTACHMENTS: ${CCM_ATTACHMENTS:-1}
       CCM_UNSUB_KEY: ${CCM_UNSUB_KEY:?}
+      CCM_TRACK_KEY: ${CCM_TRACK_KEY:-}
       # KI (optional, Standard aus; docs/KI-DATENSCHUTZ.md). Schlüssel nur per set-secret.sh.
       CCM_AI_ENABLED: ${CCM_AI_ENABLED:-0}
       CCM_AI_ANTHROPIC_KEY: ${CCM_AI_ANTHROPIC_KEY:-}
@@ -57,6 +58,7 @@ services:
       CCM_PUBLIC_URL: https://${CCM_PUBLIC_HOST}
       CCM_SEND_RPS: ${CCM_SEND_RPS:-5}
       CCM_UNSUB_KEY: ${CCM_UNSUB_KEY:?}
+      CCM_TRACK_KEY: ${CCM_TRACK_KEY:-}
       CCM_CLAMD_HOST: clamav
       RESEND_RECEIVING_KEY: ${RESEND_RECEIVING_KEY:-}   # nur Lesen eingegangener Mails (Team RyhCC Mail External)
     depends_on:
