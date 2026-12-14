@@ -5,7 +5,7 @@
 #   bash backup.sh [daily|pre-deploy|pre-restore|manual]
 #   bash backup.sh manual --from-dump <datei>    vorhandenen Dump verschlüsseln (Tests in /root/restore-test, kein pg_dump)
 #
-# 1. pg_dump (Format custom) → /opt/ryh-ccmail/backup/ccm-<art>-<zeit>.dump + .sha256 (Klartext nur kurz: 3 Tage, pre-* 30 Tage,
+# 1. pg_dump (Format custom) → /opt/ryh-ccmail/backup/ccm-<art>-<zeit>.dump + .sha256 (Klartext übergangsweise 14 Tage, später 3 Tage, pre-* 30 Tage,
 #    für restore.sh/migrate-test.sh/Rollback; Verzeichnis 0700). Medien und Anhänge liegen in der Datenbank (kein Dateispeicher).
 # 2. Integritätsprüfung des Dumps (pg_restore --list in einem Wegwerf-Container ohne Netz).
 # 3. Verschlüsselt lokal: restic-Repository /opt/ryh-ccmail/backup/restic (AES-256, Schlüsseldatei /opt/ryh-ccmail/backup.key,
@@ -33,7 +33,7 @@ done
 D=${BACKUP_DIR:-/opt/ryh-ccmail/backup}
 KEY=${BACKUP_KEY_FILE:-/opt/ryh-ccmail/backup.key}
 REPORT=${REPORT:-1}; INCLUDE_ENV=${INCLUDE_ENV:-1}; INCLUDE_VOLUMES=${INCLUDE_VOLUMES:-1}
-PLAIN_DAYS=${BACKUP_PLAIN_DAYS:-3}
+PLAIN_DAYS=${BACKUP_PLAIN_DAYS:-14}   # Übergang: 14 Tage, bis die verschlüsselte Kette 14 Tage alt ist (dann 3)
 KEEP=(--keep-within 14d --keep-daily "${BACKUP_KEEP_DAILY:-14}" --keep-weekly "${BACKUP_KEEP_WEEKLY:-8}" --keep-monthly "${BACKUP_KEEP_MONTHLY:-12}")
 SUNDAY=$([ "$(date -u +%u)" = 7 ] && echo 1 || echo 0)
 umask 077; install -d -m 700 "$D"
