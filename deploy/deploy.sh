@@ -32,6 +32,11 @@ for f in "$R"/core/sql/*.sql; do
   fi
 done
 $C up -d api worker caddy
+# Caddy lädt eine geänderte Caddyfile nicht selbst (admin off): bei Änderung neu erstellen
+CS=$(sha256sum "$R/deploy/Caddyfile" | cut -d" " -f1)
+if [ "$(cat /opt/ryh-ccmail/.caddyfile.sha 2>/dev/null)" != "$CS" ]; then
+  $C up -d --force-recreate caddy && echo "$CS" > /opt/ryh-ccmail/.caddyfile.sha && echo "Caddy neu geladen"
+fi
 for _ in $(seq 1 30); do $C exec -T api python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz')" >/dev/null 2>&1 && break; sleep 2; done
 echo "$(date -u +%FT%TZ) $REV" >> "$LOG"
 # API-Vertrag und Funktionsübersicht für Lovable aktualisieren (Fehler hier stoppen den Betrieb nicht)
