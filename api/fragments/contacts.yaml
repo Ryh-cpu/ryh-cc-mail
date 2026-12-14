@@ -1,0 +1,512 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment Kontakte und Einwilligung
+  version: 1.0.0-pilot
+  description: |
+    Fragment des Strangs „Kontakte und Einwilligung“; wird in `api/openapi.yaml` eingefügt (paths + components.schemas).
+    Verweise auf `#/components/...` ohne Präfix `Contacts` (Contact, Relationship, parameters, responses) beziehen sich auf
+    `api/openapi.yaml`.
+
+    Neue Rechte (`me.permissions`; Enum in `Me.permissions` beim Einfügen ergänzen):
+    - `contacts.export` (owner, admin): CSV-Export, Datenauskunft je Kontakt
+    - `contacts.consent` (owner, admin): Einwilligung mit Nachweis erfassen, Double-Opt-in senden
+    - `suppressions.manage` (owner, admin): Sperrliste pflegen
+    Bestehende Rechte: Lesen `contacts.read`; Gruppen und Widerruf `contacts.write`; „Vergessen“ `contacts.delete`.
+
+    Einwilligung (Zweck `marketing`)
+    - Status je Kontakt = jüngster Eintrag im Verlauf: `none` | `pending` | `granted` | `withdrawn`.
+    - Newsletter/Werbung nur, wenn `marketing_allowed = true`: jüngster Status `granted` UND keine Sperre (scope `all` oder
+      `marketing`) für die Adresse. Serverseitig: `ccm.marketing_allowed(_org text, _contact uuid) RETURNS boolean` und
+      `ccm.marketing_audience(_org text, _group_ids uuid[], _tags text[]) RETURNS TABLE(contact_id uuid, email text,
+      email_norm text, first_name text, last_name text, salutation text, locale text)` (Gruppen ODER Tags; beide leer = alle
+      Kontakte; nur mit Einwilligung, ohne Sperren, eindeutig je email_norm).
+    - Nachweis: Methode, Zeitpunkt, Version des Einwilligungstextes, IP-Präfix (nur bei Bestätigung durch die Person),
+      Belege (`evidence`). Rechtliche Prüfung (DSGVO, VN Dekret 13/2023/NĐ-CP, Dekret 91/2020/NĐ-CP) steht aus.
+
+    Öffentliche Seiten (kein Teil dieser API, serverseitig gerendert, en/de/vi, ohne JavaScript):
+    - `GET|POST /u/{org}/{scope}/{ref}/{token}`: Abmeldung; POST ist RFC-8058-One-Click (`List-Unsubscribe=One-Click`), Antwort 200.
+    - `GET|POST /c/{org}/{token}`: Bestätigung Double-Opt-in (GET zeigt nur die Frage, POST bestätigt).
+paths:
+  # ------------------------------------------------------------------ Gruppen
+  /api/contact-groups:
+    get:
+      tags: [contacts]
+      summary: Kontaktgruppen mit Mitgliederzahl und Zahl der Mitglieder, die Newsletter erhalten dürfen. Recht `contacts.read`.
+      parameters:
+        - { in: query, name: q, schema: { type: string, maxLength: 80 }, description: Suche im Namen }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ContactsGroupPage" } } } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+    post:
+      tags: [contacts]
+      summary: Gruppe anlegen. Recht `contacts.write`.
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/ContactsGroupInput" } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/ContactsGroup" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: "`group_exists` (gleicher Name), details.group_id" }
+        "422": { $ref: "#/components/responses/Invalid" }
+  /api/contact-groups/{group_id}:
+    parameters: [ { $ref: "#/components/parameters/ContactsGroupId" } ]
+    get:
+      tags: [contacts]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ContactsGroup" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [contacts]
+      summary: Name/Beschreibung ändern. Recht `contacts.write`.
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/ContactsGroupInput" } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ContactsGroup" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`group_exists`" }
+    delete:
+      tags: [contacts]
+      summary: Gruppe löschen (Kontakte bleiben). Recht `contacts.write`.
+      responses:
+        "204": { description: gelöscht }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/contact-groups/{group_id}/members:
+    parameters: [ { $ref: "#/components/parameters/ContactsGroupId" } ]
+    get:
+      tags: [contacts]
+      summary: Mitglieder (neueste zuerst). Suche `q` in Name/E-Mail.
+      parameters:
+        - { in: query, name: q, schema: { type: string, maxLength: 100 } }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ContactsMemberPage" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [contacts]
+      summary: Kontakte hinzufügen (1–1000 IDs). Fremde oder unbekannte IDs zählen als `not_found`. Recht `contacts.write`.
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/ContactsIdList" } } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { added: { type: integer }, already_member: { type: integer }, not_found: { type: integer } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+  /api/contact-groups/{group_id}/members/remove:
+    parameters: [ { $ref: "#/components/parameters/ContactsGroupId" } ]
+    post:
+      tags: [contacts]
+      summary: Kontakte aus der Gruppe entfernen (1–1000 IDs). Recht `contacts.write`.
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/ContactsIdList" } } }
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { removed: { type: integer } } } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ------------------------------------------------------------------ Export
+  /api/contacts/export/csv:
+    get:
+      tags: [contacts]
+      summary: |
+        CSV-Export (UTF-8 mit BOM, Trennzeichen Komma, gestreamt). Werte, die mit = + - @ beginnen, bekommen ein führendes '
+        (Schutz vor Formeln in Tabellenprogrammen). Protokolliert wird nur die Anzahl. Recht `contacts.export`.
+        Spalten: email, first_name, last_name, salutation, organisation, locale, tags (mit | getrennt), relationship, source,
+        marketing_consent, marketing_consent_at, suppressed (yes/no), created_at.
+      parameters:
+        - { in: query, name: group_id, schema: { type: string, format: uuid } }
+        - { in: query, name: tag, schema: { type: string, maxLength: 40 } }
+        - { in: query, name: relationship, schema: { $ref: "#/components/schemas/Relationship" } }
+        - { in: query, name: consent, schema: { $ref: "#/components/schemas/ContactsConsentStatus" } }
+      responses:
+        "200":
+          description: "Datei `contacts-YYYYMMDD.csv` (Content-Disposition: attachment)"
+          content: { text/csv: { schema: { type: string } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        "429": { description: "`rate_limited` (30 Exporte je Stunde und Organisation)" }
+
+  # ------------------------------------------------------------------ Einwilligung
+  /api/contacts/{contact_id}/consents:
+    parameters: [ { $ref: "#/components/parameters/contact_id" } ]
+    get:
+      tags: [contacts]
+      summary: Einwilligung (Zweck marketing) mit Verlauf, Sperren und letzter Bestätigungsanfrage. Recht `contacts.read`.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ContactsConsentView" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [contacts]
+      summary: |
+        Einwilligung mit Nachweis erfassen (z. B. unterschriebenes Formular, Anmeldeformular mit Beleg, nachweisbarer Altbestand).
+        Nur `status: granted`, Methode `form` oder `imported_evidence`; `text_version` und `note` sind Pflicht.
+        `obtained_at` = Zeitpunkt der Einwilligung (Standard: jetzt, nicht in der Zukunft). Recht `contacts.consent`.
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/ContactsConsentInput" } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/ContactsConsentView" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+  /api/contacts/{contact_id}/consents/withdraw:
+    parameters: [ { $ref: "#/components/parameters/contact_id" } ]
+    post:
+      tags: [contacts]
+      summary: Widerruf erfassen (z. B. telefonisch). Wirkt sofort, idempotent. Recht `contacts.write`.
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { note: { type: [string, "null"], maxLength: 500 } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ContactsConsentView" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/contacts/{contact_id}/consents/double-opt-in:
+    parameters: [ { $ref: "#/components/parameters/contact_id" } ]
+    post:
+      tags: [contacts]
+      summary: |
+        Bestätigungsanfrage (Double-Opt-in) senden: legt Status `pending` an und schickt eine Mail mit Bestätigungslink
+        (7 Tage gültig, einmal nutzbar) in der Sprache des Kontakts (oder `locale`). Erst die Bestätigung durch die Person setzt
+        `granted` (Methode `double_opt_in`, mit IP-Präfix). Recht `contacts.consent`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text_version]
+              properties:
+                text_version: { type: string, minLength: 1, maxLength: 100, description: "Version des Einwilligungstextes, z. B. 'newsletter-2026-12'" }
+                locale: { type: [string, "null"], enum: [en, de, vi, null] }
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mail_id: { type: string, format: uuid }
+                  status: { type: string, enum: [queued] }
+                  expires_at: { type: string, format: date-time }
+                  locale: { type: string, enum: [en, de, vi] }
+        "403": { description: "`forbidden`, `sending_locked` (Versand gesperrt oder kein bestätigter Absender)" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`suppressed` (details.reason) oder `consent_already_granted`" }
+        "422": { description: "`invalid` oder `send_blocked` mit blockers[recipient_not_allowed_in_test_mode]" }
+        "429": { description: "`rate_limited`: für diesen Kontakt wurde vor weniger als 10 Minuten angefragt" }
+
+  # ------------------------------------------------------------------ Kontaktdetail, Betroffenenrechte
+  /api/contacts/{contact_id}/activity:
+    parameters: [ { $ref: "#/components/parameters/contact_id" } ]
+    get:
+      tags: [contacts]
+      summary: Kontaktdetail mit Gruppen, Einwilligung, Zustellstatistik, letzten eingegangenen Mails und gesendeten Nachrichten (seitenweise).
+      parameters:
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ContactsActivity" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/contacts/{contact_id}/data-export:
+    parameters: [ { $ref: "#/components/parameters/contact_id" } ]
+    get:
+      tags: [contacts]
+      summary: Datenauskunft als JSON-Datei (Kontakt, Einwilligungen, Gruppen, Sperren, empfangene Nachrichten, Eingänge, Systemmails). Recht `contacts.export`. Protokolliert.
+      responses:
+        "200":
+          description: "Datei `contact-<id>.json` (Content-Disposition: attachment)"
+          content: { application/json: { schema: { $ref: "#/components/schemas/ContactsDataExport" } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/contacts/{contact_id}/forget:
+    parameters: [ { $ref: "#/components/parameters/contact_id" } ]
+    post:
+      tags: [contacts]
+      summary: |
+        Kontakt vergessen: löscht Kontakt, Einwilligungen und Gruppenzugehörigkeiten und ersetzt die Adresse im Versand- und
+        Eingangsverlauf durch `deleted@invalid`. Eine bestehende Sperre (nur Hash) bleibt. Nicht umkehrbar.
+        Bestätigung: `confirm_email` muss der Adresse des Kontakts entsprechen. `suppress: true` sperrt die Adresse vorher dauerhaft
+        (verhindert erneutes Anschreiben nach Neuimport). Recht `contacts.delete`. Protokolliert (ohne Adresse).
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm_email]
+              properties:
+                confirm_email: { type: string }
+                suppress: { type: boolean, default: false }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  forgotten: { type: boolean }
+                  suppressed: { type: boolean }
+                  anonymised: { type: object, additionalProperties: { type: integer }, description: Anzahl geänderter Zeilen je Bereich }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { description: "`invalid` mit details.fields.confirm_email = mismatch" }
+
+  # ------------------------------------------------------------------ Sperrliste
+  /api/suppressions:
+    get:
+      tags: [contacts]
+      summary: |
+        Sperrliste. Die Adresse wird nur gezeigt, wenn es einen Kontakt dazu gibt; sonst nur `hash_prefix`. Suche `q` = genaue
+        E-Mail-Adresse. Recht `contacts.read`.
+      parameters:
+        - { in: query, name: reason, schema: { $ref: "#/components/schemas/ContactsSuppressionReason" } }
+        - { in: query, name: scope, schema: { $ref: "#/components/schemas/ContactsSuppressionScope" } }
+        - { in: query, name: q, schema: { type: string } }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ContactsSuppressionPage" } } } }
+    post:
+      tags: [contacts]
+      summary: Adresse sperren (reason `manual`). Idempotent (200 mit created=false, wenn schon gesperrt). Recht `suppressions.manage`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, maxLength: 254 }
+                scope: { $ref: "#/components/schemas/ContactsSuppressionScope" }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/ContactsSuppressionResult" } } } }
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ContactsSuppressionResult" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Invalid" }
+  /api/suppressions/remove:
+    post:
+      tags: [contacts]
+      summary: |
+        Sperre aufheben – nur reason `manual` oder `unsubscribed`, nur mit `confirm: true`. Beschwerden und harte Bounces
+        nie (409). Eine aufgehobene Abmeldung erlaubt noch keinen Newsletter; dafür braucht es eine neue Einwilligung.
+        Recht `suppressions.manage`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scope, confirm]
+              properties:
+                ref: { type: string, pattern: "^[0-9a-f]{64}$", description: "`ref` aus der Liste (alternativ `email`)" }
+                email: { type: string }
+                scope: { $ref: "#/components/schemas/ContactsSuppressionScope" }
+                confirm: { type: boolean, const: true }
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { removed: { type: boolean } } } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`suppression_not_removable` (details.reason)" }
+        "422": { $ref: "#/components/responses/Invalid" }
+  /api/suppressions/import:
+    post:
+      tags: [contacts]
+      summary: CSV mit Spalte email (Kopfzeile, max. 2 MB, 5.000 Zeilen) als manuelle Sperren übernehmen. Recht `suppressions.manage`.
+      parameters:
+        - { in: query, name: scope, schema: { $ref: "#/components/schemas/ContactsSuppressionScope" } }
+      requestBody:
+        content:
+          multipart/form-data:
+            schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  added: { type: integer }
+                  already_suppressed: { type: integer }
+                  duplicates_in_file: { type: integer }
+                  invalid: { type: integer }
+        "413": { description: "`file_too_large`" }
+        "422": { description: "`csv_invalid`, `csv_too_many_rows`, `csv_no_email_column`, `invalid`" }
+
+components:
+  parameters:
+    ContactsGroupId: { in: path, name: group_id, required: true, schema: { type: string, format: uuid } }
+  schemas:
+    ContactsConsentStatus: { type: string, enum: [none, pending, granted, withdrawn] }
+    ContactsConsentMethod: { type: string, enum: [double_opt_in, form, imported_evidence, unsubscribe, manual_withdrawal] }
+    ContactsSuppressionReason: { type: string, enum: [hard_bounce, complaint, unsubscribed, manual] }
+    ContactsSuppressionScope: { type: string, enum: [all, marketing], default: all }
+    ContactsIdList:
+      type: object
+      required: [contact_ids]
+      properties:
+        contact_ids: { type: array, minItems: 1, maxItems: 1000, items: { type: string, format: uuid } }
+    ContactsGroupInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        description: { type: [string, "null"], maxLength: 300 }
+    ContactsGroup:
+      type: object
+      properties:
+        group_id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: [string, "null"] }
+        member_count: { type: integer }
+        marketing_allowed_count: { type: integer, description: "Mitglieder mit Einwilligung und ohne Sperre (Newsletter-Empfänger)" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ContactsGroupPage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ContactsGroup" } }
+        next_cursor: { type: [string, "null"] }
+    ContactsMemberPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/Contact" }
+              - { type: object, properties: { added_at: { type: string, format: date-time } } }
+        total: { type: integer }
+        next_cursor: { type: [string, "null"] }
+    ContactsConsentEntry:
+      type: object
+      properties:
+        consent_id: { type: string, format: uuid }
+        purpose: { type: string, enum: [marketing] }
+        status: { type: string, enum: [pending, granted, withdrawn] }
+        method: { $ref: "#/components/schemas/ContactsConsentMethod" }
+        at: { type: string, format: date-time, description: Zeitpunkt der Einwilligung bzw. des Widerrufs }
+        text_version: { type: [string, "null"] }
+        ip_prefix: { type: [string, "null"], description: "gekürzt (/24 bzw. /48), nur bei Handlung der Person (DOI, Abmeldung)" }
+        evidence:
+          type: object
+          description: |
+            Nachweis. Bekannte Felder: note, evidence_ref, recorded_by, recorded_at, obtained_at (manuell);
+            requested_by, mail_id (Anfrage); request_consent_id, requested_at, via (Bestätigung/Abmeldung); scope (Abmeldung).
+          additionalProperties: true
+    ContactsConsentInput:
+      type: object
+      required: [method, text_version, note]
+      properties:
+        status: { type: string, enum: [granted], default: granted }
+        method: { type: string, enum: [form, imported_evidence] }
+        text_version: { type: string, minLength: 1, maxLength: 100 }
+        note: { type: string, minLength: 3, maxLength: 500, description: "Wie und wo wurde eingewilligt? z. B. 'Papierformular Mitgliederversammlung 12.11.2026'" }
+        evidence_ref: { type: [string, "null"], maxLength: 200, description: "Fundstelle des Belegs, z. B. 'Ordner Einwilligungen 2026, Nr. 14'" }
+        obtained_at: { type: [string, "null"], format: date-time }
+    ContactsConsentView:
+      type: object
+      properties:
+        contact_id: { type: string, format: uuid }
+        purpose: { type: string, enum: [marketing] }
+        current:
+          type: object
+          properties:
+            status: { $ref: "#/components/schemas/ContactsConsentStatus" }
+            at: { type: [string, "null"], format: date-time }
+            method: { oneOf: [ { $ref: "#/components/schemas/ContactsConsentMethod" }, { type: "null" } ] }
+            text_version: { type: [string, "null"] }
+        marketing_allowed: { type: boolean, description: "true = darf Newsletter/Werbung erhalten (Einwilligung granted, keine Sperre)" }
+        suppressions:
+          type: array
+          items:
+            type: object
+            properties:
+              reason: { $ref: "#/components/schemas/ContactsSuppressionReason" }
+              scope: { $ref: "#/components/schemas/ContactsSuppressionScope" }
+              at: { type: string, format: date-time }
+        double_opt_in:
+          type: [object, "null"]
+          description: Letzte Bestätigungsanfrage
+          properties:
+            mail_id: { type: string, format: uuid }
+            text_version: { type: string }
+            created_at: { type: string, format: date-time }
+            expires_at: { type: string, format: date-time }
+            used_at: { type: [string, "null"], format: date-time }
+            state: { type: string, enum: [waiting, confirmed, expired] }
+            mail_status: { type: [string, "null"], enum: [queued, sending, sent, failed, blocked, null] }
+            mail_error: { type: [string, "null"], description: "z. B. sending_locked, recipient_not_allowed_in_test_mode, suppressed, no_sender" }
+        items: { type: array, items: { $ref: "#/components/schemas/ContactsConsentEntry" }, description: neueste zuerst }
+    ContactsActivity:
+      type: object
+      properties:
+        contact: { $ref: "#/components/schemas/Contact" }
+        groups: { type: array, items: { type: object, properties: { group_id: { type: string, format: uuid }, name: { type: string } } } }
+        consent: { description: "wie ContactsConsentView, ohne items" }
+        stats:
+          type: object
+          properties: { total: { type: integer }, delivered: { type: integer }, failed: { type: integer }, complained: { type: integer } }
+        inbound:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            properties:
+              inbound_id: { type: string, format: uuid }
+              conversation_id: { type: [string, "null"], format: uuid }
+              subject: { type: string }
+              received_at: { type: string, format: date-time }
+        messages:
+          type: object
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  message_id: { type: string, format: uuid }
+                  subject: { type: string }
+                  mode: { type: string, enum: [conversation, individual] }
+                  classification: { type: [string, "null"], enum: [regular, marketing, null] }
+                  message_state: { type: string }
+                  role: { type: string, enum: [to, cc, bcc, individual] }
+                  status: { $ref: "#/components/schemas/DeliveryStatus" }
+                  detail: { type: [string, "null"] }
+                  queued_at: { type: [string, "null"], format: date-time }
+                  updated_at: { type: string, format: date-time }
+            next_cursor: { type: [string, "null"] }
+    ContactsDataExport:
+      type: object
+      properties:
+        format: { type: string, const: ryhcc-mail.contact-export.v1 }
+        exported_at: { type: string, format: date-time }
+        controller: { type: object, description: "Verantwortliche Organisation: org_id, display_name, legal_name, legal_address" }
+        contact: { type: object }
+        consents: { type: array, items: { $ref: "#/components/schemas/ContactsConsentEntry" } }
+        groups: { type: array, items: { type: object } }
+        suppressions: { type: array, items: { type: object } }
+        messages_received: { type: array, items: { type: object } }
+        emails_sent_by_contact: { type: array, items: { type: object } }
+        system_mails: { type: array, items: { type: object } }
+    ContactsSuppression:
+      type: object
+      properties:
+        ref: { type: string, description: "Kennung zum Aufheben (Hash, hex)" }
+        hash_prefix: { type: string, minLength: 12, maxLength: 12 }
+        email: { type: [string, "null"], description: "nur, wenn ein Kontakt mit dieser Adresse existiert" }
+        contact_id: { type: [string, "null"], format: uuid }
+        reason: { $ref: "#/components/schemas/ContactsSuppressionReason" }
+        scope: { $ref: "#/components/schemas/ContactsSuppressionScope" }
+        at: { type: string, format: date-time }
+        source: { type: string, enum: [unsubscribe_link, manual, import, forget, provider, other] }
+        removable: { type: boolean }
+    ContactsSuppressionPage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ContactsSuppression" } }
+        total: { type: integer }
+        next_cursor: { type: [string, "null"] }
+    ContactsSuppressionResult:
+      type: object
+      properties:
+        created: { type: boolean }
+        item: { $ref: "#/components/schemas/ContactsSuppression" }
