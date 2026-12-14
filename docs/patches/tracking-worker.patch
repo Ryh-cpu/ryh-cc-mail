@@ -1,0 +1,35 @@
+diff --git a/core/ccm/worker.py b/core/ccm/worker.py
+index 260f9be..f566d2a 100644
+--- a/core/ccm/worker.py
++++ b/core/ccm/worker.py
+@@ -52,6 +52,7 @@ def build_payload(cur, job: dict) -> tuple[dict, str]:
+     if not rcpts:
+         raise LookupError("no_recipients")
+     subject, body = m["subject"], m["body_html"]
++    text_body = body
+     if job["kind"] == "individual":
+         r = rcpts[0]
+         k = {}
+@@ -59,6 +60,13 @@ def build_payload(cur, job: dict) -> tuple[dict, str]:
+             cur.execute("SELECT first_name, last_name, salutation FROM ccm.contacts WHERE contact_id = %s", (r["contact_id"],))
+             k = cur.fetchone() or {}
+         vals = C.values_for({**k, "email": r["email"]}, o["display_name"])
++        # Klickzählung (Opt-in der Organisation, nur reguläre Einzelnachrichten, nie je Empfänger): vor dem Einsetzen der
++        # Platzhalter, damit personalisierte Links unverändert bleiben. Textfassung ohne Messlinks.
++        text_body = C.fill(body, vals, escape=True)
++        from . import tracking
++        tr = tracking.for_job(cur, job)
++        if tr:
++            body = tr.body(body)
+         subject, body = C.fill(subject, vals, escape=False), C.fill(body, vals, escape=True)
+         to, cc, bcc = [_fmt(r["name"], r["email"])], [], []
+     else:
+@@ -68,7 +76,7 @@ def build_payload(cur, job: dict) -> tuple[dict, str]:
+         if not to:   # nur Cc/Bcc: Absender als To, damit niemand die Bcc-Liste sieht
+             to = [s["from_email"]]
+     payload = {"from": _fmt(s["from_name"], s["from_email"]), "to": to, "subject": C.safe_header(subject, 250),
+-               "html": C.layout(o, body, logo), "text": C.html_to_text(body) + C.text_footer(o),
++               "html": C.layout(o, body, logo), "text": C.html_to_text(text_body) + C.text_footer(o),
+                "tags": [{"name": "org", "value": o["org_id"].replace("-", "_")}, {"name": "job", "value": str(job["job_id"])}]}
+     if cc:
+         payload["cc"] = cc

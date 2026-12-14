@@ -1,0 +1,48 @@
+diff --git a/core/ccm/r_contacts.py b/core/ccm/r_contacts.py
+index ca892f5..b4bffa6 100644
+--- a/core/ccm/r_contacts.py
++++ b/core/ccm/r_contacts.py
+@@ -832,7 +832,8 @@ def _mask(email: str) -> str:
+ 
+ 
+ def _page(org: dict | None, lang: str, title: str, paras: list[str], button: str | None = None, small: str | None = None,
+-          status: int = 200, path: str = "") -> HTMLResponse:
++          status: int = 200, path: str = "", extra: str = "") -> HTMLResponse:
++    """extra: bereits escaptes HTML (z. B. Widerspruch gegen Öffnungs-/Klickmessung aus ccm.tracking.optout_html)."""
+     e = html.escape
+     nonce = secrets.token_urlsafe(16)
+     color = (org or {}).get("primary_color") or "#0a7fd6"
+@@ -848,6 +849,7 @@ def _page(org: dict | None, lang: str, title: str, paras: list[str], button: str
+                  f'<button type="submit">{e(button)}</button></form>')
+     if small:
+         body += f'<p class="small">{e(small)}</p>'
++    body += extra
+     legal = " · ".join(e(x) for x in ((org or {}).get("legal_name"), (org or {}).get("legal_address")) if x)
+     langs = " ".join(f'<a href="{e(path)}?lang={k}" lang="{k}">{e(v["lang"])}</a>' for k, v in PAGE_TEXT.items()) if path else ""
+     doc = (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+@@ -911,9 +913,12 @@ def unsubscribe_page(req: Request, org_id: str, scope: str, ref: str, tok: str):
+     lang = _pick_lang(req, req.query_params.get("lang"), st["contact_locale"], o)
+     t, path = PAGE_TEXT[lang], req.url.path
+     v = {"org": o["display_name"], "email": _mask(email)}
++    from .tracking import optout_html          # Widerspruch gegen Öffnungs-/Klickmessung (nur wenn die Organisation misst)
++    extra = optout_html(org_id, email, path, lang, o["display_name"], _mask(email))
+     if st["suppressed"]:
+-        return _page(o, lang, t["unsub_done_title"], [t[f"unsub_done_{scope}"].format(**v), t["unsub_mistake"].format(**v)], path=path)
+-    return _page(o, lang, t["unsub_title"], [t[f"unsub_q_{scope}"].format(**v)], button=t["unsub_btn"], path=path)
++        return _page(o, lang, t["unsub_done_title"], [t[f"unsub_done_{scope}"].format(**v), t["unsub_mistake"].format(**v)], path=path,
++                     extra=extra)
++    return _page(o, lang, t["unsub_title"], [t[f"unsub_q_{scope}"].format(**v)], button=t["unsub_btn"], path=path, extra=extra)
+ 
+ 
+ @router.post("/u/{org_id}/{scope}/{ref}/{tok}", include_in_schema=False)
+@@ -934,8 +939,9 @@ def unsubscribe_post(req: Request, org_id: str, scope: str, ref: str, tok: str,
+     lang = _pick_lang(req, form.get("lang"), st["contact_locale"], o)
+     t = PAGE_TEXT[lang]
+     v = {"org": o["display_name"], "email": _mask(email)}
++    from .tracking import optout_html
+     return _page(o, lang, t["unsub_done_title"], [t[f"unsub_done_{scope}"].format(**v), t["unsub_mistake"].format(**v)],
+-                 path=req.url.path)
++                 path=req.url.path, extra=optout_html(org_id, email, req.url.path, lang, o["display_name"], _mask(email)))
+ 
+ 
+ def _doi_hash(tok: str) -> bytes | None:
