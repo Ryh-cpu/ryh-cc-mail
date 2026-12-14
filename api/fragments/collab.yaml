@@ -451,6 +451,35 @@ paths:
           content: { application/json: { schema: { oneOf: [ { $ref: "#/components/schemas/SendApprovalPending" }, { type: object, description: "Message (unverändert, siehe openapi.yaml)" } ] } } }
         "409": { description: "zusätzlich `approval_pending` (details.approval_id) | `approval_closed` (details.approval_id, status)" }
 
+  /api/collab/items/{kind}/{item_id}/status:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { type: string } }
+      - { name: item_id, in: path, required: true, schema: { type: string } }
+    put:
+      deprecated: true
+      x-alias-of: /api/collab/items/{kind}/{item_id}/state
+      tags: [collab]
+      summary: Bearbeitungsstatus setzen. Recht collab.assign. Alias-Pfad …/status und Alias-Feld `status` werden angenommen.
+      requestBody: { content: { application/json: { schema: { type: object, required: [state], properties: { state: { type: string, enum: [open, in_progress, waiting, done] } } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabItemState" } } } }
+        "422": { description: "`invalid` (fields.state)" }
+
+  /api/collab/items/{kind}/{item_id}/history:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { type: string } }
+      - { name: item_id, in: path, required: true, schema: { type: string } }
+    get:
+      deprecated: false
+      x-alias-of: /api/collab/items/{kind}/{item_id}/timeline
+      tags: [collab]
+      summary: Einheitlicher Verlauf (neueste zuerst; Alias-Pfad …/history; jeder Eintrag hat id, actor, action, at) aus Kommentaren, Zuweisung, Status, Freigaben, Entwurfsereignissen und Mail-Ereignissen. Nur lesen, nur ergänzt.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, maximum: 100 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/CollabTimelineEntry" } }, next_cursor: { type: [string, "null"] } } } } } }
+
 components:
   schemas:
     CollabPerson:

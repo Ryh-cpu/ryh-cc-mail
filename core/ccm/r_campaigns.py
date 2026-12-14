@@ -563,6 +563,11 @@ def messages_schedule(req: Request, message_id: uuid.UUID, idempotency_key: str 
             open_w = {w_["code"] for w_ in chk["warnings"]} - accepted
             if open_w:
                 raise Fail(409, "confirm_mismatch", {"unaccepted_warnings": sorted(open_w)})
+            # Freigabeprozess (Strang Zusammenarbeit): geplanter Versand mit Freigabe folgt später -> sofort senden (/send)
+            from .r_collab import approval_rule
+            rule = approval_rule(cur, c, message_id)
+            if rule:
+                raise Fail(409, "approval_required", {"rule": rule})
         cur.execute("SELECT ccm.enqueue_message_at(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) AS r",
                     (c["org_id"], c["user_id"], message_id, idem, conf["version"], conf["recipient_count"], conf["classification"],
                      fp, ip_prefix(client_ip(req)), when))
