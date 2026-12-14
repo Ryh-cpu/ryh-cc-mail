@@ -605,11 +605,13 @@ def contact_data_export(req: Request, contact_id: uuid.UUID):
         sysm = cur.fetchall()
         cur.execute("SELECT display_name, legal_name, legal_address FROM ccm.orgs WHERE org_id = %s", (org,))
         o = cur.fetchone()
+        cur.execute("SELECT ccm.privacy_export_extras(%s,%s) AS r", (org, contact_id))   # 199: bisher fehlende Bereiche
+        extras = cur.fetchone()["r"]
         audit(cur, c, "contact.data_exported", "contact", str(contact_id),
               {"consents": len(consents), "messages": len(messages), "inbound": len(inbound)}, req)
     data = {"format": "ryhcc-mail.contact-export.v1", "exported_at": datetime.now(timezone.utc), "controller": dict(o, org_id=org),
             "contact": contact, "consents": consents, "groups": groups, "suppressions": sup, "messages_received": messages,
-            "emails_sent_by_contact": inbound, "system_mails": sysm}
+            "emails_sent_by_contact": inbound, "system_mails": sysm, **extras}
     return JSONResponse(jsonable_encoder(data),
                         headers={"Content-Disposition": f'attachment; filename="contact-{contact_id}.json"'})
 

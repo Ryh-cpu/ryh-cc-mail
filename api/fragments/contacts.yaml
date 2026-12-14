@@ -562,6 +562,17 @@ components:
         messages_received: { type: array, items: { type: object } }
         emails_sent_by_contact: { type: array, items: { type: object } }
         system_mails: { type: array, items: { type: object } }
+        contact_extra: { type: object, description: "Ab 199: eigene Felder (custom), Position, Abteilung, Telefon, Geburtstag, Zeitzone, Einschränkung der Verarbeitung" }
+        form_signups: { type: array, items: { type: object } }
+        automation_runs: { type: array, items: { type: object } }
+        event_invitations: { type: array, items: { type: object } }
+        poll_answers: { type: array, items: { type: object } }
+        tracking_events: { type: array, items: { type: object }, description: "Öffnungen/Klicks (nur solange Rohereignisse aufbewahrt werden)" }
+        tracking_opt_out: { type: [string, "null"], format: date-time }
+        notes: { type: array, items: { type: object } }
+        segments: { type: array, items: { type: object } }
+        mail_lists: { type: array, items: { type: object } }
+        data_subject_requests: { type: array, items: { type: object } }
     ContactsSuppression:
       type: object
       properties:

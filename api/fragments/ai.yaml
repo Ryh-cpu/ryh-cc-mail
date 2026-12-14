@@ -470,10 +470,14 @@ components:
         provider: { type: string }
         subprocessor: { type: string }
         processing_region: { type: string }
-        retention: { type: string, enum: [none] }
-        training_on_customer_data: { type: boolean, const: false }
+        retention: { type: string, enum: [none], description: "beabsichtigte Speicherung beim Anbieter – nur zugesichert, wenn retention_confirmed = true" }
+        training_on_customer_data: { type: boolean, const: false, description: "beabsichtigt – nur zugesichert, wenn training_exclusion_confirmed = true" }
         verify: { type: array, items: { type: string }, description: "Punkte, die vertraglich noch zu prüfen sind" }
         document_url: { type: string }
+        contract_status: { type: string, enum: [unconfirmed, confirmed], description: "Ab 199: Stand AVV/Zero Data Retention mit dem Anbieter; derzeit unconfirmed" }
+        retention_confirmed: { type: boolean }
+        training_exclusion_confirmed: { type: boolean }
+        notice: { type: object, description: "vorsichtiger Hinweistext (de, en) für den Bestätigungsdialog", properties: { de: { type: string }, en: { type: string } } }
     AiUsage:
       type: object
       properties:

@@ -387,3 +387,23 @@ def test_public_status_minimal_and_derived(su, api, opc, monkeypatch):
     codes = [anon.get("/api/public/status").status_code for _ in range(62)]
     assert codes.count(429) >= 1 and anon.get("/api/public/status").json()["error"] == "rate_limited"
     anon.close()
+
+
+def test_public_status_sending_not_available_without_verified_sender(su, orgs):
+    """Ohne verifizierte Standard-Absenderdomain wird Versand öffentlich nicht als betriebsbereit gemeldet."""
+    from fastapi.testclient import TestClient
+    from ccm import app as A
+    su.execute("UPDATE ccm.system_notices SET public = false")
+    host_report(su)
+    beat(su)
+    ids = [r["sender_id"] for r in su.execute(
+        "UPDATE ccm.sender_identities SET domain_status = 'pending' WHERE domain_status = 'verified' AND is_default "
+        "RETURNING sender_id").fetchall()]
+    try:
+        anon = TestClient(A.app, base_url="https://testserver")
+        j = anon.get("/api/public/status").json()
+        assert j["components"]["sending"] == "not_available"
+        assert j["components"]["api"] == "operational"
+    finally:
+        if ids:
+            su.execute("UPDATE ccm.sender_identities SET domain_status = 'verified' WHERE sender_id = ANY(%s)", (ids,))

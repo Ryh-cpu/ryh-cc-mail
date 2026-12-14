@@ -9,11 +9,11 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=opslib.sh
 . "$HERE/opslib.sh"
-ops_has_func 'ccm.ops_public_status(boolean,boolean)' || { echo "Migration 201 fehlt"; exit 0; }
+ops_has_func 'ccm.ops_public_status_v2(boolean,boolean)' || { echo "Migration 203 fehlt"; exit 0; }
 MAIL=$([ -n "$(envget MAILCOW_API_URL)" ] && [ -n "$(envget MAILCOW_API_KEY)" ] && echo true || echo false)
 WEB=$([ -n "$(envget CCM_IMAP_HOST)" ] && [ -n "$(envget CCM_IMAP_MASTER_USER)" ] && echo true || echo false)
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
-ops_psql "SELECT ccm.ops_public_status(:'m'::boolean, :'w'::boolean)" -v m="$MAIL" -v w="$WEB" > "$TMP/status.json"
+ops_psql "SELECT ccm.ops_public_status_v2(:'m'::boolean, :'w'::boolean)" -v m="$MAIL" -v w="$WEB" > "$TMP/status.json"
 OUT=$OPS_STATE/status-site
 install -d -m 755 "$OPS_STATE"
 python3 "$OPS_REPO/deploy/status/build.py" build --status "$TMP/status.json" --out "$TMP/site" >/dev/null

@@ -104,6 +104,6 @@ def notice_add_update(req: Request, notice_id: uuid.UUID, raw: bytes = Depends(r
 @router.get("/api/public/status")
 def public_status(req: Request):
     LIMIT.check(f"public_status:{client_ip(req) or '-'}", *PUBLIC_RATE)
-    out = _call("SELECT ccm.ops_public_status(%s,%s) AS r", (_mail_configured(), _webmail_configured()))
+    out = _call("SELECT ccm.ops_public_status_v2(%s,%s) AS r", (_mail_configured(), _webmail_configured()))
     body = json.loads(json.dumps(out, default=str))
     return JSONResponse(body, headers={"Cache-Control": PUBLIC_CACHE})

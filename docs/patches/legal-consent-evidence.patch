@@ -1,0 +1,35 @@
+Patch (nicht angewendet) – Strang Recht T3: POST /api/contacts/{id}/consents verlangt zusätzlich strukturierten Nachweis
+(source, evidence_hash, obtained_at). BRECHEND für die Oberfläche (neue Pflichtfelder im Anfrage-Body) – daher nur als Patch.
+Additiv bereits umgesetzt: POST /api/privacy/consents (gleiche Prüfung, Zweck marketing|tracking, Kennzeichen „ohne DOI“),
+GET /api/privacy/consent-stats. Vor dem Anwenden: Vertrag (api/fragments/contacts.yaml) mit „BREAKING (abgestimmt)“ im
+CHANGELOG und Lovable abstimmen; Tests in core/tests/test_contacts.py anpassen.
+Anwenden: git apply docs/patches/legal-consent-evidence.patch
+
+diff --git a/core/ccm/r_contacts.py b/core/ccm/r_contacts.py
+index 7657075..4bb120d 100644
+--- a/core/ccm/r_contacts.py
++++ b/core/ccm/r_contacts.py
+@@ -415,6 +415,13 @@ def consents_record(req: Request, contact_id: uuid.UUID, raw: bytes = Depends(ra
+     tv = _str(d, "text_version", 1, 100, True, errs)
+     note = _str(d, "note", 3, 500, True, errs)
+     ref = _str(d, "evidence_ref", 1, 200, False, errs)
++    # Strukturierter Nachweis (Strang Recht, T3): Quelle und Nachweis-Hash Pflicht, Zeitpunkt ausdrücklich
++    source = _str(d, "source", 2, 100, True, errs)
++    eh = d.get("evidence_hash")
++    if not isinstance(eh, str) or not re.fullmatch(r"[0-9a-f]{16,128}", eh.lower()):
++        errs["evidence_hash"] = "required"
++    if d.get("obtained_at") is None:
++        errs["obtained_at"] = "required"
+     at = datetime.now(timezone.utc)
+     if d.get("obtained_at") is not None:
+         try:
+@@ -435,7 +442,8 @@ def consents_record(req: Request, contact_id: uuid.UUID, raw: bytes = Depends(ra
+         # Nach einer Abmeldung nur per Double-Opt-in wieder anmelden (Trigger ccm.consents_guard prüft ebenso)
+         if _unsubscribed(cur, c["org_id"], k):
+             raise Fail(409, "requires_double_opt_in")
+-        evidence = {"note": note, "evidence_ref": ref, "recorded_by": str(c["user_id"]),
++        evidence = {"note": note, "evidence_ref": ref, "source": source, "evidence_hash": eh.lower(), "structured": True,
++                    "without_doi": True, "recorded_by": str(c["user_id"]),
+                     "recorded_at": datetime.now(timezone.utc).isoformat(), "obtained_at": at.isoformat()}
+         cur.execute("""INSERT INTO ccm.consents(org_id, contact_id, purpose, status, at, method, text_version, evidence)
+                        VALUES (%s,%s,'marketing','granted',%s,%s,%s,%s) RETURNING consent_id""",

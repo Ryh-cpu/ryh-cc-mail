@@ -6,6 +6,30 @@ Brechende Änderungen nur nach Abstimmung mit der Oberfläche (Lovable) und nur 
 
     - BREAKING (abgestimmt): `<kennung>` – Begründung, mit wem/wann abgestimmt
 
+## 2.8.0 – 2026-12-15 (Recht und Vertragsmanagement: neue Operationen und Felder → MINOR)
+
+Additiv (keine brechende Änderung laut `node tools/apidiff.js`); Version setzt die Zusammenführung.
+
+- **Neu: Legal Center (Mandant)** `/api/legal/*`: `catalog` (ui_key terms/privacy/dpa/security/subprocessors/sending/ai,
+  status released|not_released, version, released_at; Pflicht: terms, privacy, dpa), `history`, `documents` (+ `/{doc_key}`, `/pdf`),
+  `status` (legal_ready), `acceptances` (click-wrap, append-only, signatory{name, role, email, authorised}),
+  `subprocessors`, `contracts` (AVV mit Anlagen TOM und Unterauftragsverarbeitern, Pilotvereinbarung; `preview` ohne Speichern,
+  `sign`, `pdf` mit SHA-256 im Fuß, ENTWURF bis zur Gegenzeichnung), `terms` (+ `/pdf`), `incidents` (nur freigegebene Hinweise),
+  `operator-access`, `support-access` (GET/PUT).
+- **Neu: Betroffenenrechte** `/api/privacy/*`: `requests` (Frist je Rechtsordnung, Ausführung über die bestehenden Kontakt-Endpunkte),
+  `retention`, `consent-texts`, `consent-templates` (de/en/vi, versioniert), `consents` (manuelle Einwilligung mit strukturiertem
+  Nachweis, Zweck marketing|tracking, „ohne DOI“), `consent-stats`.
+- **Neu: Betreiber** `/api/admin/legal/*`: Dokumente (Import, Lebenszyklus draft→review→approved→published→in_force→superseded→archived,
+  PDF), Rechtsstand je Organisation, Vertragsangaben (`contract-fields`), Verträge (Entwurf, Gegenzeichnung, Beendigung), individuelle
+  Bedingungen (PDF ≤ 5 MB), Unterauftragsverarbeiter (versioniert, Listen), Vorfälle (72 h), DSR-Übersicht und Fristen.
+- **Neue Fehlercodes** `legal_not_ready`, `document_not_released`, `document_immutable` (409).
+  `POST /api/admin/orgs/{org_id}/sending-mode` (live) und `/marketing` (an) antworten zusätzlich 409 `legal_not_ready`, solange der
+  Rechtsstand fehlt (bestehende Organisationen behalten ihren Modus).
+- `GET /api/contacts/{contact_id}/data-export`: zusätzliche Bereiche (contact_extra, form_signups, automation_runs, event_invitations,
+  poll_answers, tracking_events, tracking_opt_out, notes, segments, mail_lists, data_subject_requests).
+- `GET /api/ai/data-processing`: zusätzlich `contract_status` ("unconfirmed"), `retention_confirmed`, `training_exclusion_confirmed`,
+  `notice` {de, en}; bestehende Felder unverändert.
+
 ## 2.7.0 – 2026-12-15 (Betrieb: neue Operationen und Felder, öffentliche Statusschnittstelle → MINOR)
 
 Betrieb, Datensicherung, Statusseite (Fragment `api/fragments/ops.yaml`, SQL 201). Nur additiv (`apidiff`: 0 brechend).

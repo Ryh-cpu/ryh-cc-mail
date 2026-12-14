@@ -16,6 +16,7 @@ case "$MODE" in
   locked|internal_only) q "UPDATE ccm.orgs SET sending_mode = :'mode', status = 'active' WHERE org_id = :'org'" -v mode="$MODE" ;;
   live) [ -n "$ARG" ] || { echo "live braucht den Namen der freigebenden Person"; exit 1; }
         read -r -p "AVV unterschrieben, Domain verifiziert, Tests grün? Tippe LIVE: " OK; [ "$OK" = LIVE ] || exit 1
+        q "SELECT ccm.legal_assert_ready(:'org')" >/dev/null   # 199: Recht (Annahmen, AVV gegengezeichnet) zusätzlich
         q "UPDATE ccm.orgs SET sending_mode = 'live', status = 'active', live_approved_by = :'arg', live_approved_at = now() WHERE org_id = :'org'" ;;
   *) echo "Modus ungültig"; exit 1 ;;
 esac

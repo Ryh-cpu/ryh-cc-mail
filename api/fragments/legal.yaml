@@ -1,0 +1,1288 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment Recht und Datenschutz
+  version: 1.0.0-legal
+  description: |
+    Legal Center (Lovable: Legal Center, Onboarding-Vertragsschritt, Bereich „Recht und Datenschutz“, Betreiber-Rechtsverwaltung).
+    Migration `core/sql/199_legal.sql`, Code `core/ccm/r_legal.py`, `core/ccm/r_privacy.py`, `core/ccm/w_legal.py`,
+    Hintergrund `docs/RECHT-TECHNIK.md`. Ergänzt `api/openapi.yaml` (Cookie-Sitzung, `X-CCM-Request: 1` bei jedem schreibenden
+    Aufruf, Fehler `{ error, details? }`, Listen `{ items, next_cursor }`; hier `next_cursor` meist `null`).
+
+    Grundsätze
+    - Nichts wird automatisch freigegeben, veröffentlicht, angenommen, unterzeichnet oder gegengezeichnet.
+    - Mandanten sehen nur veröffentlichte Versionen. Katalog: `status` = `released` (veröffentlicht/in Kraft) | `not_released`.
+      Den feinen Lebenszyklus (draft → review → approved → published → in_force → superseded → archived) gibt es nur in der
+      Betreiber-API. Ab `published` ist eine Version unveränderlich (409 `document_immutable`).
+    - Katalog-Schlüssel der Oberfläche (`ui_key`): agb→terms, datenschutz→privacy, avv→dpa (tom = Anlage zu dpa),
+      security_policy→security, subprocessors→subprocessors, anti_spam/aup→sending, ai_terms→ai; `history` =
+      `GET /api/legal/history`.
+    - Pflicht: terms und privacy (click-wrap, `POST /api/legal/acceptances`), dpa als individueller, gegengezeichneter Vertrag
+      (`POST /api/legal/contracts` → `.../sign` → Gegenzeichnung durch den Betreiber), Kenntnisnahme der veröffentlichten
+      Unterauftragsverarbeiterliste (`doc_key = subprocessor_list`), im Tarif `pilot` zusätzlich die Pilotvereinbarung.
+    - Unterzeichnende Person: `signatory { name, role, email, authorised }`; `authorised = true` bestätigt die Vertretungsbefugnis.
+      Gespeichert werden Text-Hash, Version, Sprache, Rolle, gekürzte IP und Hash des User-Agents.
+    - Freischaltung: Versandmodus `live` und Marketing an verlangen zusätzlich `legal_ready` (409 `legal_not_ready`,
+      `details.missing`), unabhängig vom Weg (Konsole oder Betriebsskript). Bestehende Zustände bleiben unverändert.
+    - Datenexport und Löschantrag der Organisation: bestehende `GET /api/org/export` und `POST /api/org/deletion-request`.
+    - Betreiber (`/api/admin/legal/…`): wie die Betreiberkonsole – kein Betreiber 404, ohne MFA 403 `mfa_required`, Schreiben nur
+      `operator_admin` mit `reason` (5–500 Zeichen). Bestätigungsphrasen (`confirm`): Veröffentlichen `PUBLISH <doc_key> <version>
+      <language>`, Org-Bedingung veröffentlichen `PUBLISH <term_id>`, Liste veröffentlichen `PUBLISH LIST <n>`, Gegenzeichnen
+      `COUNTERSIGN <contract_id>`, Vorfallmitteilung freigeben `NOTICE <incident_id>`. Falsch: 409 `confirm_mismatch`.
+
+    Fehlercodes dieses Strangs
+    | Code | Status | Bedeutung |
+    |---|---|---|
+    | `document_not_released` | 409 | Version nicht veröffentlicht (Annahme/Vertrag), `details.missing` |
+    | `document_immutable` | 409 | Version/Vertrag unveränderlich bzw. Statuswechsel nicht erlaubt |
+    | `legal_not_ready` | 409 | Freischaltung ohne rechtliche Voraussetzungen, `details.missing` |
+    | `version_conflict` | 409 | `sha256` passt nicht zur angezeigten Fassung |
+    | `invalid_state` | 409 | Aktion im aktuellen Zustand nicht möglich |
+paths:
+  # ======================================================================================== Mandant: Legal Center
+  /api/legal/catalog:
+    get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Katalog des Legal Centers je `ui_key` (terms, privacy, dpa, security, subprocessors, sending, ai) mit Status released/not_released.
+      parameters: [ { $ref: "#/components/parameters/LegalLanguage" } ]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalCatalog" } } } }
+  /api/legal/history:
+    get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Versionshistorie – alle veröffentlichten Versionen (auch abgelöste/archivierte), neueste zuerst.
+      parameters:
+        - { name: doc_key, in: query, schema: { type: string } }
+        - { $ref: "#/components/parameters/LegalLanguage" }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalDocumentList" } } } }
+  /api/legal/documents:
+    get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Aktuell gültige veröffentlichte Dokumente (je doc_key und Sprache die neueste), mit Pflicht- und Annahmestatus.
+      parameters: [ { $ref: "#/components/parameters/LegalLanguage" } ]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalDocumentList" } } } }
+  /api/legal/documents/{doc_key}:
+    parameters: [ { $ref: "#/components/parameters/LegalDocKey" } ]
+    get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Dokument mit Text (Markdown). Ohne `version` die aktuell gültige; nur veröffentlichte Versionen.
+      parameters:
+        - { $ref: "#/components/parameters/LegalLanguage" }
+        - { name: version, in: query, schema: { type: string } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalDocument" } } } }
+  /api/legal/documents/{doc_key}/pdf:
+    parameters: [ { $ref: "#/components/parameters/LegalDocKey" } ]
+    get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Dokument als PDF (deterministisch, SHA-256 im Fuß).
+      parameters:
+        - { $ref: "#/components/parameters/LegalLanguage" }
+        - { name: version, in: query, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/LegalPdf" }
+  /api/legal/status:
+    get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Rechtlicher Status der Organisation (legal_ready) mit fehlenden Punkten.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalStatus" } } } }
+  /api/legal/acceptances:
+    get:
+      x-permission: org.security
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Verlauf der Annahmen und Kenntnisnahmen (append-only).
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/LegalAcceptance" } }, next_cursor: { type: "null" } } }
+    post:
+      x-permission: org.security
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Dokument annehmen (click-wrap) bzw. Unterauftragsverarbeiterliste zur Kenntnis nehmen. Idempotent (200 bei erneuter Annahme).
+      description: |
+        `doc_key` (oder `ui_key` terms/privacy/…), `version`, `language` (nicht bei `subprocessor_list`), `sha256` der angezeigten
+        Fassung und `signatory`. AVV/Pilotvereinbarung → 422 `contract_required` (Vertragsweg). Nicht veröffentlicht → 409
+        `document_not_released`; anderer Hash → 409 `version_conflict`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, sha256, signatory]
+              properties:
+                doc_key: { type: string }
+                ui_key: { type: string, enum: [terms, privacy, dpa, security, subprocessors, sending, ai] }
+                version: { type: string }
+                language: { type: string, enum: [de, en, vi] }
+                sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+                signatory: { $ref: "#/components/schemas/LegalSignatory" }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalAcceptance" } } } }
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalAcceptance" } } } }
+        "409": { $ref: "#/components/responses/LegalError" }
+  /api/legal/subprocessors:
+    get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Veröffentlichte Unterauftragsverarbeiterliste (neueste Version) und Zeitpunkt der Kenntnisnahme.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalSubprocessorList" } } } }
+  /api/legal/contracts:
+    get:
+      x-permission: org.security
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Vertragsarchiv der Organisation (AVV, Pilotvereinbarung).
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/LegalContract" } }, next_cursor: { type: "null" } } }
+    post:
+      x-permission: org.security
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Individuellen Vertragsentwurf erzeugen und speichern (aus veröffentlichten Versionen + Angaben der Organisation).
+      description: |
+        Fehlende Pflichtangaben → 422 `invalid` mit `details.missing` (org_name, org_address, org_contact, signatory_name).
+        Nicht veröffentlichte Vorlagen → 409 `document_not_released`. Gleicher Text wie ein offener Entwurf → 200.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LegalContractInput" } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalContract" } } } }
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalContract" } } } }
+        "409": { $ref: "#/components/responses/LegalError" }
+  /api/legal/contracts/preview:
+    post:
+      x-permission: org.security
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Individuelle Vorschau (z. B. AVV) ohne Speichern – immer Entwurf; fehlende Angaben in `missing` und im Text markiert.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LegalContractInput" } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalContractPreview" } } } }
+        "409": { $ref: "#/components/responses/LegalError" }
+  /api/legal/contracts/{contract_id}:
+    parameters: [ { $ref: "#/components/parameters/LegalContractId" } ]
+    get:
+      x-permission: org.security
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Vertrag mit vollständigem Text.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalContract" } } } }
+  /api/legal/contracts/{contract_id}/sign:
+    parameters: [ { $ref: "#/components/parameters/LegalContractId" } ]
+    post:
+      x-permission: org.security
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Vertrag für die Organisation unterzeichnen (danach Gegenzeichnung durch den Betreiber, nie automatisch).
+      description: "`sha256` der angezeigten Fassung und `signatory` (Name wie im Vertrag, `authorised: true`)."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sha256, signatory]
+              properties:
+                sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+                signatory: { $ref: "#/components/schemas/LegalSignatory" }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalContract" } } } }
+        "409": { $ref: "#/components/responses/LegalError" }
+  /api/legal/contracts/{contract_id}/pdf:
+    parameters: [ { $ref: "#/components/parameters/LegalContractId" } ]
+    get:
+      x-permission: org.security
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Vertrag als PDF (deterministisch, Hash im Fuß; ENTWURF solange nicht unterzeichnet bzw. Vorlage nicht veröffentlicht).
+      responses:
+        "200": { $ref: "#/components/responses/LegalPdf" }
+  /api/legal/terms:
+    get:
+      x-permission: org.security
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Veröffentlichte individuelle Bedingungen und Anlagen der Organisation (z. B. Pilotbedingungen).
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/LegalTerm" } }, next_cursor: { type: "null" } } }
+  /api/legal/terms/{term_id}/pdf:
+    parameters: [ { name: term_id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      x-permission: org.security
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: PDF einer individuellen Bedingung (falls hochgeladen).
+      responses:
+        "200": { $ref: "#/components/responses/LegalPdf" }
+  /api/legal/incidents:
+    get:
+      x-permission: org.audit
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Vom Betreiber freigegebene Mitteilungen zu Sicherheitsvorfällen, die die Organisation betreffen.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { type: object } }, next_cursor: { type: "null" } } }
+  /api/legal/operator-access:
+    get:
+      x-permission: org.audit
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Zugriffe des Betreibers auf die Organisation (aus dem Protokoll; ohne Inhalte, ohne Namen, mit Grund).
+      parameters:
+        - { name: before, in: query, schema: { type: integer } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, support_content_access]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/LegalOperatorAccess" } }
+                  next_cursor: { type: [string, "null"] }
+                  support_content_access: { type: boolean }
+  /api/legal/support-access:
+    get:
+      x-permission: org.security
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: Zustimmung zu inhaltlichem Support-Zugriff (befristet) – aktuell und Verlauf.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalSupportAccess" } } } }
+    put:
+      x-permission: org.security
+      x-feature: none
+      x-gates: []
+      tags: [legal]
+      summary: "Support-Zugriff erteilen (`enabled: true`, `reason`, `hours` 1–168) oder widerrufen (`enabled: false`)."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+                reason: { type: string, minLength: 5, maxLength: 500 }
+                hours: { type: integer, minimum: 1, maximum: 168 }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalSupportAccess" } } } }
+
+  # ======================================================================================== Mandant: Datenschutz
+  /api/privacy/requests:
+    get:
+      x-permission: contacts.export
+      x-feature: none
+      x-gates: []
+      tags: [privacy]
+      summary: Betroffenenanfragen (ohne Adressen) mit Frist und Überfälligkeit.
+      parameters: [ { name: status, in: query, schema: { type: string, enum: [open, in_progress, completed, rejected] } } ]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/PrivacyRequest" } }, next_cursor: { type: "null" } } }
+    post:
+      x-permission: contacts.export
+      x-feature: none
+      x-gates: []
+      tags: [privacy]
+      summary: Anfrage erfassen (Art. 15–21 DSGVO / Vietnam). Adresse nur verschlüsselt und als Hash gespeichert.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, email]
+              properties:
+                kind: { type: string, enum: [access, rectification, erasure, restriction, objection, portability] }
+                email: { type: string, format: email }
+                jurisdiction: { type: string, description: "eu (Standard), vn, other – Frist aus den Betreiberwerten" }
+                received_at: { type: string, format: date-time }
+                note: { type: [string, "null"], maxLength: 1000 }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyRequest" } } } }
+  /api/privacy/requests/{dsr_id}:
+    parameters: [ { $ref: "#/components/parameters/PrivacyDsrId" } ]
+    get:
+      x-permission: contacts.export
+      x-feature: none
+      x-gates: []
+      tags: [privacy]
+      summary: Anfrage mit Adresse der betroffenen Person (entschlüsselt) und Nachweisen.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyRequest" } } } }
+    patch:
+      x-permission: contacts.export
+      x-feature: none
+      x-gates: []
+      tags: [privacy]
+      summary: Status, Notiz oder Kontaktzuordnung ändern. Abgeschlossene/abgelehnte Anfragen sind fest (409).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [open, in_progress, completed, rejected] }
+                note: { type: [string, "null"], maxLength: 1000 }
+                contact_id: { type: [string, "null"], format: uuid }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyRequest" } } } }
+        "409": { $ref: "#/components/responses/LegalError" }
+  /api/privacy/requests/{dsr_id}/execute:
+    parameters: [ { $ref: "#/components/parameters/PrivacyDsrId" } ]
+    post:
+      x-permission: contacts.export
+      x-permission-conditional: [contacts.delete, contacts.read, contacts.write]
+      x-feature: none
+      x-gates: []
+      tags: [privacy]
+      summary: Anfrage über die bestehenden Funktionen ausführen (Export, Berichtigung, Vergessen, Widerspruch, Einschränkung).
+      description: |
+        access/portability → Datei wie `GET /api/contacts/{id}/data-export`; rectification → `changes` wie `PATCH /api/contacts/{id}`
+        (contacts.write); erasure → `confirm_email` = Adresse, dann `POST /api/contacts/{id}/forget` mit Sperre (contacts.delete);
+        objection → Widerruf + Marketing-Sperre + Messungs-Widerspruch (contacts.write); restriction → Einschränkung (`lift: true`
+        hebt sie auf; contacts.write). Ohne zugeordneten Kontakt (außer erasure) → 409 `invalid_state`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                changes: { type: object }
+                confirm_email: { type: string }
+                lift: { type: boolean }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - { $ref: "#/components/schemas/ContactsDataExport" }
+                  - type: object
+                    required: [dsr_id, action, result]
+                    properties:
+                      dsr_id: { type: string, format: uuid }
+                      action: { type: string, enum: [rectified, erased, objection, restricted, restriction_lifted] }
+                      result: { type: object }
+        "409": { $ref: "#/components/responses/LegalError" }
+  /api/privacy/retention:
+    get:
+      x-permission: org.settings
+      x-feature: none
+      x-gates: []
+      tags: [privacy]
+      summary: Geltende Aufbewahrungsfristen (Katalog + Einstellungen der Organisation) und letzte Löschläufe.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, settings, legal_hold]
+                properties:
+                  items: { type: array, items: { type: object, required: [data_kind, rule], properties: { data_kind: { type: string }, rule: { type: string }, last_run_at: { type: [string, "null"] } } } }
+                  settings: { type: object }
+                  legal_hold: { type: boolean }
+  /api/privacy/consent-texts:
+    get:
+      x-permission: contacts.consent
+      x-feature: none
+      x-gates: []
+      tags: [privacy]
+      summary: Festgehaltene Wortlaute der Einwilligungstexte (Nachweis zu `consents.text_version`).
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/PrivacyConsentText" } }, next_cursor: { type: "null" } } }
+    post:
+      x-permission: contacts.consent
+      x-feature: none
+      x-gates: []
+      tags: [privacy]
+      summary: Wortlaut einer Version festhalten (unveränderlich; gleicher Text → 200, anderer Text zur selben Version → 409).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, locale, text]
+              properties:
+                purpose: { type: string, enum: [marketing, tracking] }
+                version: { type: string, maxLength: 40 }
+                locale: { type: string, enum: [de, en, vi] }
+                text: { type: string, minLength: 10, maxLength: 10000 }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyConsentText" } } } }
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyConsentText" } } } }
+        "409": { $ref: "#/components/responses/LegalError" }
+
+  /api/privacy/consent-templates:
+    get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
+      tags: [privacy]
+      summary: Mustertexte für Einwilligungen (Marketing, Messung) in de/en/vi mit Version – Entwurf, rechtlich zu prüfen.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, items]
+                properties:
+                  version: { type: string }
+                  status: { type: string }
+                  review_required: { type: boolean }
+                  items: { type: array, items: { type: object, required: [purpose, locale, text, sha256], properties: { purpose: { type: string }, locale: { type: string }, text: { type: string }, sha256: { type: string } } } }
+  /api/privacy/consents:
+    post:
+      x-permission: contacts.consent
+      x-feature: none
+      x-gates: []
+      tags: [privacy]
+      summary: Manuelle Einwilligung/Widerruf mit strukturiertem Nachweis (Quelle, Datum, Text-/Formularversion, Nachweis-Hash); Zweck marketing oder tracking; „ohne DOI“.
+      description: Hebt keine Abmeldung auf (409 `requires_double_opt_in`). Die bisherige `POST /api/contacts/{id}/consents` bleibt unverändert.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contact_id, evidence]
+              properties:
+                contact_id: { type: string, format: uuid }
+                purpose: { type: string, enum: [marketing, tracking] }
+                status: { type: string, enum: [granted, withdrawn] }
+                note: { type: [string, "null"], maxLength: 500 }
+                evidence:
+                  type: object
+                  required: [source, date, text_version]
+                  properties:
+                    source: { type: string, description: "z. B. Papierformular Infostand, Telefon" }
+                    date: { type: string, format: date-time }
+                    text_version: { type: string }
+                    evidence_hash: { type: [string, "null"], description: "SHA-256 (hex) des Nachweises, z. B. Scan; Pflicht bei granted" }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema: { type: object, required: [consent_id, purpose, status, without_doi], properties: { consent_id: { type: string, format: uuid }, purpose: { type: string }, status: { type: string }, method: { type: string }, without_doi: { type: boolean } } }
+        "404": { $ref: "#/components/responses/LegalError" }
+        "409": { $ref: "#/components/responses/LegalError" }
+  /api/privacy/consent-stats:
+    get:
+      x-permission: contacts.consent
+      x-feature: none
+      x-gates: []
+      tags: [privacy]
+      summary: Einwilligungen nach Nachweisart (jüngster Stand je Kontakt/Zweck), getrennt mit und ohne Double-Opt-in.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, required: [items, granted_with_doi, granted_without_doi], properties: { items: { type: array, items: { type: object } }, granted_with_doi: { type: integer }, granted_without_doi: { type: integer } } }
+
+  # ======================================================================================== Betreiber
+  /api/admin/legal/documents:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Alle Dokumentversionen mit Lebenszyklus (ohne Text).
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/LegalDocStatus" } }
+        - { name: doc_key, in: query, schema: { type: string } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/LegalAdminDocument" } }, next_cursor: { type: "null" } } }
+  /api/admin/legal/documents/import:
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Markdown-Dateien mit Frontmatter importieren (docs/legal/<sprache>/<doc_key>.md). Immer draft; gleicher Hash → unchanged.
+      description: Gleiche Version mit anderem Text ist nur im Entwurf ersetzbar, sonst 409 `conflict` (neue Version nötig). Auch per `tools/legal-import`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, documents]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 500 }
+                documents: { type: array, minItems: 1, maxItems: 50, items: { type: object, required: [content], properties: { content: { type: string }, path: { type: string } } } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { type: object, required: [document_id, result], properties: { document_id: { type: string, format: uuid }, result: { type: string, enum: [created, updated, unchanged] }, status: { type: string } } } }
+                  next_cursor: { type: "null" }
+        "409": { $ref: "#/components/responses/LegalError" }
+  /api/admin/legal/documents/{document_id}:
+    parameters: [ { $ref: "#/components/parameters/LegalDocumentId" } ]
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Dokumentversion mit Text (auch Entwürfe).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalAdminDocument" } } } }
+  /api/admin/legal/documents/{document_id}/status:
+    parameters: [ { $ref: "#/components/parameters/LegalDocumentId" } ]
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Statuswechsel im Lebenszyklus (nur erlaubte Übergänge; published mit `confirm`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, status]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 500 }
+                status: { $ref: "#/components/schemas/LegalDocStatus" }
+                confirm: { type: string }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalAdminDocument" } } } }
+        "409": { $ref: "#/components/responses/LegalError" }
+  /api/admin/legal/documents/{document_id}/pdf:
+    parameters: [ { $ref: "#/components/parameters/LegalDocumentId" } ]
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Dokumentversion als PDF (ENTWURF, solange nicht veröffentlicht).
+      responses:
+        "200": { $ref: "#/components/responses/LegalPdf" }
+  /api/admin/legal/orgs:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Rechtlicher Status je Organisation (legal_ready mit Gründen).
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { type: object, required: [org_id, legal_ready, missing], properties: { org_id: { type: string }, legal_ready: { type: boolean }, missing: { type: array } } } }, next_cursor: { type: "null" } } }
+  /api/admin/legal/orgs/{org_id}:
+    parameters: [ { $ref: "#/components/parameters/LegalOrgId" } ]
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Rechtlicher Status einer Organisation (Annahmen, Verträge, Bedingungen, Anfragen, Support-Zugriff, Löschantrag).
+      responses:
+        "200": { content: { application/json: { schema: { type: object, required: [org_id, legal], properties: { org_id: { type: string }, legal: { $ref: "#/components/schemas/LegalStatus" } } } } } }
+  /api/admin/legal/orgs/{org_id}/contract-fields:
+    parameters: [ { $ref: "#/components/parameters/LegalOrgId" } ]
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Vertragsangaben der Organisation (Platzhalter aus docs/legal/PLATZHALTER.md, die nicht aus Stammdaten stammen).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalContractFields" } } } }
+    put:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Vertragsangaben ersetzen (z. B. fee_amount, pilot_start, pilot_duration_days, jurisdiction, operator_signatory_name).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, fields]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 500 }
+                fields: { type: object, additionalProperties: { type: [string, number, "null"] } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalContractFields" } } } }
+  /api/admin/legal/orgs/{org_id}/contracts:
+    parameters: [ { $ref: "#/components/parameters/LegalOrgId" } ]
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Vertragsentwurf für eine Organisation vorbereiten (nie unterzeichnet). `allow_unpublished` → Vorschau aus Entwürfen (ENTWURF, nicht unterzeichenbar).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/LegalContractInput" }
+                - type: object
+                  required: [reason]
+                  properties:
+                    reason: { type: string, minLength: 5, maxLength: 500 }
+                    allow_unpublished: { type: boolean }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalContract" } } } }
+        "409": { $ref: "#/components/responses/LegalError" }
+  /api/admin/legal/orgs/{org_id}/terms:
+    parameters: [ { $ref: "#/components/parameters/LegalOrgId" } ]
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Individuelle Bedingung/Anlage anlegen (Text und/oder PDF ≤ 5 MB als base64). Immer draft.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, kind, title, version]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 500 }
+                kind: { type: string, enum: [pilot_terms, special_terms, annex] }
+                applies_to: { type: string, enum: [avv, pilot_agreement, any] }
+                title: { type: string, maxLength: 200 }
+                version: { type: string }
+                body_markdown: { type: [string, "null"] }
+                pdf_base64: { type: [string, "null"] }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalTerm" } } } }
+        "409": { $ref: "#/components/responses/LegalError" }
+        "413": { $ref: "#/components/responses/LegalError" }
+  /api/admin/legal/terms/{term_id}/status:
+    parameters: [ { name: term_id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Statuswechsel einer individuellen Bedingung (published mit `confirm = "PUBLISH <term_id>"`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, status]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 500 }
+                status: { $ref: "#/components/schemas/LegalDocStatus" }
+                confirm: { type: string }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalTerm" } } } }
+        "409": { $ref: "#/components/responses/LegalError" }
+  /api/admin/legal/contracts:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Vertragsarchiv aller Organisationen.
+      parameters:
+        - { name: org_id, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [draft, signed_customer, countersigned, terminated, superseded] } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/LegalContract" } }, next_cursor: { type: "null" } } }
+  /api/admin/legal/contracts/{contract_id}:
+    parameters: [ { $ref: "#/components/parameters/LegalContractId" } ]
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Vertrag mit Text.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalContract" } } } }
+  /api/admin/legal/contracts/{contract_id}/countersign:
+    parameters: [ { $ref: "#/components/parameters/LegalContractId" } ]
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Gegenzeichnung (nur nach Unterschrift der Organisation; `signatory_name`, `confirm = "COUNTERSIGN <contract_id>"`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, signatory_name, confirm]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 500 }
+                signatory_name: { type: string, minLength: 2, maxLength: 120 }
+                confirm: { type: string }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalContract" } } } }
+        "409": { $ref: "#/components/responses/LegalError" }
+  /api/admin/legal/contracts/{contract_id}/terminate:
+    parameters: [ { $ref: "#/components/parameters/LegalContractId" } ]
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Vertrag beenden (Grund wird gespeichert).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 5, maxLength: 500 } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalContract" } } } }
+        "409": { $ref: "#/components/responses/LegalError" }
+  /api/admin/legal/contracts/{contract_id}/pdf:
+    parameters: [ { $ref: "#/components/parameters/LegalContractId" } ]
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Vertrag als PDF.
+      responses:
+        "200": { $ref: "#/components/responses/LegalPdf" }
+  /api/admin/legal/subprocessors:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Unterauftragsverarbeiter (aktuell), veröffentlichte Listen und Änderungshistorie.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, lists, history]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/LegalSubprocessor" } }
+                  lists: { type: array, items: { type: object } }
+                  history: { type: array, items: { type: object } }
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Unterauftragsverarbeiter anlegen (Historie wird geführt; erscheint für Mandanten erst mit einer veröffentlichten Liste).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LegalSubprocessorInput" } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalSubprocessor" } } } }
+  /api/admin/legal/subprocessors/{subprocessor_id}:
+    parameters: [ { name: subprocessor_id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    patch:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Unterauftragsverarbeiter ändern (neue Version in der Historie).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LegalSubprocessorInput" } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalSubprocessor" } } } }
+  /api/admin/legal/subprocessors/publish:
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Liste (aktive + vorgesehene Einträge) als neue Version veröffentlichen; `confirm = "PUBLISH LIST <n>"`. Kein Versand.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, confirm]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 500 }
+                confirm: { type: string }
+                valid_from: { type: [string, "null"], format: date }
+      responses:
+        "201": { content: { application/json: { schema: { type: object, required: [list_version, sha256], properties: { list_version: { type: integer }, sha256: { type: string }, entries: { type: integer } } } } } }
+        "409": { $ref: "#/components/responses/LegalError" }
+  /api/admin/legal/incidents:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Sicherheitsvorfälle mit 72-h-Frist (DSGVO Art. 33 / Vietnam).
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/LegalIncident" } }, next_cursor: { type: "null" } } }
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Vorfall erfassen (Frist = detected_at + 72 h). Es wird nichts versendet.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LegalIncidentInput" } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalIncident" } } } }
+  /api/admin/legal/incidents/{incident_id}:
+    parameters: [ { $ref: "#/components/parameters/LegalIncidentId" } ]
+    patch:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Vorfall fortschreiben (Bewertung, Meldung an Behörde, Text der Kundenmitteilung).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LegalIncidentInput" } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalIncident" } } } }
+        "409": { $ref: "#/components/responses/LegalError" }
+  /api/admin/legal/incidents/{incident_id}/notice:
+    parameters: [ { $ref: "#/components/parameters/LegalIncidentId" } ]
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Kundenmitteilung für die betroffenen Organisationen in der App freigeben (`confirm = "NOTICE <incident_id>"`). Kein Versand.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [reason, confirm], properties: { reason: { type: string, minLength: 5, maxLength: 500 }, confirm: { type: string } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalIncident" } } } }
+        "409": { $ref: "#/components/responses/LegalError" }
+  /api/admin/legal/dsr:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Betroffenenanfragen je Organisation (nur Zahlen und Fristen) und Fristen je Rechtsordnung.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, required: [deadlines, orgs], properties: { deadlines: { type: array, items: { $ref: "#/components/schemas/LegalDsrDeadline" } }, orgs: { type: array, items: { type: object } } } }
+  /api/admin/legal/dsr-deadlines/{jurisdiction}:
+    parameters: [ { name: jurisdiction, in: path, required: true, schema: { type: string, pattern: "^[a-z]{2,10}$" } } ]
+    put:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin-legal]
+      summary: Frist (Tage) für Betroffenenanfragen je Rechtsordnung setzen (gilt für neue Anfragen).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, days]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 500 }
+                days: { type: integer, minimum: 1, maximum: 90 }
+                note: { type: [string, "null"], maxLength: 300 }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalDsrDeadline" } } } }
+
+components:
+  parameters:
+    LegalLanguage: { name: language, in: query, schema: { type: string, enum: [de, en, vi] } }
+    LegalDocKey: { name: doc_key, in: path, required: true, schema: { type: string } }
+    LegalContractId: { name: contract_id, in: path, required: true, schema: { type: string, format: uuid } }
+    LegalDocumentId: { name: document_id, in: path, required: true, schema: { type: string, format: uuid } }
+    LegalOrgId: { name: org_id, in: path, required: true, schema: { type: string } }
+    LegalIncidentId: { name: incident_id, in: path, required: true, schema: { type: string, format: uuid } }
+    PrivacyDsrId: { name: dsr_id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    LegalError:
+      description: Fehler `{ error, details? }` (siehe Tabelle im Fragmentkopf)
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } }
+    LegalPdf:
+      description: PDF-Datei
+      content: { application/pdf: { schema: { type: string, format: binary } } }
+  schemas:
+    LegalDocStatus: { type: string, enum: [draft, review, approved, published, in_force, superseded, archived] }
+    LegalSignatory:
+      type: object
+      required: [name, role, authorised]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        role: { type: string, maxLength: 120, description: "Funktion, z. B. Geschäftsführerin, Vorstand" }
+        email: { type: [string, "null"], format: email }
+        authorised: { type: boolean, const: true, description: "Bestätigung der Vertretungsbefugnis" }
+    LegalCatalog:
+      type: object
+      required: [items, language]
+      properties:
+        language: { type: string }
+        items:
+          type: array
+          items:
+            type: object
+            required: [ui_key, doc_key, status, version, released_at, required, accepted, documents]
+            properties:
+              ui_key: { type: string, enum: [terms, privacy, dpa, security, subprocessors, sending, ai] }
+              doc_key: { type: string }
+              status: { type: string, enum: [released, not_released] }
+              version: { type: [string, "null"] }
+              released_at: { type: [string, "null"], format: date-time }
+              language: { type: [string, "null"] }
+              title: { type: [string, "null"] }
+              sha256: { type: [string, "null"] }
+              required: { type: boolean }
+              accepted: { type: boolean }
+              contract_status: { type: [string, "null"], enum: [signed_customer, countersigned, null] }
+              list_version: { type: [integer, "null"] }
+              list_published_at: { type: [string, "null"], format: date-time }
+              documents: { type: array, items: { type: object } }
+    LegalDocument:
+      type: object
+      required: [document_id, doc_key, version, language, title, sha256, status]
+      properties:
+        document_id: { type: string, format: uuid }
+        doc_key: { type: string }
+        ui_key: { type: [string, "null"] }
+        version: { type: string }
+        language: { type: string, enum: [de, en, vi] }
+        title: { type: string }
+        sha256: { type: string }
+        status: { type: string, enum: [published, in_force, superseded, archived] }
+        valid_from: { type: [string, "null"], format: date }
+        replaces: { type: [string, "null"] }
+        published_at: { type: [string, "null"], format: date-time }
+        released_at: { type: [string, "null"], format: date-time }
+        in_force_at: { type: [string, "null"], format: date-time }
+        superseded_at: { type: [string, "null"], format: date-time }
+        archived_at: { type: [string, "null"], format: date-time }
+        required: { type: [string, "null"], description: "accept | contract | acknowledge_list | null" }
+        accepted: { type: boolean }
+        accepted_at: { type: [string, "null"], format: date-time }
+        body_markdown: { type: string }
+    LegalDocumentList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/LegalDocument" } }
+        next_cursor: { type: "null" }
+    LegalAdminDocument:
+      type: object
+      required: [document_id, doc_key, version, language, title, sha256, status]
+      properties:
+        document_id: { type: string, format: uuid }
+        doc_key: { type: string }
+        version: { type: string }
+        language: { type: string }
+        title: { type: string }
+        sha256: { type: string }
+        status: { $ref: "#/components/schemas/LegalDocStatus" }
+        valid_from: { type: [string, "null"] }
+        review_required: { type: boolean }
+        body_markdown: { type: string }
+    LegalStatus:
+      type: object
+      required: [org_id, ready, items, missing]
+      properties:
+        org_id: { type: string }
+        ready: { type: boolean }
+        sending_mode: { type: string }
+        marketing_enabled: { type: boolean }
+        items: { type: array, items: { $ref: "#/components/schemas/LegalRequirementState" } }
+        missing: { type: array, items: { $ref: "#/components/schemas/LegalRequirementState" } }
+    LegalRequirementState:
+      type: object
+      required: [doc_key, requirement, ok]
+      properties:
+        doc_key: { type: string }
+        requirement: { type: string, enum: [accept, contract, acknowledge_list] }
+        ok: { type: boolean }
+        reason: { type: [string, "null"], enum: [not_published, not_accepted, not_signed, awaiting_countersignature, not_acknowledged, null] }
+    LegalAcceptance:
+      type: object
+      required: [acceptance_id, doc_key, version, sha256, method, accepted_at]
+      properties:
+        acceptance_id: { type: string, format: uuid }
+        doc_key: { type: string }
+        version: { type: string }
+        language: { type: [string, "null"] }
+        sha256: { type: string }
+        method: { type: string, enum: [click_wrap, acknowledgement] }
+        signer_role: { type: string, description: "Rolle in der Organisation (owner/admin)" }
+        authority_confirmed: { type: boolean }
+        signatory_name: { type: [string, "null"] }
+        signatory_title: { type: [string, "null"], description: "Funktion der unterzeichnenden Person (signatory.role)" }
+        signatory_email: { type: [string, "null"] }
+        user_id: { type: string, format: uuid }
+        accepted_at: { type: string, format: date-time }
+    LegalSubprocessorList:
+      type: object
+      required: [list_version, items]
+      properties:
+        list_version: { type: [integer, "null"] }
+        sha256: { type: [string, "null"] }
+        valid_from: { type: [string, "null"] }
+        published_at: { type: [string, "null"] }
+        acknowledged_at: { type: [string, "null"] }
+        items: { type: array, items: { type: object } }
+    LegalContractInput:
+      type: object
+      properties:
+        kind: { type: string, enum: [avv, pilot_agreement], description: "dpa = avv" }
+        language: { type: string, enum: [de, en, vi] }
+        controller: { type: object, properties: { legal_name: { type: [string, "null"] }, org: { type: [string, "null"] } } }
+        address: { type: object, properties: { address: { type: [string, "null"] }, country: { type: [string, "null"] } } }
+        signatory: { type: object, properties: { name: { type: [string, "null"] }, role: { type: [string, "null"] }, email: { type: [string, "null"] } } }
+        contact: { type: object, properties: { email: { type: [string, "null"] }, name: { type: [string, "null"] } } }
+        fields: { type: object, description: "Mandant: nur Kundenfelder (org_legal_form, org_country, org_register, org_tax_id, org_representative, org_contact, org_contact_email, org_privacy_contact, org_security_contact, contract_place); Betreiber: alle Platzhalter" }
+    LegalContractFields:
+      type: object
+      required: [org_id, fields]
+      properties:
+        org_id: { type: string }
+        fields: { type: object }
+        updated_by: { type: [string, "null"] }
+        updated_at: { type: [string, "null"] }
+    LegalContract:
+      type: object
+      required: [contract_id, org_id, kind, language, sha256, status, preview]
+      properties:
+        contract_id: { type: string, format: uuid }
+        org_id: { type: string }
+        kind: { type: string, enum: [avv, pilot_agreement] }
+        language: { type: string }
+        documents: { type: object, description: "verwendete Versionen (documents, subprocessor_list, terms)" }
+        sha256: { type: string }
+        preview: { type: boolean, description: "aus nicht veröffentlichten Vorlagen (nur Betreiber) – nie unterzeichenbar" }
+        status: { type: string, enum: [draft, signed_customer, countersigned, terminated, superseded] }
+        signatory_name: { type: string }
+        signatory_title: { type: [string, "null"] }
+        signatory_email: { type: [string, "null"] }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        customer_signed_at: { type: [string, "null"], format: date-time }
+        countersigned_by: { type: [string, "null"] }
+        countersigned_at: { type: [string, "null"], format: date-time }
+        terminated_at: { type: [string, "null"], format: date-time }
+        termination_reason: { type: [string, "null"] }
+        rendered_text: { type: string }
+    LegalContractPreview:
+      type: object
+      required: [kind, language, draft, missing, rendered_text, sha256]
+      properties:
+        kind: { type: string }
+        language: { type: string }
+        draft: { type: boolean, const: true }
+        missing: { type: array, items: { type: string } }
+        rendered_text: { type: string }
+        sha256: { type: string }
+        documents: { type: object }
+    LegalTerm:
+      type: object
+      required: [term_id, kind, title, version, sha256, status]
+      properties:
+        term_id: { type: string, format: uuid }
+        kind: { type: string, enum: [pilot_terms, special_terms, annex] }
+        applies_to: { type: string }
+        title: { type: string }
+        version: { type: string }
+        sha256: { type: string }
+        status: { $ref: "#/components/schemas/LegalDocStatus" }
+        has_pdf: { type: boolean }
+        body_markdown: { type: [string, "null"] }
+    LegalOperatorAccess:
+      type: object
+      required: [id, at, action, kind]
+      properties:
+        id: { type: integer }
+        at: { type: string }
+        action: { type: string }
+        target_type: { type: [string, "null"] }
+        target_id: { type: [string, "null"] }
+        operator_role: { type: [string, "null"] }
+        reason: { type: [string, "null"] }
+        kind: { type: string, enum: [read, write] }
+    LegalSupportAccess:
+      type: object
+      required: [active, history]
+      properties:
+        active: { type: [object, "null"] }
+        history: { type: array, items: { type: object } }
+    LegalSubprocessorInput:
+      type: object
+      properties:
+        reason: { type: string, minLength: 5, maxLength: 500 }
+        name: { type: string, maxLength: 200 }
+        purpose: { type: string, maxLength: 1000 }
+        data_categories: { type: array, items: { type: string } }
+        locations: { type: array, items: { type: string } }
+        legal_basis: { type: [string, "null"] }
+        transfer_mechanism: { type: [string, "null"] }
+        status: { type: string, enum: [active, planned, disabled] }
+        valid_from: { type: [string, "null"], format: date }
+    LegalSubprocessor:
+      type: object
+      required: [subprocessor_id, name, purpose, status, version]
+      properties:
+        subprocessor_id: { type: string, format: uuid }
+        name: { type: string }
+        purpose: { type: string }
+        data_categories: { type: array, items: { type: string } }
+        locations: { type: array, items: { type: string } }
+        legal_basis: { type: [string, "null"] }
+        transfer_mechanism: { type: [string, "null"] }
+        status: { type: string, enum: [active, planned, disabled] }
+        valid_from: { type: [string, "null"] }
+        version: { type: integer }
+    LegalIncidentInput:
+      type: object
+      properties:
+        reason: { type: string, minLength: 5, maxLength: 500 }
+        title: { type: string }
+        description: { type: [string, "null"] }
+        severity: { type: string, enum: [low, medium, high, critical] }
+        status: { type: string, enum: [open, assessing, contained, closed] }
+        categories: { type: array, items: { type: string } }
+        affected_orgs: { type: array, items: { type: string } }
+        jurisdictions: { type: array, items: { type: string, enum: [eu, vn, other] } }
+        risk: { type: string, enum: [unknown, none, low, risk, high_risk] }
+        detected_at: { type: string, format: date-time }
+        assessed_at: { type: [string, "null"], format: date-time }
+        authority_notified_at: { type: [string, "null"], format: date-time }
+        customers_notified_at: { type: [string, "null"], format: date-time }
+        customer_notice: { type: [string, "null"] }
+    LegalIncident:
+      type: object
+      required: [incident_id, title, status, detected_at, authority_deadline_at, authority_overdue]
+      properties:
+        incident_id: { type: string, format: uuid }
+        title: { type: string }
+        severity: { type: string }
+        status: { type: string }
+        risk: { type: string }
+        detected_at: { type: string }
+        authority_deadline_at: { type: string }
+        authority_notified_at: { type: [string, "null"] }
+        notice_released_at: { type: [string, "null"] }
+        authority_overdue: { type: boolean }
+    LegalDsrDeadline:
+      type: object
+      required: [jurisdiction, days]
+      properties:
+        jurisdiction: { type: string }
+        days: { type: integer }
+        note: { type: [string, "null"] }
+    PrivacyRequest:
+      type: object
+      required: [dsr_id, kind, status, received_at, due_at, overdue, evidence]
+      properties:
+        dsr_id: { type: string, format: uuid }
+        kind: { type: string, enum: [access, rectification, erasure, restriction, objection, portability] }
+        contact_id: { type: [string, "null"], format: uuid }
+        jurisdiction: { type: string }
+        received_at: { type: string, format: date-time }
+        due_at: { type: string, format: date-time }
+        status: { type: string, enum: [open, in_progress, completed, rejected] }
+        overdue: { type: boolean }
+        evidence: { type: array, items: { type: object } }
+        note: { type: [string, "null"] }
+        has_subject: { type: boolean }
+        subject_email: { type: [string, "null"], description: "nur in der Einzelansicht" }
+        completed_at: { type: [string, "null"], format: date-time }
+    PrivacyConsentText:
+      type: object
+      required: [purpose, version, locale, text_body, sha256]
+      properties:
+        purpose: { type: string }
+        version: { type: string }
+        locale: { type: string }
+        text_body: { type: string }
+        sha256: { type: string }
+        created_at: { type: string }
