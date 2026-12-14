@@ -1,0 +1,696 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment Kampagnen, Newsletter, Planung, Statistik
+  version: 1.0.0-ccm2
+  description: |
+    Ergänzung zu `api/openapi.yaml` (gleiche Grundregeln: Sitzungs-Cookie, `X-CCM-Request: 1` bei jedem schreibenden
+    Aufruf, Fehler `{ error, details? }`, Listen `{ items, next_cursor }`, Zeiten ISO 8601 UTC).
+
+    Newsletter/Kampagnen
+    - Nur möglich, wenn der Betreiber Marketing für die Organisation freigeschaltet hat (`GET /api/campaigns/features` →
+      `enabled`). Sonst `reason = marketing_requires_consent` und jeder Versand endet mit 403 `marketing_locked`.
+    - Empfänger sind nur Kontakte der gewählten Gruppen/Tags **mit aktiver Newsletter-Einwilligung**, die nicht gesperrt
+      sind (Bounce, Beschwerde, Abmeldung). Der Server wertet das beim Start des Versands aus – bei geplanten Kampagnen
+      erst zum Termin.
+    - Jede Mail hat List-Unsubscribe mit One-Click (RFC 8058), einen sichtbaren Abmeldelink und das Impressum der
+      Organisation (`legal_name`, `legal_address`). Fehlt das Impressum, ist der Versand blockiert (`legal_info_missing`).
+    - Testmodus (`sending_mode = internal_only`): nur freigegebene Testadressen erhalten Mails (die Zielgruppe wird
+      darauf beschränkt, `audience.excluded_test_mode`).
+    - Limits (Aufwärmstufe, Tages-, Monats-, Stundenlimit) gelten gemeinsam für Nachrichten und Kampagnen. Ist die
+      Zielgruppe größer als ein ganzes Tageslimit, lehnt der Server ab (`limit_reached`, `exceeds_daily_cap: true`);
+      es wird nicht automatisch auf mehrere Tage verteilt.
+    - Keine Öffnungs- oder Klickmessung (Datenschutzentscheidung). Statistik nur aus Zustellereignissen, Sperrliste und
+      Einwilligungen.
+
+    Idempotenz
+    - `POST /api/campaigns/{id}/send` und `/schedule` verlangen `Idempotency-Key` (UUID), wie `/api/messages/{id}/send`:
+      gleicher Schlüssel + gleiche Kampagne + gleiche Bestätigung → dieselbe Antwort mit `replay: true`;
+      gleicher Schlüssel für eine andere Kampagne → 409 `idempotency_key_reused`. Eine Kampagne startet nur einmal
+      (409 `already_sent`).
+
+    Geplanter Versand regulärer Nachrichten
+    - `POST /api/messages/{id}/schedule` = `/send` plus `send_at` (höchstens 30 Tage voraus, mindestens 1 Minute).
+      Alle Prüfungen und die Reservierung des Kontingents erfolgen **sofort** (sie zählen zum heutigen Verbrauch);
+      die Mails gehen erst ab `send_at` hinaus. Abbrechen über das bestehende `POST /api/messages/{id}/cancel`.
+servers:
+  - url: https://ccmail.beryh.com
+security:
+  - session: []
+tags:
+  - name: campaigns
+  - name: stats
+  - name: scheduling
+
+paths:
+  /api/campaigns/features:
+    get:
+      tags: [campaigns]
+      summary: Freischaltung des Newsletter-Moduls und Hilfsangaben für die Oberfläche (Recht campaigns.read)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CampaignsFeatures" }
+
+  /api/campaigns:
+    get:
+      tags: [campaigns]
+      summary: Kampagnen (Recht campaigns.read), neueste zuerst
+      parameters:
+        - { name: status, in: query, schema: { type: string }, description: "Kommagetrennt: draft,scheduled,sending,sent,cancelled,paused" }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/CampaignsListItem" } }
+                  next_cursor: { type: [string, "null"] }
+    post:
+      tags: [campaigns]
+      summary: Kampagne anlegen (Recht campaigns.write). Optional aus einer Vorlage der Art `newsletter`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CampaignsCreate" }
+      responses:
+        "201": { description: Angelegt, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsCampaign" } } } }
+        "403": { $ref: "#/components/responses/CampaignsError" }
+        "422": { $ref: "#/components/responses/CampaignsError" }
+
+  /api/campaigns/audience/preview:
+    post:
+      tags: [campaigns]
+      summary: Live-Zählung einer Auswahl (Gruppen/Tags) mit Einwilligungs- und Sperrfilter (Recht campaigns.read)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CampaignsAudience" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsAudienceSummary" } } } }
+
+  /api/campaigns/{campaign_id}:
+    parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
+    get:
+      tags: [campaigns]
+      summary: Kampagne mit Fortschritt (Recht campaigns.read)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsCampaign" } } } }
+        "404": { $ref: "#/components/responses/CampaignsError" }
+    patch:
+      tags: [campaigns]
+      summary: Entwurf ändern (Recht campaigns.write). Nur im Status `draft`, mit `version` (409 `version_conflict`, 409 `not_a_draft`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CampaignsPatch" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsCampaign" } } } }
+        "409": { $ref: "#/components/responses/CampaignsError" }
+        "422": { $ref: "#/components/responses/CampaignsError" }
+    delete:
+      tags: [campaigns]
+      summary: Entwurf löschen (Recht campaigns.write; nur `draft` ohne Versandjobs, sonst 409 `not_a_draft`)
+      responses:
+        "204": { description: Gelöscht }
+        "409": { $ref: "#/components/responses/CampaignsError" }
+
+  /api/campaigns/{campaign_id}/duplicate:
+    parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
+    post:
+      tags: [campaigns]
+      summary: Kopie als neuer Entwurf (Recht campaigns.write)
+      responses:
+        "201": { description: Angelegt, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsCampaign" } } } }
+
+  /api/campaigns/{campaign_id}/check:
+    parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
+    post:
+      tags: [campaigns]
+      summary: Vorabprüfung für den Bestätigungsdialog (Recht campaigns.read). Maßgeblich prüft erst /send bzw. /schedule.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsCheck" } } } }
+
+  /api/campaigns/{campaign_id}/preview:
+    parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
+    post:
+      tags: [campaigns]
+      summary: Gerenderte Mail (HTML nur im Sandbox-iframe zeigen) für einen Beispielempfänger
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                locale: { type: string, enum: [en, de, vi], description: "Ohne Angabe: Sprache des Empfängers, sonst Standardsprache der Organisation" }
+                recipient_index: { type: integer, minimum: 0 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPreview" } } } }
+
+  /api/campaigns/{campaign_id}/test:
+    parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
+    post:
+      tags: [campaigns]
+      summary: Testversand nur an freigegebene Testadressen der Organisation (Recht campaigns.write; max. 10, Betreff mit „[Test] “)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                emails: { type: array, maxItems: 10, items: { type: string, format: email }, description: "Leer: alle Testadressen" }
+      responses:
+        "202":
+          description: Eingereiht
+          content: { application/json: { schema: { type: object, properties: { queued: { type: integer }, sender_id: { type: [string, "null"], format: uuid } } } } }
+        "403": { $ref: "#/components/responses/CampaignsError" }
+        "422": { $ref: "#/components/responses/CampaignsError" }
+        "429": { $ref: "#/components/responses/CampaignsError" }
+
+  /api/campaigns/{campaign_id}/send:
+    parameters:
+      - { $ref: "#/components/parameters/CampaignsId" }
+      - { $ref: "#/components/parameters/CampaignsIdempotencyKey" }
+    post:
+      tags: [campaigns]
+      summary: Sofort versenden (Recht campaigns.send). Bestätigung mit Version und Empfängerzahl aus /check.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm: { $ref: "#/components/schemas/CampaignsConfirm" }
+      responses:
+        "202": { description: Gestartet bzw. Wiederholung, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsSendResult" } } } }
+        "403": { description: "forbidden, marketing_locked, sending_locked, org_paused", content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsErrorBody" } } } }
+        "409": { description: "already_sent, version_conflict, confirm_mismatch, idempotency_key_reused", content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsErrorBody" } } } }
+        "422": { description: "send_blocked (details.blockers) oder invalid", content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsErrorBody" } } } }
+        "429": { description: "limit_reached (details siehe CampaignsBlocker)", content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsErrorBody" } } } }
+        "503": { description: "unsubscribe_unavailable (Abmeldedienst nicht eingerichtet)", content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsErrorBody" } } } }
+
+  /api/campaigns/{campaign_id}/schedule:
+    parameters:
+      - { $ref: "#/components/parameters/CampaignsId" }
+      - { $ref: "#/components/parameters/CampaignsIdempotencyKey" }
+    post:
+      tags: [campaigns, scheduling]
+      summary: Planen (Recht campaigns.send). Start zum Termin im Server; Einwilligungen werden dann erneut ausgewertet.
+      description: |
+        Zum Termin startet der Server den Versand nur, wenn die Zielgruppe nicht größer ist als bestätigt (Abmeldungen
+        verkleinern sie, das ist erlaubt) und alle Prüfungen weiter bestehen. Sonst geht die Kampagne zurück in `draft`
+        und `last_error` nennt den Grund (z. B. `confirm_mismatch`, `limit_reached`, `marketing_locked`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [send_at, confirm]
+              properties:
+                send_at: { type: string, format: date-time, description: "Mit Zeitzone; 1 Minute bis 30 Tage in der Zukunft" }
+                confirm: { $ref: "#/components/schemas/CampaignsConfirm" }
+      responses:
+        "202": { description: Geplant bzw. Wiederholung, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsSendResult" } } } }
+        "403": { $ref: "#/components/responses/CampaignsError" }
+        "409": { $ref: "#/components/responses/CampaignsError" }
+        "422": { $ref: "#/components/responses/CampaignsError" }
+        "429": { $ref: "#/components/responses/CampaignsError" }
+
+  /api/campaigns/{campaign_id}/unschedule:
+    parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
+    post:
+      tags: [campaigns, scheduling]
+      summary: Planung zurücknehmen → `draft` (Recht campaigns.send; sonst 409 `invalid_state`)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsCampaign" } } } }
+        "409": { $ref: "#/components/responses/CampaignsError" }
+  /api/campaigns/{campaign_id}/pause:
+    parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
+    post:
+      tags: [campaigns]
+      summary: Laufenden Versand anhalten (`sending` → `paused`; Recht campaigns.send). Bereits begonnene Einzelmails laufen zu Ende.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsCampaign" } } } }
+        "409": { $ref: "#/components/responses/CampaignsError" }
+  /api/campaigns/{campaign_id}/resume:
+    parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
+    post:
+      tags: [campaigns]
+      summary: Fortsetzen (`paused` → `sending`; prüft Freischaltung/Versandmodus erneut; Recht campaigns.send)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsCampaign" } } } }
+        "403": { $ref: "#/components/responses/CampaignsError" }
+        "409": { $ref: "#/components/responses/CampaignsError" }
+  /api/campaigns/{campaign_id}/cancel:
+    parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
+    post:
+      tags: [campaigns]
+      summary: Abbrechen (`scheduled`/`sending`/`paused` → `cancelled`); noch nicht begonnene Mails entfallen, Kontingent wird frei
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsCampaign" } } } }
+        "409": { $ref: "#/components/responses/CampaignsError" }
+
+  /api/campaigns/{campaign_id}/recipients:
+    parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
+    get:
+      tags: [campaigns]
+      summary: Zustellstatus je Empfänger (ohne Testversand; Recht campaigns.read)
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/CampaignsRecipientStatus" } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        email: { type: string }
+                        name: { type: [string, "null"] }
+                        status: { $ref: "#/components/schemas/CampaignsRecipientStatus" }
+                        detail: { type: [string, "null"], description: "z. B. consent_withdrawn, recipient_suppressed, Bounce-Grund" }
+                        updated_at: { type: string, format: date-time }
+                  next_cursor: { type: [string, "null"] }
+
+  /api/campaigns/{campaign_id}/stats:
+    parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
+    get:
+      tags: [stats]
+      summary: Statistik einer Kampagne mit Tagesreihe (Recht campaigns.read)
+      parameters:
+        - { name: tz, in: query, schema: { type: string, default: Asia/Ho_Chi_Minh }, description: IANA-Zeitzone für die Tagesreihe }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsCampaignStats" } } } }
+        "404": { $ref: "#/components/responses/CampaignsError" }
+        "422": { $ref: "#/components/responses/CampaignsError" }
+
+  /api/stats/overview:
+    get:
+      tags: [stats]
+      summary: Versandstatistik der Organisation (Nachrichten und Kampagnen) über Kalendertage (Recht stats.read)
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date }, description: "Erster Tag (in tz). Standard: to − 29 Tage" }
+        - { name: to, in: query, schema: { type: string, format: date }, description: "Letzter Tag einschließlich (in tz). Standard: heute (UTC-Datum)" }
+        - { name: tz, in: query, schema: { type: string, default: Asia/Ho_Chi_Minh } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsOrgStats" } } } }
+        "422": { description: "invalid (Zeitraum > 366 Tage, to < from, unbekannte Zeitzone)", content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsErrorBody" } } } }
+
+  /api/messages/{message_id}/schedule:
+    parameters:
+      - { name: message_id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [scheduling]
+      summary: Reguläre Nachricht geplant senden (Recht messages.send). Wie /send, plus send_at.
+      parameters:
+        - { $ref: "#/components/parameters/CampaignsIdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [send_at, confirm]
+              properties:
+                send_at: { type: string, format: date-time, description: "Mit Zeitzone; 1 Minute bis 30 Tage in der Zukunft" }
+                confirm:
+                  type: object
+                  required: [version, recipient_count, classification]
+                  properties:
+                    version: { type: integer }
+                    recipient_count: { type: integer }
+                    classification: { type: string, enum: [regular, marketing] }
+                    accept_warnings: { type: array, items: { type: string } }
+      responses:
+        "202":
+          description: Eingereiht (state `queued`), Versand ab scheduled_for. Antwort = Message aus openapi.yaml plus scheduled_for.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message_id: { type: string, format: uuid }
+                  state: { type: string }
+                  scheduled_for: { type: [string, "null"], format: date-time }
+                additionalProperties: true
+        "403": { $ref: "#/components/responses/CampaignsError" }
+        "409": { $ref: "#/components/responses/CampaignsError" }
+        "422": { $ref: "#/components/responses/CampaignsError" }
+        "429": { $ref: "#/components/responses/CampaignsError" }
+    get:
+      tags: [scheduling]
+      summary: Geplanter Zeitpunkt einer Nachricht (Recht messages.read)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message_id: { type: string, format: uuid }
+                  state: { type: string }
+                  scheduled_for: { type: [string, "null"], format: date-time, description: "null = nicht (mehr) geplant" }
+
+  /api/scheduled/messages:
+    get:
+      tags: [scheduling]
+      summary: Geplante, noch nicht fällige Nachrichten (max. 100, nächste zuerst; Recht messages.read)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        message_id: { type: string, format: uuid }
+                        mode: { type: string, enum: [conversation, individual] }
+                        subject: { type: string }
+                        queued_by: { type: [string, "null"], format: uuid }
+                        scheduled_for: { type: string, format: date-time }
+                        jobs: { type: integer }
+                  next_cursor: { type: "null" }
+
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: __Host-ccm }
+  parameters:
+    CampaignsId:
+      name: campaign_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    CampaignsIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+      description: Einmal je Bestätigungsdialog erzeugen, bei Wiederholung derselben Aktion wiederverwenden.
+  responses:
+    CampaignsError:
+      description: Fehler
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/CampaignsErrorBody" }
+  schemas:
+    CampaignsErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: |
+            forbidden, not_found, invalid, version_conflict, not_a_draft, invalid_state, already_sent, idempotency_key_reused,
+            confirm_mismatch, send_blocked, limit_reached, rate_limited, marketing_locked, sending_locked, org_paused,
+            unsubscribe_unavailable
+        details: { type: object, additionalProperties: true }
+    CampaignsStatus:
+      type: string
+      enum: [draft, scheduled, sending, sent, cancelled, paused]
+    CampaignsRecipientStatus:
+      type: string
+      enum: [queued, sending, sent, delivered, delayed, bounced, complained, failed, suppressed, cancelled, unknown]
+    CampaignsFeature:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        reason: { type: [string, "null"] }
+    CampaignsFeatures:
+      type: object
+      required: [enabled, reason]
+      properties:
+        enabled: { type: boolean, description: "Newsletter/Kampagnen nutzbar" }
+        reason: { type: [string, "null"], enum: [marketing_requires_consent, sending_locked, null] }
+        sending_mode: { type: string, enum: [locked, internal_only, live] }
+        legal_info_complete: { type: boolean, description: "Impressum (Name und Anschrift) hinterlegt; sonst Versand blockiert" }
+        default_locale: { type: string }
+        locales: { type: array, items: { type: string, enum: [en, de, vi] } }
+        default_timezone: { type: string, example: Asia/Ho_Chi_Minh }
+        statistics: { $ref: "#/components/schemas/CampaignsFeature" }
+        scheduling:
+          type: object
+          properties:
+            enabled: { type: boolean }
+            max_days: { type: integer, example: 30 }
+        tracking:
+          type: object
+          description: Öffnungs-/Klickmessung ist bewusst aus.
+          properties:
+            opens: { type: boolean, const: false }
+            clicks: { type: boolean, const: false }
+        senders:
+          type: array
+          items:
+            type: object
+            properties:
+              sender_id: { type: string, format: uuid }
+              from_name: { type: string }
+              from_email: { type: string }
+              is_default: { type: boolean }
+    CampaignsAudience:
+      type: object
+      properties:
+        group_ids: { type: array, maxItems: 50, items: { type: string, format: uuid } }
+        tags: { type: array, maxItems: 20, items: { type: string, maxLength: 40 } }
+    CampaignsContent:
+      type: object
+      properties:
+        subject: { type: string, maxLength: 250 }
+        preheader: { type: string, maxLength: 200, description: Vorschauzeile (im Postfach neben dem Betreff) }
+        body_html: { type: string, maxLength: 200000, description: "Wird serverseitig bereinigt (gleiche Regeln wie Nachrichten). Platzhalter {{first_name}} usw." }
+    CampaignsCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        subject: { type: string }
+        preheader: { type: string }
+        body_html: { type: string }
+        locale_variants:
+          type: object
+          description: Optionale Sprachfassungen; Auswahl je Empfänger nach Kontaktsprache, sonst Standardfassung.
+          properties:
+            en: { $ref: "#/components/schemas/CampaignsContent" }
+            de: { $ref: "#/components/schemas/CampaignsContent" }
+            vi: { $ref: "#/components/schemas/CampaignsContent" }
+          additionalProperties: false
+        audience: { $ref: "#/components/schemas/CampaignsAudience" }
+        sender_id: { type: [string, "null"], format: uuid, description: "null = Standardabsender" }
+        template_id: { type: [string, "null"], format: uuid, description: "Vorlage der Art newsletter; übernimmt subject/body_html, wenn nicht angegeben" }
+    CampaignsPatch:
+      allOf:
+        - $ref: "#/components/schemas/CampaignsCreate"
+        - type: object
+          required: [version]
+          properties:
+            version: { type: integer }
+    CampaignsListItem:
+      type: object
+      properties:
+        campaign_id: { type: string, format: uuid }
+        name: { type: string }
+        status: { $ref: "#/components/schemas/CampaignsStatus" }
+        subject: { type: string }
+        scheduled_at: { type: [string, "null"], format: date-time }
+        started_at: { type: [string, "null"], format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+        confirmed_count: { type: [integer, "null"] }
+        stats: { $ref: "#/components/schemas/CampaignsTotals" }
+        last_error: { $ref: "#/components/schemas/CampaignsLastError" }
+        updated_at: { type: string, format: date-time }
+    CampaignsLastError:
+      type: [object, "null"]
+      description: Grund, warum ein geplanter Start abgelehnt wurde (Kampagne ist dann wieder draft)
+      properties:
+        code: { type: string }
+        details: { type: [object, "null"], additionalProperties: true }
+        at: { type: string, format: date-time }
+        during: { type: string, example: scheduled_start }
+    CampaignsCampaign:
+      type: object
+      properties:
+        campaign_id: { type: string, format: uuid }
+        version: { type: integer }
+        name: { type: string }
+        status: { $ref: "#/components/schemas/CampaignsStatus" }
+        subject: { type: string }
+        preheader: { type: string }
+        body_html: { type: string }
+        locale_variants: { type: object, additionalProperties: { $ref: "#/components/schemas/CampaignsContent" } }
+        sender_id: { type: [string, "null"], format: uuid }
+        audience: { $ref: "#/components/schemas/CampaignsAudience" }
+        template_id: { type: [string, "null"], format: uuid }
+        scheduled_at: { type: [string, "null"], format: date-time }
+        confirmed_count: { type: [integer, "null"] }
+        started_at: { type: [string, "null"], format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+        paused_reason: { type: [string, "null"] }
+        last_error: { $ref: "#/components/schemas/CampaignsLastError" }
+        stats: { $ref: "#/components/schemas/CampaignsTotals" }
+        stats_at: { type: [string, "null"], format: date-time, description: "Zwischenspeicher, ca. jede Minute aktualisiert" }
+        progress:
+          type: object
+          description: Live-Stand der Versandjobs (ohne Testversand)
+          properties:
+            total: { type: integer }
+            queued: { type: integer }
+            sending: { type: integer }
+            sent: { type: integer }
+            failed: { type: integer }
+            cancelled: { type: integer }
+        created_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CampaignsSendResult:
+      allOf:
+        - $ref: "#/components/schemas/CampaignsCampaign"
+        - type: object
+          properties:
+            replay: { type: boolean }
+    CampaignsConfirm:
+      type: object
+      required: [version, recipient_count]
+      properties:
+        version: { type: integer, description: Version aus /check }
+        recipient_count: { type: integer, description: Empfängerzahl aus /check }
+    CampaignsBlocker:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          enum: [permission_missing, org_paused, sending_locked, marketing_locked, sender_missing, legal_info_missing,
+                 subject_required, body_required, no_recipients, limit_reached, recipient_not_allowed_in_test_mode]
+        limit: { type: string, enum: [warmup, daily, monthly] }
+        exceeds_daily_cap: { type: boolean, description: "true: Zielgruppe größer als ein ganzes Tageslimit" }
+        required: { type: integer }
+        daily_cap: { type: integer }
+        remaining: { type: integer }
+        resets_at: { type: string, format: date-time }
+        count: { type: integer }
+    CampaignsAudienceSummary:
+      type: object
+      properties:
+        recipient_count: { type: integer, description: Wird beim Senden jetzt erreicht }
+        matching: { type: integer, description: Kontakte in der Auswahl (ohne Filter) }
+        eligible: { type: integer, description: Mit Einwilligung und nicht gesperrt }
+        excluded_no_consent_or_suppressed: { type: integer }
+        excluded_test_mode: { type: integer }
+        sample: { type: array, maxItems: 5, items: { type: object, properties: { email: { type: string }, first_name: { type: [string, "null"] }, last_name: { type: [string, "null"] } } } }
+        sending_mode: { type: string }
+    CampaignsCheck:
+      type: object
+      properties:
+        campaign_id: { type: string, format: uuid }
+        version: { type: integer }
+        status: { $ref: "#/components/schemas/CampaignsStatus" }
+        recipient_count: { type: integer }
+        audience:
+          type: object
+          properties:
+            matching: { type: integer }
+            eligible: { type: integer }
+            excluded_no_consent_or_suppressed: { type: integer }
+            excluded_test_mode: { type: integer }
+        blockers: { type: array, items: { $ref: "#/components/schemas/CampaignsBlocker" } }
+        remaining_today: { type: integer }
+        daily_cap: { type: integer }
+        hourly_cap: { type: [integer, "null"] }
+        estimated_minutes: { type: integer }
+        sending_mode: { type: string }
+    CampaignsPreview:
+      type: object
+      properties:
+        subject: { type: string }
+        preheader: { type: string }
+        html: { type: string, description: Nur im Sandbox-iframe anzeigen }
+        text: { type: string }
+        locale: { type: string, enum: [en, de, vi] }
+        recipient: { type: [string, "null"] }
+        missing_fields: { type: array, items: { type: string } }
+        legal_info_complete: { type: boolean }
+    CampaignsTotals:
+      type: object
+      description: |
+        Kohorte = Mails nach Versandtag; Status = aktueller Stand. delivered schließt später als Spam markierte Mails ein.
+        suppressed = vom Server oder Provider nicht gesendet (Sperrliste, Einwilligung beim Versand widerrufen).
+        Raten bezogen auf sent; null, wenn nichts gesendet wurde.
+      properties:
+        recipients: { type: integer }
+        sent: { type: integer }
+        delivered: { type: integer }
+        delayed: { type: integer }
+        bounced: { type: integer }
+        complained: { type: integer }
+        failed: { type: integer }
+        suppressed: { type: integer }
+        pending: { type: integer }
+        cancelled: { type: integer }
+        unsubscribes: { type: integer, description: "Kampagne: Empfänger, die sich nach dem Start abgemeldet haben; Organisation: Abmeldungen im Zeitraum" }
+        delivery_rate: { type: [number, "null"] }
+        bounce_rate: { type: [number, "null"] }
+        complaint_rate: { type: [number, "null"] }
+    CampaignsSeriesDay:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        sent: { type: integer }
+        sent_messages: { type: integer }
+        sent_campaigns: { type: integer }
+        delivered: { type: integer }
+        bounced: { type: integer }
+        complained: { type: integer }
+        failed: { type: integer }
+        suppressed: { type: integer }
+        unsubscribes: { type: integer }
+    CampaignsCampaignStats:
+      type: object
+      properties:
+        campaign_id: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/CampaignsStatus" }
+        started_at: { type: [string, "null"], format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+        tz: { type: string }
+        totals: { $ref: "#/components/schemas/CampaignsTotals" }
+        series: { type: array, items: { $ref: "#/components/schemas/CampaignsSeriesDay" }, description: "Lückenlos ab dem ersten Versandtag, höchstens 93 Tage" }
+        tracking: { type: object, properties: { opens: { const: false }, clicks: { const: false } } }
+    CampaignsOrgStats:
+      type: object
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        tz: { type: string }
+        all:
+          type: object
+          properties:
+            totals: { $ref: "#/components/schemas/CampaignsTotals" }
+            series: { type: array, items: { $ref: "#/components/schemas/CampaignsSeriesDay" }, description: Ein Eintrag je Tag im Zeitraum }
+        messages: { $ref: "#/components/schemas/CampaignsTotals" }
+        campaigns: { $ref: "#/components/schemas/CampaignsTotals" }
+        tracking: { type: object, properties: { opens: { const: false }, clicks: { const: false } } }

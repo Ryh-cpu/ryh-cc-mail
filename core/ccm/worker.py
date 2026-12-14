@@ -34,6 +34,10 @@ def _fmt(name: str | None, email: str) -> str:
 
 def build_payload(cur, job: dict) -> tuple[dict, str]:
     """Baut die Mail eines Jobs im Mandantenkontext. -> (payload, api_key)"""
+    if job["kind"] == "campaign":
+        # Newsletter: Einwilligung/Sperrliste erneut prüfen, Abmeldelink, Impressum, List-Unsubscribe (One-Click)
+        from .w_campaigns import build_campaign_payload
+        return build_campaign_payload(cur, job)
     cur.execute("SELECT * FROM ccm.messages WHERE message_id = %s", (job["message_id"],))
     m = cur.fetchone()
     cur.execute("SELECT o.*, (o.logo_png IS NOT NULL) AS has_logo FROM ccm.orgs o WHERE org_id = %s", (job["org_id"],))
