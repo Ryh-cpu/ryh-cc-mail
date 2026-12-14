@@ -1,5 +1,7 @@
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# Schrift mit vietnamesischen Zeichen für Vertrags-PDFs (reportlab)
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 RUN useradd -r -u 10001 ccm
 WORKDIR /app
 COPY requirements.txt requirements-test.txt ./
