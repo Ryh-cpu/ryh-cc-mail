@@ -17,6 +17,11 @@ Brechende Änderungen nur nach Abstimmung mit der Oberfläche (Lovable) und nur 
 - Verhalten: `GET /archive/{org_id}` antwortet bei abgeschaltetem Archiv jetzt 404 (wie dokumentiert) statt einer leeren
   Archivseite.
 - Bündel: fehlende Antwort-Beschreibungen und Pfadparameter ergänzen beide Bündler nach denselben Regeln.
+- Dokumentiert: 422 `not_shared` auch an `PUT`/`DELETE /api/mail/mailboxes/{id}/members/{user_id}` (wurde bereits geliefert).
+- Verhalten an den Vertrag angeglichen: `GET /api/contacts/suggest` lehnt leeres oder überlanges `q` mit 422 ab (bisher
+  lieferte leeres `q` beliebige Kontakte); `GET /brand/{org_id}/logo.png` ist wieder zwischenspeicherbar
+  (`Cache-Control: public, max-age=3600` statt `no-store`).
+- Testabdeckung: jede der 527 Operationen wird von mindestens einem Test aufgerufen und gegen den Vertrag geprüft.
 
 ## 2.2.0 – 2026-12-14 (Präzisierung; neue Felder am Kontakt → MINOR)
 

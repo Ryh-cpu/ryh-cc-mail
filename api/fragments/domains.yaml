@@ -356,6 +356,7 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsMember" } } } }
         "404": { description: "Benutzer ist kein aktives Mitglied der Organisation" }
+        "422": { description: "`invalid` | `not_shared` (persönliches Postfach)" }
     delete:
       x-permission: mailboxes.read
       x-feature: none
@@ -364,6 +365,7 @@ paths:
       summary: Mitglied entfernen (widerruft dessen App-Passwörter für dieses Postfach).
       responses:
         "204": { description: entfernt }
+        "422": { description: "`not_shared` (persönliches Postfach)" }
   /api/mail/mailboxes/{mailbox_id}/app-passwords:
     parameters: [ { $ref: "#/components/parameters/DomainsMailboxId" } ]
     get:

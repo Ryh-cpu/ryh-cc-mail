@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 import jwt
-from fastapi import Depends, FastAPI, File, Header, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Header, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from . import content as C
@@ -194,7 +194,8 @@ async def guard(req: Request, call_next):
     resp.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "no-referrer"
-    resp.headers["Cache-Control"] = "no-store"
+    if not (path.startswith("/brand/") and resp.status_code == 200):     # Logo: eigenes öffentliches Caching (org_logo_public)
+        resp.headers["Cache-Control"] = "no-store"
     return resp
 
 
@@ -461,7 +462,7 @@ def contacts_list(req: Request, q: str = "", tag: str = "", relationship: str = 
 
 
 @app.get("/api/contacts/suggest")
-def contacts_suggest(req: Request, q: str):
+def contacts_suggest(req: Request, q: str = Query(..., min_length=1, max_length=100)):
     c = ctx(req)
     need(c, "contacts.read")
     p = q.lower().replace("%", "").replace("_", "")[:100] + "%"

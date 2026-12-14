@@ -243,8 +243,6 @@ def test_brand_logo_public(su, api):
     err(anon().get(f"/brand/{a['org']}/logo.png"), 404, "not_found")             # beendete Organisation
 
 
-@pytest.mark.xfail(strict=True, reason="Abweichung: die Middleware app.guard überschreibt Cache-Control des Logos mit no-store; "
-                                       "Vertrag: 'unveränderlich zwischengespeichert' (Patch docs/patches/coverage-brand-logo-cache.patch)")
 def test_brand_logo_cacheable(su, api):
     a = new_org(su)
     assert api(a).put("/api/org/logo", files={"file": ("l.png", png(), "image/png")}).status_code == 200
@@ -281,8 +279,6 @@ def test_contacts_suggest(su, api, noperm):
     err(anon().get("/api/contacts/suggest", params={"q": "la"}), 401, "unauthenticated")
 
 
-@pytest.mark.xfail(strict=True, reason="Abweichung: q ist im Vertrag minLength 1 / maxLength 100, der Server nimmt '' (liefert dann "
-                                       "beliebige Kontakte) und überlange Werte an (Patch docs/patches/coverage-contacts-suggest-q.patch)")
 def test_contacts_suggest_q_bounds(su, api):
     a = new_org(su)
     contact(su, a["org"], "lan@example.org")
@@ -565,9 +561,6 @@ def test_mailbox_member_delete(su, api, noperm):
     assert r.status_code == 204 and e.c.get(f"/api/mail/mailboxes/{e.sid}/members").json()["items"] == []
 
 
-@pytest.mark.xfail(strict=True, reason="Vertragslücke: PUT/DELETE /api/mail/mailboxes/{id}/members/{user_id} liefern auf persönlichen "
-                                       "Postfächern 422 not_shared, dokumentiert ist das nur bei GET …/members "
-                                       "(Patch docs/patches/coverage-mailbox-members-not-shared.patch)")
 def test_mailbox_member_not_shared_documented(su, api):
     e = MailEnv(api, su)
     c = unrecorded(e.c)
@@ -691,10 +684,6 @@ def test_admin_support_ticket(su, api):
 
 
 # ===================================================================================================== Werkzeug der Vertragsprüfung
-@pytest.mark.xfail(strict=True, reason="Prüfwerkzeug: tests/contract/spec.py setzt Operationen aus Fragmenten ohne eigenes 'security' "
-                                       "(domains, webmail, saas, org, contacts …) auf security: [] (öffentlich), tools/apilib.js (Bündel) dagegen "
-                                       "auf die Sitzungspflicht des Kerns – 401 unauthenticated gilt dadurch als undokumentiert "
-                                       "(Patch docs/patches/coverage-contract-spec-security.patch)")
 def test_fragment_ops_401_documented(su, api):
     e = MailEnv(api, su)
     s1, _ = as_member(api, su, e.o, "sender")

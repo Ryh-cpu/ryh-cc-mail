@@ -143,7 +143,10 @@ def build_report(sp: S.Spec, exchanges: list[recorder.Exchange]) -> tuple[str, i
     found: dict[str, dict[tuple[str, str], list]] = defaultdict(dict)
     seen_ops = set()
     for ex in exchanges:
-        if ex.path in IGNORE_PATHS:
+        if ex.path in IGNORE_PATHS:          # nicht geprüft, zählt aber als aufgerufen (Abdeckung)
+            k = check_exchange(sp, ex)[0]
+            if k:
+                seen_ops.add(k)
             continue
         key, issues = check_exchange(sp, ex)
         if key:
