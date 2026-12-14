@@ -852,6 +852,8 @@ components:
         updated_by: { type: [string, "null"] }
         created_at: { type: string, format: date-time }
         orgs: { type: integer, description: "zugewiesene, nicht beendete Organisationen" }
+        visibility: { type: string, enum: [public, private, individual], description: "ab 2.4.0, gesetzt über /api/admin/controlling/sales/plans/{plan_id}" }
+        bookable: { type: boolean, const: false, description: "ab 2.4.0, immer false (keine Buchung)" }
     AdminPlanInput:
       type: object
       additionalProperties: false

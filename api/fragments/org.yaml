@@ -536,6 +536,19 @@ components:
             request_id: { type: string, format: uuid }
             plan_id: { type: string }
             requested_at: { type: string, format: date-time }
+        price:
+          type: [object, "null"]
+          description: >-
+            Ab Vertrag 2.4.0. Preis des Tarifs bzw. der individuellen Vereinbarung – nur, wenn die heute gültige Preisversion
+            vom Betreiber ausdrücklich freigegeben wurde, sonst null. Betrag ganzzahlig in der kleinsten Einheit der Währung.
+            Keine Buchung, keine Zahlung über die App.
+          properties:
+            source: { type: string, enum: [plan, agreement] }
+            amount_minor: { type: integer, minimum: 0 }
+            currency: { type: string, pattern: "^[A-Z]{3}$" }
+            minor_units: { type: integer, minimum: 0, maximum: 4 }
+            billing_interval: { type: string, enum: [month, year] }
+            valid_from: { type: string, format: date }
     OrgUsageMonth:
       type: object
       properties:

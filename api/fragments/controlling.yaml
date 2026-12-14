@@ -1,0 +1,997 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment Controlling (Betreiberkonsole)
+  version: 1.0.0-controlling
+  description: |
+    Verbrauchs- und Kostencontrolling je Organisation für die Betreiberkonsole (`/admin/controlling` der Web-App), ab Vertrag 2.4.0.
+    Fachliche Regeln (Rundung, Umlage, Preiswechsel im Monat, Währungen): docs/CONTROLLING.md. Oberfläche: docs/lovable/ccm6-controlling.md.
+
+    Zugriff (wie `/api/admin/*`, siehe Fragment admin)
+    - Kein Betreiber (auch ohne Sitzung) → 404 `not_found`. Ohne MFA-Anmeldung → 403 `mfa_required`.
+    - **Verbrauch** (`usage`, `usage/{org_id}`), **Warnungen lesen** (ohne Art `unprofitable`) und **Währungen**: alle drei
+      Betreiberrollen (`x-permission: operator`).
+    - **Kosten, Umsätze, Margen, Einkaufs-/Verkaufspreise, Wechselkurse, Anbieterrechnungen, Einstellungen**: nur
+      `operator_admin` (`x-permission: operator_admin`), auch lesend. Andere Rollen → 403 `forbidden`.
+    - Jede schreibende Aktion verlangt `reason` (5–500 Zeichen) und wird im Betreiberprotokoll festgehalten (Art, Version,
+      Betreiber, Grund – ohne Beträge). Kein Eintrag im Protokoll der Organisation.
+
+    Geld und Einheiten
+    - Beträge immer ganzzahlig: `amount_minor` = kleinste Einheit der Währung (EUR-Cent, VND ganze Dong; `minor_units` nennt die
+      Nachkommastellen), Einkaufs-Stückpreise `unit_price_micros` = Millionstel der Währungseinheit. Wechselkurse als
+      Dezimal-String (`"1.0850"` = 1 base = 1,085 quote). Nie Gleitkommazahlen.
+    - Berichte in der Berichtswährung (`report_currency`, Standard EUR, einstellbar). Rundung je Berichtszeile
+      (Organisation × Kostenart × Dimension) kaufmännisch auf die kleinste Einheit; Summen sind Summen gerundeter Zeilen.
+    - Prozente in Basispunkten (`margin_bp` 1234 = 12,34 %).
+
+    Versioniert, nie überschrieben: Einkaufspreise, Wechselkurse, Einstellungen/Schwellen, Verkaufspreise und Vereinbarungen
+    werden nur ergänzt (neue Version mit `valid_from`). Ein Preiswechsel mitten im Monat wirkt tagesanteilig.
+
+    Verkauf: Tarife/Zusatzpakete haben `visibility` (`public` | `private` | `individual`) und `bookable` (immer `false` – keine
+    öffentliche Buchung, keine Zahlungsabwicklung). Mandanten sehen einen Preis erst, wenn die gültige Preisversion freigegeben
+    ist (`POST …/release`, Bestätigung `RELEASE <price_id>`); dann additiv in `GET /api/org/plan` → `price`.
+
+    Fehlercodes dieses Strangs
+    | Code | Status | Bedeutung |
+    |---|---|---|
+    | `not_found` | 404 | kein Betreiber, oder Organisation/Tarif/Preis/Rechnung/Warnung unbekannt |
+    | `mfa_required` | 403 | Sitzung ohne MFA-Nachweis |
+    | `forbidden` | 403 | Rolle darf Kosten/Preise nicht sehen bzw. nicht schreiben |
+    | `invalid` | 422 | Eingabe ungültig, `details.fields.<feld>` = `invalid` \| `required` \| `unknown` \| `not_allowed` |
+    | `confirm_mismatch` | 409 | Freigabe ohne korrekte Bestätigung, `details.expected` |
+    | `invalid_state` | 409 | bereits freigegeben/storniert, Warnung nicht offen, Monat eingefroren |
+    | `append_only` | 409 | versionierte Daten können nicht geändert/gelöscht werden |
+paths:
+  /api/admin/controlling/usage:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Verbrauch aller Organisationen in einem Monat (Standard laufender Monat). Ohne Kosten/Preise.
+      parameters:
+        - $ref: "#/components/parameters/CtlMonth"
+        - $ref: "#/components/parameters/CtlOrgFilter"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [month, items]
+                properties:
+                  month: { type: string }
+                  items: { type: array, items: { $ref: "#/components/schemas/CtlUsageRow" } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/usage/{org_id}:
+    parameters: [ { $ref: "#/components/parameters/CtlOrgId" } ]
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Verbrauchsverlauf einer Organisation (Monate, neueste zuerst) und Tageswerte der letzten 30 Tage.
+      parameters:
+        - { in: query, name: months, schema: { type: integer, minimum: 1, maximum: 24, default: 12 } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [org_id, months, daily]
+                properties:
+                  org_id: { type: string }
+                  months: { type: array, items: { $ref: "#/components/schemas/CtlUsageRow" } }
+                  daily:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        day: { type: string }
+                        metrics: { type: object, additionalProperties: { type: integer } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/currencies:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Bekannte Währungen (ISO 4217, Nachkommastellen) und aktuelle Berichtswährung.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, report_currency]
+                properties:
+                  report_currency: { type: string }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code: { type: string, pattern: "^[A-Z]{3}$" }
+                        minor_units: { type: integer }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+
+  /api/admin/controlling/alerts:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: |
+        Warnungen (höchstens 500, zuletzt gesehen zuerst). Art `unprofitable` sieht nur operator_admin. Status `open`
+        (Standard), `acknowledged`, `closed`, `active` (offen + bestätigt) oder `all`.
+      parameters:
+        - { in: query, name: status, schema: { type: string, enum: [open, acknowledged, closed, active, all], default: open } }
+        - { in: query, name: kind, schema: { type: string, enum: [unprofitable, increase, quota] } }
+        - $ref: "#/components/parameters/CtlOrgFilter"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/CtlAlert" } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/alerts/{alert_id}/acknowledge:
+    parameters: [ { $ref: "#/components/parameters/CtlAlertId" } ]
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Offene Warnung bestätigen (bleibt sichtbar, wird nicht erneut gemeldet, bis sie geschlossen ist).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CtlReasonOnly" } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CtlAlert" } } } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "409": { $ref: "#/components/responses/CtlConflict" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/alerts/{alert_id}/close:
+    parameters: [ { $ref: "#/components/parameters/CtlAlertId" } ]
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: |
+        Warnung schließen (Grund = Abschlussvermerk). Für denselben Zeitraum wird sie nicht erneut angelegt; tritt der Fall in
+        einem späteren Zeitraum wieder auf, entsteht eine neue Warnung.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CtlReasonOnly" } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CtlAlert" } } } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "409": { $ref: "#/components/responses/CtlConflict" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/collect:
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: |
+        Verbrauch einer Organisation sofort berechnen (sonst stündlich durch den Worker): offene Vormonate abschließen und
+        einfrieren, laufenden Monat fortschreiben, Kontingent-/Anstiegswarnungen prüfen. Idempotent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason, org_id]
+              properties:
+                reason: { $ref: "#/components/schemas/CtlReasonText" }
+                org_id: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  org_id: { type: string }
+                  changed: { type: integer, description: geänderte Verbrauchszeilen }
+                  frozen_months: { type: array, items: { type: string } }
+                  alerts: { type: integer, description: neu angelegte Warnungen }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/report:
+    get:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: |
+        Kosten- und Ergebnisrechnung eines Monats (Standard laufender Monat) je Organisation, Tarif und Kostenart: geschätzte
+        direkte Kosten + Umlage, Umsatz (`revenue_status` `calculated` = kalkulatorisch, Preis nicht freigegeben; `none` = kein
+        Preis), Deckungsbeitrag, Marge, tatsächliche Anbieterkosten und Abweichung. Bei jedem Abruf neu berechnet.
+      parameters:
+        - $ref: "#/components/parameters/CtlMonth"
+        - $ref: "#/components/parameters/CtlOrgFilter"
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CtlReport" } } } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/report.csv:
+    get:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: |
+        Wie `report` als CSV (UTF-8 mit BOM): je Organisation eine Summenzeile und eine Zeile je Kostenart. Texte mit führendem
+        `=`, `+`, `-`, `@` werden mit `'` entschärft (keine Formel-Injection); Zahlen bleiben Zahlen.
+      parameters:
+        - $ref: "#/components/parameters/CtlMonth"
+        - $ref: "#/components/parameters/CtlOrgFilter"
+      responses:
+        "200": { content: { text/csv: { schema: { type: string } } } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/cost-prices:
+    get:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Alle Einkaufspreis-Versionen (`current` = heute gültige Version je Kostenart und Dimension).
+      parameters:
+        - { in: query, name: cost_type, schema: { $ref: "#/components/schemas/CtlCostType" } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/CtlCostPrice" } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: |
+        Neue Einkaufspreis-Version anlegen (nie überschreiben). `payment` verlangt `percent_bp` (+ Fixbetrag je Zahlung in
+        `unit_price_micros`); `infrastructure_month`/`other_month` verlangen `allocation` (`direct` zusätzlich `org_id`).
+        `dimension`: KI-Modell (z. B. `claude-sonnet-5-5`) bzw. frei wählbarer Name der Fix-/sonstigen Kosten.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CtlCostPriceInput" } } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/CtlCostPrice" } } } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/fx-rates:
+    get:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Alle Wechselkurs-Versionen. Fehlt ein direkter Kurs, wird der Kehrwert der Gegenrichtung verwendet.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/CtlFxRate" } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Neuen Wechselkurs ab `valid_from` erfassen (1 `base` = `rate` `quote`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason, base, quote, rate, valid_from]
+              properties:
+                reason: { $ref: "#/components/schemas/CtlReasonText" }
+                base: { type: string, pattern: "^[A-Z]{3}$" }
+                quote: { type: string, pattern: "^[A-Z]{3}$" }
+                rate: { type: string, pattern: "^[0-9]{1,12}(\\.[0-9]{1,12})?$" }
+                valid_from: { type: string, format: date }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/CtlFxRate" } } } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/config:
+    get:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Wirksame Einstellungen und Schwellen sowie ihr vollständiger Verlauf.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [effective, history]
+                properties:
+                  effective:
+                    type: object
+                    properties:
+                      report_currency: { type: string }
+                      ai_default_model: { type: string }
+                      threshold_unprofitable: { type: object }
+                      threshold_increase: { type: object }
+                      threshold_quota: { type: object }
+                  history: { type: array, items: { $ref: "#/components/schemas/CtlConfigEntry" } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+
+  /api/admin/controlling/config/{key}:
+    parameters:
+      - in: path
+        name: key
+        required: true
+        schema: { type: string, enum: [report_currency, ai_default_model, threshold_unprofitable, threshold_increase, threshold_quota] }
+    put:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: |
+        Neue Version einer Einstellung (ab `valid_from`, Standard sofort). Schwellen-Objekte werden mit dem aktuellen Wert
+        zusammengeführt (nur genannte Schlüssel ändern sich).
+        `report_currency`: ISO-Code. `ai_default_model`: Modell für Organisationen ohne eigene Wahl.
+        `threshold_unprofitable`: `min_contribution_minor` (Deckungsbeitrag darunter → Warnung, Standard 0), `min_margin_bp`
+        (optional), `include_zero_revenue` (auch ohne Umsatz, z. B. Pilot; Standard true).
+        `threshold_increase`: `factor_bp` (30000 = 3-fach), `window_days`, `window_months`, `min_quantity`, `metrics`.
+        `threshold_quota`: `warn_bp` (8000 = ab 80 % des Kontingents).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason, value]
+              properties:
+                reason: { $ref: "#/components/schemas/CtlReasonText" }
+                value: { type: [string, object] }
+                valid_from: { type: string, format: date }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CtlConfigEntry" } } } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/sales:
+    get:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Verkaufsseite – Tarife und Zusatzpakete mit enthaltenen Kontingenten, Sichtbarkeit und allen Preisversionen.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plans, addons]
+                properties:
+                  plans:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        plan_id: { type: string }
+                        name: { type: string }
+                        active: { type: boolean }
+                        visibility: { $ref: "#/components/schemas/CtlVisibility" }
+                        bookable: { type: boolean, const: false }
+                        version: { type: integer }
+                        included: { type: object, description: "enthaltene Kontingente = Tarifgrenzen und Funktionen (wie /api/admin/plans)" }
+                        orgs: { type: integer }
+                        prices: { type: array, items: { $ref: "#/components/schemas/CtlSalePrice" } }
+                  addons:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        addon_id: { type: string }
+                        name: { type: object }
+                        active: { type: boolean }
+                        visibility: { $ref: "#/components/schemas/CtlVisibility" }
+                        bookable: { type: boolean, const: false }
+                        prices: { type: array, items: { $ref: "#/components/schemas/CtlSalePrice" } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+
+  /api/admin/controlling/sales/plans/{plan_id}:
+    parameters: [ { $ref: "#/components/parameters/CtlPlanId" } ]
+    put:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Sichtbarkeit eines Tarifs setzen. `bookable` ist nur als `false` erlaubt (sonst 422 `not_allowed`).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CtlVisibilityInput" } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CtlVisibilityResult" } } } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/sales/plans/{plan_id}/prices:
+    parameters: [ { $ref: "#/components/parameters/CtlPlanId" } ]
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Neue Preisversion eines Tarifs (Währung, Region `*`/ISO-Land/Kennung, Intervall). Nicht freigegeben.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CtlSalePriceInput" } } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/CtlSalePrice" } } } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/sales/addons/{addon_id}:
+    parameters: [ { $ref: "#/components/parameters/CtlAddonId" } ]
+    put:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Sichtbarkeit eines Zusatzpakets setzen (`bookable` nur `false`).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CtlVisibilityInput" } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CtlVisibilityResult" } } } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/sales/addons/{addon_id}/prices:
+    parameters: [ { $ref: "#/components/parameters/CtlAddonId" } ]
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Neue Preisversion eines Zusatzpakets. Nicht freigegeben.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CtlSalePriceInput" } } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/CtlSalePrice" } } } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/sales/prices/{kind}/{price_id}/release:
+    parameters:
+      - { in: path, name: kind, required: true, schema: { type: string, enum: [plan, addon, agreement] } }
+      - { in: path, name: price_id, required: true, schema: { type: integer, minimum: 1 }, description: "price_id bzw. agreement_id" }
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: |
+        Preisversion bzw. Vereinbarung für Mandanten freigeben (endgültig). `confirm` muss exakt `RELEASE <price_id>` lauten,
+        sonst 409 `confirm_mismatch`. Bereits freigegeben → 409 `invalid_state`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason, confirm]
+              properties:
+                reason: { $ref: "#/components/schemas/CtlReasonText" }
+                confirm: { type: string }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CtlSalePrice" } } } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "409": { $ref: "#/components/responses/CtlConflict" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/sales/agreements:
+    get:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Individuelle Preisvereinbarungen (alle Versionen) und Preisprofile (Region/Währung) der Organisationen.
+      parameters:
+        - $ref: "#/components/parameters/CtlOrgFilter"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, pricing]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/CtlSalePrice" } }
+                  pricing: { type: array, items: { $ref: "#/components/schemas/CtlOrgPricing" } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: |
+        Neue Version einer individuellen Vereinbarung (ersetzt ab `valid_from` den Tarifpreis; Betrag 0 möglich, z. B. Pilot).
+        `active: false` beendet die Vereinbarung ab `valid_from`. Individuelle Kontingente weiterhin über
+        `PATCH /api/admin/orgs/{org_id}/limits` und Funktions-Overrides. Nicht freigegeben.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason, org_id, valid_from]
+              properties:
+                reason: { $ref: "#/components/schemas/CtlReasonText" }
+                org_id: { type: string }
+                plan_id: { type: [string, "null"], description: "Bezugstarif (nur Information)" }
+                active: { type: boolean, default: true }
+                currency: { type: string, pattern: "^[A-Z]{3}$" }
+                billing_interval: { type: string, enum: [month, year] }
+                amount_minor: { type: integer, minimum: 0 }
+                valid_from: { type: string, format: date }
+                note: { type: [string, "null"], maxLength: 500 }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/CtlSalePrice" } } } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/orgs/{org_id}/pricing:
+    parameters: [ { $ref: "#/components/parameters/CtlOrgId" } ]
+    put:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Preisprofil einer Organisation – Region (Auswahl regionaler Preisversionen, sonst `*`) und Währung (sonst Berichtswährung).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason, region]
+              properties:
+                reason: { $ref: "#/components/schemas/CtlReasonText" }
+                region: { type: string, pattern: "^(\\*|[A-Z]{2}|[a-z][a-z0-9_-]{1,29})$" }
+                currency: { type: [string, "null"], pattern: "^[A-Z]{3}$" }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CtlOrgPricing" } } } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/provider-invoices:
+    get:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Erfasste Anbieterrechnungen (tatsächliche Kosten), optional überlappend mit einem Monat bzw. einer Organisation.
+      parameters:
+        - $ref: "#/components/parameters/CtlMonth"
+        - $ref: "#/components/parameters/CtlOrgFilter"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/CtlInvoice" } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: |
+        Anbieterrechnung erfassen: Zeitraum (höchstens 400 Tage, wird tagesanteilig auf Monate verteilt), Betrag, Währung,
+        Kostenart, Zuordnung `direct` (mit `org_id`) oder Verteilschlüssel `equal`/`storage`/`sending`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason, provider, period_start, period_end, amount_minor, currency, cost_type, allocation]
+              properties:
+                reason: { $ref: "#/components/schemas/CtlReasonText" }
+                provider: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9 ._&-]{0,59}$" }
+                reference: { type: [string, "null"], maxLength: 100 }
+                period_start: { type: string, format: date }
+                period_end: { type: string, format: date }
+                amount_minor: { type: integer, minimum: 0 }
+                currency: { type: string, pattern: "^[A-Z]{3}$" }
+                cost_type: { $ref: "#/components/schemas/CtlCostType" }
+                allocation: { type: string, enum: [direct, equal, storage, sending] }
+                org_id: { type: [string, "null"] }
+                note: { type: [string, "null"], maxLength: 500 }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/CtlInvoice" } } } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+  /api/admin/controlling/provider-invoices/{invoice_id}/void:
+    parameters:
+      - { in: path, name: invoice_id, required: true, schema: { type: string, format: uuid } }
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Erfasste Rechnung stornieren (bleibt sichtbar, zählt nicht mehr). Bereits storniert → 409 `invalid_state`.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CtlReasonOnly" } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CtlInvoice" } } } }
+        "403": { $ref: "#/components/responses/CtlForbidden" }
+        "404": { $ref: "#/components/responses/CtlNotFound" }
+        "409": { $ref: "#/components/responses/CtlConflict" }
+        "422": { $ref: "#/components/responses/CtlInvalid" }
+
+components:
+  parameters:
+    CtlMonth: { in: query, name: month, schema: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" }, description: "Monat JJJJ-MM (Standard: laufender Monat, UTC)" }
+    CtlOrgFilter: { in: query, name: org_id, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{1,39}$" } }
+    CtlOrgId: { in: path, name: org_id, required: true, schema: { type: string } }
+    CtlPlanId: { in: path, name: plan_id, required: true, schema: { type: string } }
+    CtlAddonId: { in: path, name: addon_id, required: true, schema: { type: string } }
+    CtlAlertId: { in: path, name: alert_id, required: true, schema: { type: string, format: uuid } }
+  responses:
+    CtlNotFound:
+      description: "`not_found` – kein Betreiber oder Objekt unbekannt"
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } }
+    CtlForbidden:
+      description: "`mfa_required` oder `forbidden` (Rolle sieht keine Kosten/Preise bzw. darf nicht schreiben)"
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } }
+    CtlInvalid:
+      description: "`invalid`, `details.fields`"
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } }
+    CtlConflict:
+      description: "`confirm_mismatch` (`details.expected`), `invalid_state` (`details.reason`/`details.status`), `append_only`"
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } }
+  schemas:
+    CtlReasonText: { type: string, minLength: 5, maxLength: 500, description: "Pflichtgrund, nur im Betreiberprotokoll sichtbar" }
+    CtlReasonOnly:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { $ref: "#/components/schemas/CtlReasonText" }
+    CtlVisibility: { type: string, enum: [public, private, individual] }
+    CtlCostType:
+      type: string
+      enum: [storage_gb_month, mail_regular_1000, mail_marketing_1000, mail_system_1000, mail_received_1000, ai_tokens_in_1m,
+             ai_tokens_out_1m, translation_tokens_1m, domain_month, mailbox_month, payment, infrastructure_month, other_month]
+      description: |
+        Einheit steckt im Namen: je GB-Monat (10^9 Byte), je 1000 Mails, je 1 Mio. Tokens, je Domain/Postfach und Monat,
+        `payment` (Prozent vom Umsatz + Fixbetrag je Monatszahlung), Fix-/sonstige Kosten je Monat (mit Verteilschlüssel).
+        Marketing/System ohne eigenen Preis → Preis für regulären Versand.
+    CtlUsageRow:
+      type: object
+      properties:
+        org_id: { type: string }
+        display_name: { type: string }
+        plan_id: { type: [string, "null"] }
+        month: { type: string }
+        frozen: { type: boolean, description: "Monat abgeschlossen und eingefroren" }
+        computed_at: { type: [string, "null"] }
+        metrics:
+          type: object
+          description: |
+            Kennzahl → { quantity, source }. Kennzahlen: members, mailboxes, domains_sending, domains_mail, contacts,
+            storage_total_bytes, storage_attachments_bytes, storage_media_bytes, storage_mailboxes_bytes, attachments_count,
+            media_count, attachments_added_count, attachments_added_bytes, emails_sent_regular, emails_sent_marketing,
+            emails_system_automation, emails_system_event, emails_system_other, emails_received, automation_runs, event_mailings,
+            ai_requests, ai_tokens_in, ai_tokens_out, translation_tokens, migration_bytes, migration_messages, tracking_events,
+            delivery_events. Bestände nur im laufenden Monat (eingefroren mit dem letzten Stand).
+            source: ledger | db | ai_usage | mailserver | partial (Teil nicht messbar) | unavailable (nicht messbar, 0 – nie geschätzt).
+          additionalProperties:
+            type: object
+            properties:
+              quantity: { type: integer }
+              source: { type: string, enum: [ledger, db, ai_usage, mailserver, partial, unavailable] }
+        ai_features:
+          type: object
+          description: KI je Funktion (compose, translate, …)
+          additionalProperties:
+            type: object
+            properties:
+              requests: { type: integer }
+              tokens_in: { type: integer }
+              tokens_out: { type: integer }
+    CtlAlert:
+      type: object
+      properties:
+        alert_id: { type: string, format: uuid }
+        org_id: { type: string }
+        display_name: { type: [string, "null"] }
+        kind: { type: string, enum: [unprofitable, increase, quota] }
+        metric: { type: string, description: "Kennzahl (quota: members|contacts|storage_bytes|emails_month; increase: Kennzahl bzw. <kennzahl>@month)" }
+        period: { type: string, description: "JJJJ-MM oder JJJJ-MM-TT" }
+        status: { type: string, enum: [open, acknowledged, closed] }
+        details: { type: object, description: "Messwerte; bei unprofitable Beträge (nur operator_admin)" }
+        count: { type: integer, description: "wie oft erkannt" }
+        first_seen: { type: string }
+        last_seen: { type: string }
+        acknowledged_by: { type: [string, "null"] }
+        acknowledged_at: { type: [string, "null"] }
+        closed_by: { type: [string, "null"] }
+        closed_at: { type: [string, "null"] }
+    CtlReport:
+      type: object
+      required: [month, report_currency, orgs, totals]
+      properties:
+        month: { type: string }
+        report_currency: { type: string }
+        minor_units: { type: integer }
+        running: { type: boolean, description: "laufender Monat (Werte vorläufig)" }
+        all_frozen: { type: boolean }
+        fx_date: { type: string, description: "Stichtag der Wechselkurse (Monatsende bzw. heute)" }
+        days: { type: integer }
+        generated_at: { type: string }
+        orgs:
+          type: array
+          items:
+            type: object
+            properties:
+              org_id: { type: string }
+              display_name: { type: string }
+              plan_id: { type: [string, "null"] }
+              revenue_minor: { type: integer }
+              revenue_status: { type: string, enum: [none, calculated, released] }
+              revenue_sources: { type: array, items: { type: string, enum: [agreement, plan, addon] } }
+              estimated_cost_minor: { type: integer }
+              contribution_minor: { type: integer }
+              margin_bp: { type: [integer, "null"] }
+              actual_cost_minor: { type: [integer, "null"] }
+              actual_contribution_minor: { type: [integer, "null"] }
+              deviation_minor: { type: [integer, "null"], description: "tatsächlich minus geschätzt" }
+              deviation_bp: { type: [integer, "null"] }
+              costs:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    cost_type: { $ref: "#/components/schemas/CtlCostType" }
+                    dimension: { type: string }
+                    quantity: { type: [integer, "null"] }
+                    estimated_minor: { type: integer }
+                    actual_minor: { type: [integer, "null"] }
+        plans:
+          type: array
+          items:
+            type: object
+            properties:
+              plan_id: { type: [string, "null"] }
+              orgs: { type: integer }
+              revenue_minor: { type: integer }
+              estimated_cost_minor: { type: integer }
+              contribution_minor: { type: integer }
+              margin_bp: { type: [integer, "null"] }
+              actual_cost_minor: { type: [integer, "null"] }
+              calculated: { type: boolean }
+        cost_types:
+          type: array
+          items:
+            type: object
+            properties:
+              cost_type: { $ref: "#/components/schemas/CtlCostType" }
+              estimated_minor: { type: integer }
+              actual_minor: { type: [integer, "null"] }
+              deviation_minor: { type: [integer, "null"] }
+        totals:
+          type: object
+          properties:
+            orgs: { type: integer }
+            revenue_minor: { type: integer }
+            estimated_cost_minor: { type: integer }
+            contribution_minor: { type: integer }
+            margin_bp: { type: [integer, "null"] }
+            actual_cost_minor: { type: [integer, "null"] }
+            calculated: { type: boolean }
+        unallocated:
+          type: object
+          description: "Kosten ohne Organisation im Monat (z. B. direkt zugeordnete Organisation ohne Erfassung)"
+          properties:
+            estimated_minor: { type: integer }
+            actual_minor: { type: integer }
+        warnings:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: string, enum: [price_missing, fx_missing] }
+              cost_type: { type: string }
+              currency: { type: string }
+    CtlCostPrice:
+      type: object
+      properties:
+        price_id: { type: integer }
+        cost_type: { $ref: "#/components/schemas/CtlCostType" }
+        dimension: { type: string }
+        currency: { type: string }
+        unit_price_micros: { type: integer }
+        percent_bp: { type: [integer, "null"] }
+        allocation: { type: [string, "null"], enum: [equal, storage, sending, direct, null] }
+        org_id: { type: [string, "null"] }
+        label: { type: [string, "null"] }
+        valid_from: { type: string }
+        created_by: { type: string }
+        reason: { type: string }
+        created_at: { type: string }
+        current: { type: boolean }
+    CtlCostPriceInput:
+      type: object
+      additionalProperties: false
+      required: [reason, cost_type, currency, unit_price_micros, valid_from]
+      properties:
+        reason: { $ref: "#/components/schemas/CtlReasonText" }
+        cost_type: { $ref: "#/components/schemas/CtlCostType" }
+        dimension: { type: string, pattern: "^([a-z0-9][a-z0-9._-]{0,59})?$" }
+        currency: { type: string, pattern: "^[A-Z]{3}$" }
+        unit_price_micros: { type: integer, minimum: 0 }
+        percent_bp: { type: [integer, "null"], minimum: 0, maximum: 10000 }
+        allocation: { type: [string, "null"], enum: [equal, storage, sending, direct, null] }
+        org_id: { type: [string, "null"] }
+        label: { type: [string, "null"], maxLength: 120 }
+        valid_from: { type: string, format: date }
+    CtlFxRate:
+      type: object
+      properties:
+        rate_id: { type: integer }
+        base: { type: string }
+        quote: { type: string }
+        rate: { type: string, description: Dezimalzahl als Text }
+        valid_from: { type: string }
+        created_by: { type: string }
+        reason: { type: string }
+        created_at: { type: string }
+    CtlConfigEntry:
+      type: object
+      properties:
+        id: { type: integer }
+        key: { type: string }
+        value: { type: [string, object] }
+        valid_from: { type: string }
+        created_by: { type: string }
+        reason: { type: string }
+        created_at: { type: string }
+    CtlVisibilityInput:
+      type: object
+      additionalProperties: false
+      required: [reason, visibility]
+      properties:
+        reason: { $ref: "#/components/schemas/CtlReasonText" }
+        visibility: { $ref: "#/components/schemas/CtlVisibility" }
+        bookable: { type: boolean, const: false }
+    CtlVisibilityResult:
+      type: object
+      properties:
+        plan_id: { type: string }
+        addon_id: { type: string }
+        visibility: { $ref: "#/components/schemas/CtlVisibility" }
+        bookable: { type: boolean, const: false }
+    CtlSalePriceInput:
+      type: object
+      additionalProperties: false
+      required: [reason, currency, billing_interval, amount_minor, valid_from]
+      properties:
+        reason: { $ref: "#/components/schemas/CtlReasonText" }
+        currency: { type: string, pattern: "^[A-Z]{3}$" }
+        region: { type: string, pattern: "^(\\*|[A-Z]{2}|[a-z][a-z0-9_-]{1,29})$", default: "*" }
+        billing_interval: { type: string, enum: [month, year] }
+        amount_minor: { type: integer, minimum: 0 }
+        valid_from: { type: string, format: date }
+    CtlSalePrice:
+      type: object
+      description: "Preisversion (kind plan|addon) bzw. individuelle Vereinbarung (kind agreement, price_id = agreement_id)"
+      properties:
+        kind: { type: string, enum: [plan, addon, agreement] }
+        price_id: { type: integer }
+        agreement_id: { type: integer }
+        plan_id: { type: [string, "null"] }
+        plan_version: { type: integer }
+        addon_id: { type: string }
+        org_id: { type: string }
+        active: { type: boolean }
+        currency: { type: [string, "null"] }
+        minor_units: { type: [integer, "null"] }
+        region: { type: string }
+        billing_interval: { type: [string, "null"], enum: [month, year, null] }
+        amount_minor: { type: [integer, "null"] }
+        valid_from: { type: string }
+        note: { type: [string, "null"] }
+        released: { type: boolean }
+        released_at: { type: [string, "null"] }
+        released_by: { type: [string, "null"] }
+        created_by: { type: string }
+        reason: { type: string }
+        created_at: { type: string }
+    CtlOrgPricing:
+      type: object
+      properties:
+        org_id: { type: string }
+        region: { type: string }
+        currency: { type: [string, "null"] }
+        updated_by: { type: string }
+        updated_at: { type: string }
+    CtlInvoice:
+      type: object
+      properties:
+        invoice_id: { type: string, format: uuid }
+        provider: { type: string }
+        reference: { type: [string, "null"] }
+        period_start: { type: string }
+        period_end: { type: string }
+        amount_minor: { type: integer }
+        currency: { type: string }
+        minor_units: { type: integer }
+        cost_type: { $ref: "#/components/schemas/CtlCostType" }
+        allocation: { type: string, enum: [direct, equal, storage, sending] }
+        org_id: { type: [string, "null"] }
+        note: { type: [string, "null"] }
+        created_by: { type: string }
+        reason: { type: string }
+        created_at: { type: string }
+        voided: { type: boolean }
+        voided_at: { type: [string, "null"] }
+        voided_by: { type: [string, "null"] }
+        void_reason: { type: [string, "null"] }
