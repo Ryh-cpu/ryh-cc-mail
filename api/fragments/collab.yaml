@@ -82,6 +82,9 @@ info:
 paths:
   /api/collab/members:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [collab]
       summary: Aktive Mitglieder für Erwähnungsauswahl und Zuweisung (alle Rollen; ohne E-Mail-Adressen).
       responses:
@@ -89,11 +92,17 @@ paths:
 
   /api/collab/settings:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [collab]
       summary: Freigabeeinstellungen und Kennwerte (Polling, Sperrdauer, Bearbeitungsfenster). Alle Rollen.
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabSettings" } } } }
     put:
+      x-permission: org.settings
+      x-feature: none
+      x-gates: []
       tags: [collab]
       summary: Freigabeeinstellungen ändern (org.settings). Nur gesendete Felder ändern sich.
       requestBody:
@@ -112,6 +121,9 @@ paths:
 
   /api/collab/summary:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [collab]
       summary: Zähler für Navigation und Glocke.
       responses:
@@ -119,6 +131,10 @@ paths:
 
   /api/collab/items:
     get:
+      x-permission: session
+      x-permission-conditional: [inbox.read, messages.read]
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [collab]
       summary: Arbeitslisten („Mir zugewiesen“, „Nicht zugewiesen“, nach Status).
       parameters:
@@ -141,6 +157,10 @@ paths:
       - { name: kind, in: path, required: true, schema: { type: string, enum: [conversation, message, mailbox_thread] } }
       - { name: item_id, in: path, required: true, schema: { type: string } }
     get:
+      x-permission: session
+      x-permission-conditional: [inbox.read, messages.read]
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [collab]
       summary: Zusammenarbeitszustand eines Elements (Status, Zuweisung, Kommentaranzahl, offene Freigabe).
       responses:
@@ -152,6 +172,10 @@ paths:
       - { name: kind, in: path, required: true, schema: { type: string } }
       - { name: item_id, in: path, required: true, schema: { type: string } }
     put:
+      x-permission: collab.assign
+      x-permission-conditional: [inbox.read, messages.read]
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [collab]
       summary: Zuweisen (aktives Mitglied) oder Zuweisung aufheben (null). Recht collab.assign. Benachrichtigt die neue Person.
       requestBody: { content: { application/json: { schema: { type: object, required: [assignee_id], properties: { assignee_id: { type: [string, "null"], format: uuid } } } } } }
@@ -166,6 +190,10 @@ paths:
       - { name: kind, in: path, required: true, schema: { type: string } }
       - { name: item_id, in: path, required: true, schema: { type: string } }
     put:
+      x-permission: collab.assign
+      x-permission-conditional: [inbox.read, messages.read]
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [collab]
       summary: Bearbeitungsstatus setzen. Recht collab.assign. Alias-Pfad …/status und Alias-Feld `status` werden angenommen.
       requestBody: { content: { application/json: { schema: { type: object, required: [state], properties: { state: { type: string, enum: [open, in_progress, waiting, done] } } } } } }
@@ -178,6 +206,10 @@ paths:
       - { name: kind, in: path, required: true, schema: { type: string, enum: [conversation] } }
       - { name: item_id, in: path, required: true, schema: { type: string } }
     put:
+      x-permission: session
+      x-permission-conditional: [inbox.read, messages.read]
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [collab]
       summary: Persönlicher Stern (nur conversation, alle Rollen mit Leserecht).
       requestBody: { content: { application/json: { schema: { type: object, required: [starred], properties: { starred: { type: boolean } } } } } }
@@ -190,6 +222,10 @@ paths:
       - { name: kind, in: path, required: true, schema: { type: string, enum: [conversation] } }
       - { name: item_id, in: path, required: true, schema: { type: string } }
     put:
+      x-permission: collab.assign
+      x-permission-conditional: [inbox.read, messages.read]
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [collab]
       summary: Org-Schlagwörter setzen (ersetzt die Liste; max. 20, je 1–40 Zeichen, ohne Komma; doppelte ohne Groß/Klein entfernt). Recht collab.assign.
       requestBody: { content: { application/json: { schema: { type: object, required: [tags], properties: { tags: { type: array, maxItems: 20, items: { type: string, maxLength: 40 } } } } } } }
@@ -202,6 +238,10 @@ paths:
       - { name: kind, in: path, required: true, schema: { type: string, enum: [conversation] } }
       - { name: item_id, in: path, required: true, schema: { type: string } }
     put:
+      x-permission: session
+      x-permission-conditional: [inbox.read, messages.read]
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [collab]
       summary: Persönlich zurückstellen bis snoozed_until (Zukunft, höchstens 366 Tage, mit Zeitzone) oder null = zurückholen.
       requestBody: { content: { application/json: { schema: { type: object, required: [snoozed_until], properties: { snoozed_until: { type: [string, "null"], format: date-time } } } } } }
@@ -214,6 +254,10 @@ paths:
       - { name: kind, in: path, required: true, schema: { type: string, enum: [message] } }
       - { name: item_id, in: path, required: true, schema: { type: string, format: uuid } }
     post:
+      x-permission: [messages.read, messages.send]
+      x-permission-conditional: [inbox.read]
+      x-feature: none
+      x-gates: [inbox_enabled, marketing_enabled, org_active, sending_mode]
       tags: [collab]
       summary: Freigabe für einen Entwurf anfragen (messages.send). Optionaler Header Idempotency-Key (uuid) = gleiche Anfrage bei Wiederholung.
       requestBody: { content: { application/json: { schema: { type: object, properties: { approver_id: { type: [string, "null"], format: uuid }, note: { type: [string, "null"], maxLength: 2000 } } } } } }
@@ -228,6 +272,10 @@ paths:
       - { name: kind, in: path, required: true, schema: { type: string } }
       - { name: item_id, in: path, required: true, schema: { type: string } }
     get:
+      x-permission: session
+      x-permission-conditional: [inbox.read, messages.read]
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [collab]
       summary: Interne Kommentare, älteste zuerst; next_cursor holt die folgenden. Gelöschte erscheinen als Platzhalter.
       parameters:
@@ -236,6 +284,10 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/CollabComment" } }, next_cursor: { type: [string, "null"] } } } } } }
     post:
+      x-permission: collab.comment
+      x-permission-conditional: [inbox.read, messages.read]
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [collab]
       summary: Kommentar anlegen (collab.comment). Benachrichtigt Erwähnte und die zugewiesene Person.
       requestBody: { content: { application/json: { schema: { type: object, required: [body], properties: { body: { type: string, maxLength: 10000 } } } } } }
@@ -248,6 +300,10 @@ paths:
     parameters:
       - { name: comment_id, in: path, required: true, schema: { type: string, format: uuid } }
     patch:
+      x-permission: collab.comment
+      x-permission-conditional: [inbox.read, messages.read]
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [collab]
       summary: Eigenen Kommentar bearbeiten (≤ 15 Min. nach Anlegen). Neu Erwähnte werden benachrichtigt.
       requestBody: { content: { application/json: { schema: { type: object, required: [body, version], properties: { body: { type: string }, version: { type: integer } } } } } }
@@ -256,6 +312,10 @@ paths:
         "403": { description: "`forbidden` (reason not_author)" }
         "409": { description: "`edit_window_closed` | `version_conflict`" }
     delete:
+      x-permission: collab.comment
+      x-permission-conditional: [inbox.read, messages.read]
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [collab]
       summary: Eigenen Kommentar löschen (≤ 15 Min.). Platzhalter bleibt, frühere Fassung im Verlauf.
       responses:
@@ -264,6 +324,10 @@ paths:
 
   /api/collab/comments/{comment_id}/history:
     get:
+      x-permission: session
+      x-permission-conditional: [inbox.read, messages.read]
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [collab]
       summary: Frühere Fassungen (Autorin oder org.audit).
       parameters:
@@ -277,6 +341,10 @@ paths:
       - { name: kind, in: path, required: true, schema: { type: string } }
       - { name: item_id, in: path, required: true, schema: { type: string } }
     get:
+      x-permission: session
+      x-permission-conditional: [inbox.read, messages.read]
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [collab]
       summary: Einheitlicher Verlauf (neueste zuerst; Alias-Pfad …/history; jeder Eintrag hat id, actor, action, at) aus Kommentaren, Zuweisung, Status, Freigaben, Entwurfsereignissen und Mail-Ereignissen. Nur lesen, nur ergänzt.
       parameters:
@@ -287,6 +355,9 @@ paths:
 
   /api/collab/notifications:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [collab]
       summary: Eigene Benachrichtigungen, neueste zuerst.
       parameters:
@@ -298,6 +369,9 @@ paths:
 
   /api/collab/notifications/unread-count:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [collab]
       summary: Zahl ungelesener Benachrichtigungen (Glocke).
       responses:
@@ -305,6 +379,9 @@ paths:
 
   /api/collab/notifications/read:
     post:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [collab]
       summary: Als gelesen markieren ({ids} oder {all:true}); {ids, read:false} setzt auf ungelesen. Fremde IDs wirken nicht.
       requestBody: { content: { application/json: { schema: { type: object, properties: { ids: { type: array, minItems: 1, maxItems: 200, items: { type: string, format: uuid } }, all: { type: boolean }, read: { type: boolean, default: true } } } } } }
@@ -313,11 +390,17 @@ paths:
 
   /api/collab/notification-prefs:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [collab]
       summary: Eigene Benachrichtigungseinstellungen (Standard alles an außer digest).
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabNotificationPrefs" } } } }
     put:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [collab]
       summary: Einstellungen ändern (nur gesendete Felder).
       requestBody: { content: { application/json: { schema: { type: object, minProperties: 1, properties: { new_mail: { type: boolean }, mentions: { type: boolean }, assignments: { type: boolean }, campaign_done: { type: boolean }, digest: { type: boolean } } } } } }
@@ -327,6 +410,9 @@ paths:
 
   /api/collab/drafts:
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [collab]
       summary: Geteilte Entwürfe, die mit mir geteilt sind oder die ich geteilt habe.
       responses:
@@ -334,6 +420,9 @@ paths:
 
   /api/collab/drafts/{message_id}:
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [collab]
       summary: Zusammenarbeitszustand eines Entwurfs (geteilt, Sperre, zuletzt bearbeitet von, Freigabepflicht, letzte Freigabe).
       parameters:
@@ -343,6 +432,9 @@ paths:
 
   /api/collab/drafts/{message_id}/share:
     put:
+      x-permission: [messages.read, messages.write]
+      x-feature: none
+      x-gates: []
       tags: [collab]
       summary: Mit bestimmten Mitgliedern teilen (ersetzt die Liste; [] = nicht geteilt). Erstellerin oder owner/admin.
       parameters:
@@ -358,6 +450,9 @@ paths:
     parameters:
       - { name: message_id, in: path, required: true, schema: { type: string, format: uuid } }
     post:
+      x-permission: [messages.read, messages.write]
+      x-feature: none
+      x-gates: []
       tags: [collab]
       summary: Weiche Sperre holen/verlängern (Lebenszeichen alle 30 s, verfällt nach 120 s). force=true übernimmt fremde Sperre.
       requestBody: { content: { application/json: { schema: { type: object, properties: { force: { type: boolean } } } } } }
@@ -366,6 +461,9 @@ paths:
         "403": { description: "`draft_not_shared` | `forbidden`" }
         "409": { description: "`draft_locked` (details.lock) | `not_a_draft`" }
     delete:
+      x-permission: [messages.read, messages.write]
+      x-feature: none
+      x-gates: []
       tags: [collab]
       summary: Eigene Sperre freigeben (fremde bleiben unverändert).
       responses:
@@ -373,6 +471,9 @@ paths:
 
   /api/collab/approvals:
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [collab]
       summary: Freigabeanfragen. scope to_decide (Freigebende; fremde Anfragen) | mine | all (Freigebende oder org.audit).
       parameters:
@@ -386,6 +487,9 @@ paths:
 
   /api/collab/approvals/{approval_id}:
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [collab]
       parameters:
         - { name: approval_id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -394,6 +498,9 @@ paths:
 
   /api/collab/approvals/{approval_id}/approve:
     post:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: [marketing_enabled, org_active, sending_mode]
       tags: [collab]
       summary: Freigeben und sofort einreihen (siehe Beschreibung oben).
       parameters:
@@ -408,6 +515,9 @@ paths:
 
   /api/collab/approvals/{approval_id}/reject:
     post:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [collab]
       summary: Ablehnen mit Begründung (Pflicht, Text).
       parameters:
@@ -420,6 +530,9 @@ paths:
 
   /api/collab/approvals/{approval_id}/withdraw:
     post:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [collab]
       summary: Eigene offene Anfrage zurückziehen.
       parameters:
@@ -431,6 +544,9 @@ paths:
 
   /api/collab/changes:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [collab]
       summary: Änderungen seit `since` (Polling, siehe Beschreibung). Ohne/zu altes since → reset=true (alles neu laden).
       parameters:
@@ -446,6 +562,10 @@ paths:
       - { name: kind, in: path, required: true, schema: { type: string } }
       - { name: item_id, in: path, required: true, schema: { type: string } }
     put:
+      x-permission: collab.assign
+      x-permission-conditional: [inbox.read, messages.read]
+      x-feature: none
+      x-gates: [inbox_enabled]
       deprecated: true
       x-alias-of: /api/collab/items/{kind}/{item_id}/state
       tags: [collab]
@@ -460,6 +580,10 @@ paths:
       - { name: kind, in: path, required: true, schema: { type: string } }
       - { name: item_id, in: path, required: true, schema: { type: string } }
     get:
+      x-permission: session
+      x-permission-conditional: [inbox.read, messages.read]
+      x-feature: none
+      x-gates: [inbox_enabled]
       deprecated: false
       x-alias-of: /api/collab/items/{kind}/{item_id}/timeline
       tags: [collab]

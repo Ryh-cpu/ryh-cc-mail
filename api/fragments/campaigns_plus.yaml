@@ -37,6 +37,9 @@ tags:
 paths:
   /api/campaigns-plus/features:
     get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
       tags: [campaigns-plus]
       summary: Schalter, erlaubte A/B-Kriterien und Folgeversand-Zielgruppen, Medienverbrauch
       responses:
@@ -44,6 +47,9 @@ paths:
 
   /api/campaigns-plus/campaigns:
     get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
       tags: [campaigns-plus]
       summary: Kampagnenliste mit recipients und open_rate (ohne A/B-Varianten, ohne Automations-Einzelkampagnen)
       description: |
@@ -68,6 +74,9 @@ paths:
 
   /api/campaigns-plus/import-html/check:
     post:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
       tags: [campaigns-plus]
       summary: HTML-Import prüfen (bereinigt, ohne Speichern), höchstens 500 KB
       requestBody: { content: { application/json: { schema: { type: object, required: [html], properties: { html: { type: string } } } } } }
@@ -76,6 +85,9 @@ paths:
         "413": { description: too_large }
   /api/campaigns/{campaign_id}/import-html:
     post:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
       tags: [campaigns-plus]
       summary: Bereinigtes HTML in den Entwurf übernehmen (Inhalt oder Sprachfassung)
       parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
@@ -89,6 +101,9 @@ paths:
 
   /api/media:
     get:
+      x-permission: media.read
+      x-feature: none
+      x-gates: []
       tags: [campaigns-plus]
       summary: Medien auflisten/suchen
       parameters:
@@ -99,6 +114,9 @@ paths:
       responses:
         "200": { description: "{ items: CampaignsPlusMedia[], next_cursor }" }
     post:
+      x-permission: media.write
+      x-feature: none
+      x-gates: []
       tags: [campaigns-plus]
       summary: Bild hochladen (multipart `file`, optional `alt`), png/jpeg/gif/webp, höchstens 2 MB
       description: |
@@ -114,6 +132,9 @@ paths:
     get: { tags: [campaigns-plus], summary: Medium inkl. Verwendung (usage), responses: { "200": { description: OK } } }
     patch: { tags: [campaigns-plus], summary: "Alternativtext ändern { alt } (Dateiname/URL bleiben)", responses: { "200": { description: OK } } }
     delete:
+      x-permission: media.write
+      x-feature: none
+      x-gates: []
       tags: [campaigns-plus]
       summary: Löschen, nur wenn in keiner Kampagne/Variante/Vorlage/Block verwendet
       responses: { "204": { description: gelöscht }, "409": { description: "media_in_use, details.usage" } }
@@ -121,6 +142,9 @@ paths:
   /api/content-blocks:
     get: { tags: [campaigns-plus], summary: "Inhaltsblöcke (?kind, ?q) → { items, next_cursor }", responses: { "200": { description: OK } } }
     post:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
       tags: [campaigns-plus]
       summary: Block anlegen (bereinigtes HTML, Variablen [[name]] mit Standardwert)
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusContentBlockInput" } } } }
@@ -131,12 +155,18 @@ paths:
     delete: { tags: [campaigns-plus], summary: Block löschen, responses: { "204": { description: OK } } }
   /api/content-blocks/{block_id}/render:
     post:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
       tags: [campaigns-plus]
       summary: "Block mit { values } rendern → { html, dynamic_errors, unknown_values } (Werte escaped, Ergebnis bereinigt)"
       responses: { "200": { description: OK } }
 
   /api/campaigns-plus/blocks/render:
     post:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
       tags: [campaigns-plus]
       summary: Visueller Editor – Bausteine prüfen und rendern (ohne Speichern)
       requestBody: { content: { application/json: { schema: { type: object, properties: { blocks: { $ref: "#/components/schemas/CampaignsPlusBlocks" } } } } } }
@@ -145,11 +175,17 @@ paths:
         "422": { description: "invalid, details.fields = { 'blocks.3.src': 'https_required' | 'url_invalid' | 'invalid' | 'too_long' | ... }" }
   /api/campaigns/{campaign_id}/blocks:
     get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
       tags: [campaigns-plus]
       summary: Gespeicherte Bausteine → { blocks, locale_blocks, version }
       parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
       responses: { "200": { description: OK } }
     put:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
       tags: [campaigns-plus]
       summary: Bausteine speichern und serverseitig in body_html (oder Sprachfassung) rendern
       description: |
@@ -171,6 +207,9 @@ paths:
 
   /api/campaigns-plus/dynamic/check:
     post:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
       tags: [campaigns-plus]
       summary: "Dynamische Inhalte prüfen { subject?, preheader?, body_html?, sample? } → { valid, errors, rendered }"
       responses: { "200": { description: OK } }
@@ -178,6 +217,9 @@ paths:
     get: { tags: [campaigns-plus], summary: "Felder/Operatoren für {{#if}} (locale, relationship, tags, group, segment, custom.<key>)", responses: { "200": { description: OK } } }
   /api/campaigns/{campaign_id}/preview-plus:
     post:
+      x-permission: campaigns.read
+      x-feature: preference_center
+      x-gates: []
       tags: [campaigns-plus]
       summary: "Vorschau mit dynamischen Inhalten { recipient_index? | contact_id?, locale? } → { subject, preheader, html, text, locale, recipient }"
       parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
@@ -185,11 +227,17 @@ paths:
 
   /api/campaigns/{campaign_id}/ab:
     get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
       tags: [campaigns-plus]
       summary: A/B-Test mit Varianten und Ergebnissen
       parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
       responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusAbTest" } } } } }
     put:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
       tags: [campaigns-plus]
       summary: A/B-Test konfigurieren (nur Entwurf, Zustand draft); Kampagne startet danach nur über /ab/start
       parameters: [{ $ref: "#/components/parameters/CampaignsPlusCampaignId" }]
@@ -200,6 +248,9 @@ paths:
     post: { tags: [campaigns-plus], summary: "Vorabprüfung → { recipient_count, test_count, remainder_count, per_variant, blockers[] }", responses: { "200": { description: OK } } }
   /api/campaigns/{campaign_id}/ab/start:
     post:
+      x-permission: campaigns.send
+      x-feature: none
+      x-gates: [marketing_enabled, org_active, sending_mode]
       tags: [campaigns-plus]
       summary: Test starten (Idempotency-Key, confirm {version, recipient_count})
       description: |
@@ -222,6 +273,9 @@ paths:
     post: { tags: [campaigns-plus], summary: "{ local_time: 'YYYY-MM-DDTHH:MM' } → Versandzeitpunkte je Zeitzone", responses: { "200": { description: OK } } }
   /api/campaigns/{campaign_id}/schedule-local:
     post:
+      x-permission: campaigns.send
+      x-feature: none
+      x-gates: [marketing_enabled, org_active, sending_mode]
       tags: [campaigns-plus]
       summary: Versand zur Ortszeit der Empfänger (Idempotency-Key, { local_time, confirm })
       description: Jobs/Reservierung sofort (Tageslimit heute); je Empfänger `not_before` = Ortszeit (Kontakt-Zeitzone, sonst Organisation). Höchstens 30 Tage.
@@ -230,6 +284,9 @@ paths:
     get: { tags: [campaigns-plus], summary: "Plan und Fortschritt (waiting, sent)", responses: { "200": { description: OK } } }
   /api/campaigns/{campaign_id}/schedule-plus:
     post:
+      x-permission: campaigns.send
+      x-feature: none
+      x-gates: [marketing_enabled, org_active, sending_mode]
       tags: [campaigns-plus]
       summary: Planen in der Form der Oberfläche (send_at, recipient_timezone, follow_up)
       parameters:
@@ -256,6 +313,9 @@ paths:
   /api/campaigns/{campaign_id}/followups:
     get: { tags: [campaigns-plus], summary: "Folgekampagnen → { items: CampaignsPlusFollowup[], next_cursor }", responses: { "200": { description: OK } } }
     post:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
       tags: [campaigns-plus]
       summary: "Folgekampagne als Entwurf { audience: non_clickers|non_openers|all_received|segment, delay_days 1..30, name? }"
       responses: { "201": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusFollowup" } } } } }
@@ -270,6 +330,9 @@ paths:
   /api/campaigns/{campaign_id}/polls:
     get: { tags: [campaigns-plus], summary: "Umfragen → { items (+ in_content), next_cursor }", responses: { "200": { description: OK } } }
     post:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
       tags: [campaigns-plus]
       summary: "Umfrage anlegen { question, options[2..6] } (nur Entwurf) → mit links[] und snippet_html zum Einfügen"
       responses: { "201": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusPoll" } } } } }

@@ -18,99 +18,159 @@ paths:
       - { name: ref, in: path, required: true, schema: { type: string } }
       - { name: tok, in: path, required: true, schema: { type: string }, description: "HMAC-Token (CCM_UNSUB_KEY)" }
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       summary: Abmeldeseite (Bestätigung per Knopf; GET ändert nichts – Schutz vor Link-Scannern)
-      responses: { "200": { description: HTML }, "404": { description: Token ungültig } }
+      responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: Token ungültig, content: { text/html: {} } } }
     post:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       summary: Abmeldung ausführen (auch RFC 8058 List-Unsubscribe-Post One-Click)
-      responses: { "200": { description: HTML-Bestätigung }, "404": { description: Token ungültig } }
+      responses: { "200": { description: HTML-Bestätigung, content: { text/html: {} } }, "404": { description: Token ungültig, content: { text/html: {} } } }
   /u/{org_id}/{scope}/{ref}/{tok}/no-tracking:
     parameters: *unsub
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       summary: Widerspruchsseite gegen Öffnungs-/Klickmessung (ändert nichts)
-      responses: { "200": { description: HTML }, "404": { description: Token ungültig oder Organisation misst nicht } }
+      responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: Token ungültig oder Organisation misst nicht, content: { text/html: {} } } }
     post:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       summary: Widerspruch gegen Messung speichern
-      responses: { "200": { description: HTML-Bestätigung }, "404": { description: Token ungültig } }
+      responses: { "200": { description: HTML-Bestätigung, content: { text/html: {} } }, "404": { description: Token ungültig, content: { text/html: {} } } }
   /c/{org_id}/{tok}:
     parameters:
       - { name: org_id, in: path, required: true, schema: { type: string } }
       - { name: tok, in: path, required: true, schema: { type: string } }
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       summary: Double-Opt-in-Bestätigungsseite (ändert nichts)
-      responses: { "200": { description: HTML }, "404": { description: Token ungültig/abgelaufen } }
+      responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: Token ungültig/abgelaufen, content: { text/html: {} } }, "410": { description: "Bestätigungslink abgelaufen bzw. Versand der Organisation gesperrt (HTML)", content: { text/html: {} } } }
     post:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       summary: Einwilligung bestätigen (Nachweis mit Zeitpunkt und Textversion)
-      responses: { "200": { description: HTML-Bestätigung }, "404": { description: Token ungültig/abgelaufen } }
+      responses: { "200": { description: HTML-Bestätigung, content: { text/html: {} } }, "404": { description: Token ungültig/abgelaufen, content: { text/html: {} } }, "410": { description: "Bestätigungslink abgelaufen (HTML)", content: { text/html: {} } } }
   /e/{org_id}/{tok}:
     parameters: &rsvp
       - { name: org_id, in: path, required: true, schema: { type: string } }
       - { name: tok, in: path, required: true, schema: { type: string } }
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       summary: Veranstaltungsseite mit Zu-/Absage (ändert nichts)
-      responses: { "200": { description: HTML }, "404": { description: "Token ungültig, Veranstaltung abgesagt/gelöscht" } }
+      responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: "Token ungültig, Veranstaltung abgesagt/gelöscht", content: { text/html: {} } } }
     post:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       summary: Rückmeldung (Zusage/Absage/Begleitpersonen) speichern
-      responses: { "200": { description: HTML-Bestätigung }, "404": { description: Token ungültig }, "409": { description: Anmeldeschluss oder ausgebucht (HTML) } }
+      responses: { "200": { description: HTML-Bestätigung, content: { text/html: {} } }, "404": { description: Token ungültig, content: { text/html: {} } }, "409": { description: Anmeldeschluss oder ausgebucht (HTML), content: { text/html: {} } }, "422": { description: Eingabe ungültig (HTML mit Hinweis), content: { text/html: {} } } }
   /e/{org_id}/{tok}/event.ics:
     parameters: *rsvp
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       summary: Kalenderdatei der Veranstaltung (text/calendar)
-      responses: { "200": { description: ICS }, "404": { description: Token ungültig } }
+      responses: { "200": { description: ICS, content: { text/calendar: {} } }, "404": { description: Token ungültig, content: { text/html: {} } } }
   /t/{tok}:
     parameters: [{ name: tok, in: path, required: true, schema: { type: string } }]
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       summary: Klickweiterleitung (302 nur zur gespeicherten URL; nur bei aktivierter Messung)
-      responses: { "302": { description: Weiterleitung }, "404": { description: Token ungültig } }
+      responses: { "302": { description: Weiterleitung }, "404": { description: Token ungültig, content: { text/plain: {} } } }
   /o/{tok}.gif:
     parameters: [{ name: tok, in: path, required: true, schema: { type: string } }]
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       summary: Öffnungspixel (1×1 GIF, no-store; nur bei aktivierter Messung)
-      responses: { "200": { description: GIF }, "404": { description: Token ungültig } }
+      responses: { "200": { description: GIF, content: { image/gif: {} } }, "404": { description: Token ungültig, content: { text/plain: {} } } }
   /brand/{org_id}/logo.png:
     parameters: [{ name: org_id, in: path, required: true, schema: { type: string } }]
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       summary: Logo der Organisation für E-Mails und öffentliche Seiten (unveränderlich zwischengespeichert, nosniff)
-      responses: { "200": { description: PNG }, "404": { description: Kein Logo } }
+      responses: { "200": { description: PNG, content: { image/png: {} } }, "404": { description: Kein Logo } }
   /hooks/resend:
     post:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       summary: Zustellereignisse des Versanddienstes (Svix-Signatur mit RESEND_WEBHOOK_SECRET; nicht für die Oberfläche)
-      responses: { "200": { description: Verarbeitet }, "401": { description: Signatur ungültig (wird als Betriebsereignis gezählt) } }
+      responses: { "200": { description: Verarbeitet, content: { application/json: { schema: { type: object, required: [ok], properties: { ok: { type: boolean } } } } } }, "401": { description: Signatur ungültig (wird als Betriebsereignis gezählt) } }
   /m/{org_id}/{media_id}/{name}:
     parameters:
       - { name: org_id, in: path, required: true, schema: { type: string } }
       - { name: media_id, in: path, required: true, schema: { type: string, format: uuid } }
       - { name: name, in: path, required: true, schema: { type: string } }
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       summary: Bild aus der Medienbibliothek (für E-Mails; nicht erratbare ID, unveränderlich zwischengespeichert, nosniff)
-      responses: { "200": { description: Bild (png/jpeg/gif/webp) }, "404": { description: Unbekannt oder gelöscht } }
+      responses: { "200": { description: Bild (png/jpeg/gif/webp), content: { image/png: {}, image/jpeg: {}, image/gif: {}, image/webp: {} } }, "404": { description: Unbekannt oder gelöscht } }
   /p/{tok}:
     parameters: [{ name: tok, in: path, required: true, schema: { type: string } }]
     get:
+      x-permission: public
+      x-feature: tracking
+      x-gates: []
       summary: Umfrageseite (zählt nie – Schutz vor Link-Scannern)
-      responses: { "200": { description: HTML }, "404": { description: "Token ungültig, Umfrage geschlossen" } }
+      responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: "Token ungültig, Umfrage geschlossen" } }
     post:
+      x-permission: public
+      x-feature: tracking
+      x-gates: []
       summary: Antwort speichern (anonym oder – nur mit Rechtsgrundlage – empfängerbezogen)
-      responses: { "200": { description: HTML-Bestätigung }, "404": { description: Token ungültig } }
+      responses: { "200": { description: HTML-Bestätigung, content: { text/html: {} } }, "404": { description: Token ungültig } }
   /pc/{org_id}/{ref}/{tok}:
     parameters:
       - { name: org_id, in: path, required: true, schema: { type: string } }
       - { name: ref, in: path, required: true, schema: { type: string } }
       - { name: tok, in: path, required: true, schema: { type: string }, description: "Abmelde-Token (gleiches Verfahren wie /u)" }
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       summary: Präferenzcenter (Themen, Sprache, Pause 30/90 Tage, alles abbestellen); ändert nichts
-      responses: { "200": { description: HTML }, "404": { description: Token ungültig oder Präferenzcenter aus } }
+      responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: Token ungültig oder Präferenzcenter aus } }
     post:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       summary: Präferenzen speichern (Präferenz ≠ Einwilligung; „alles abbestellen“ wirkt wie /u)
-      responses: { "200": { description: HTML-Bestätigung }, "404": { description: Token ungültig } }
+      responses: { "200": { description: HTML-Bestätigung, content: { text/html: {} } }, "404": { description: Token ungültig } }
   /archive/{org_id}:
     parameters: [{ name: org_id, in: path, required: true, schema: { type: string } }]
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       summary: Öffentliches Kampagnenarchiv der Organisation (nur freigegebene Kampagnen, ohne personenbezogene Daten)
-      responses: { "200": { description: HTML }, "404": { description: Archiv aus } }
+      responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: Archiv aus } }
   /archive/{org_id}/{slug}:
     parameters:
       - { name: org_id, in: path, required: true, schema: { type: string } }
       - { name: slug, in: path, required: true, schema: { type: string } }
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       summary: Webversion einer Kampagne (neutrale Platzhalter, keine Messung)
-      responses: { "200": { description: HTML }, "404": { description: Nicht veröffentlicht } }
+      responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: Nicht veröffentlicht } }

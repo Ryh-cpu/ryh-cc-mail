@@ -36,6 +36,9 @@ paths:
   # ------------------------------------------------------------------ Gruppen
   /api/contact-groups:
     get:
+      x-permission: contacts.read
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: |
         Kontaktgruppen mit Mitgliederzahl. `marketing_allowed_count` ist in der Liste immer `null` (teuer: Einwilligung und
@@ -48,6 +51,9 @@ paths:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ContactsGroupPage" } } } }
         "401": { $ref: "#/components/responses/Unauthenticated" }
     post:
+      x-permission: contacts.write
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Gruppe anlegen. Recht `contacts.write`.
       requestBody:
@@ -60,11 +66,17 @@ paths:
   /api/contact-groups/{group_id}:
     parameters: [ { $ref: "#/components/parameters/ContactsGroupId" } ]
     get:
+      x-permission: contacts.read
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ContactsGroup" } } } }
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
+      x-permission: contacts.write
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Name/Beschreibung ändern. Recht `contacts.write`.
       requestBody:
@@ -74,6 +86,9 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { description: "`group_exists`" }
     delete:
+      x-permission: contacts.write
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Gruppe löschen (Kontakte bleiben). Recht `contacts.write`.
       responses:
@@ -82,6 +97,9 @@ paths:
   /api/contact-groups/{group_id}/members:
     parameters: [ { $ref: "#/components/parameters/ContactsGroupId" } ]
     get:
+      x-permission: contacts.read
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Mitglieder (neueste zuerst). Suche `q` in Name/E-Mail.
       parameters:
@@ -92,6 +110,9 @@ paths:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ContactsMemberPage" } } } }
         "404": { $ref: "#/components/responses/NotFound" }
     post:
+      x-permission: contacts.write
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Kontakte hinzufügen (1–1000 IDs). Fremde oder unbekannte IDs zählen als `not_found`. Recht `contacts.write`.
       requestBody:
@@ -108,6 +129,9 @@ paths:
   /api/contact-groups/{group_id}/members/remove:
     parameters: [ { $ref: "#/components/parameters/ContactsGroupId" } ]
     post:
+      x-permission: contacts.write
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Kontakte aus der Gruppe entfernen (1–1000 IDs). Recht `contacts.write`.
       requestBody:
@@ -119,6 +143,9 @@ paths:
   # ------------------------------------------------------------------ Export
   /api/contacts/export/csv:
     get:
+      x-permission: contacts.export
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: |
         CSV-Export (UTF-8 mit BOM, Trennzeichen Komma, gestreamt). Werte, die mit = + - @ beginnen, bekommen ein führendes '
@@ -142,12 +169,18 @@ paths:
   /api/contacts/{contact_id}/consents:
     parameters: [ { $ref: "#/components/parameters/contact_id" } ]
     get:
+      x-permission: contacts.read
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Einwilligung (Zweck marketing) mit Verlauf, Sperren und letzter Bestätigungsanfrage. Recht `contacts.read`.
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ContactsConsentView" } } } }
         "404": { $ref: "#/components/responses/NotFound" }
     post:
+      x-permission: contacts.consent
+      x-feature: none
+      x-gates: [consent]
       tags: [contacts]
       summary: |
         Einwilligung mit Nachweis erfassen (z. B. unterschriebenes Formular, Anmeldeformular mit Beleg, nachweisbarer Altbestand).
@@ -165,6 +198,9 @@ paths:
   /api/contacts/{contact_id}/consents/withdraw:
     parameters: [ { $ref: "#/components/parameters/contact_id" } ]
     post:
+      x-permission: contacts.write
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Widerruf erfassen (z. B. telefonisch). Wirkt sofort, idempotent. Recht `contacts.write`.
       requestBody:
@@ -177,6 +213,9 @@ paths:
   /api/contacts/{contact_id}/consents/double-opt-in:
     parameters: [ { $ref: "#/components/parameters/contact_id" } ]
     post:
+      x-permission: contacts.consent
+      x-feature: none
+      x-gates: [sending_mode]
       tags: [contacts]
       summary: |
         Bestätigungsanfrage (Double-Opt-in) senden: legt Status `pending` an und schickt eine Mail mit Bestätigungslink
@@ -212,6 +251,9 @@ paths:
   /api/contacts/{contact_id}/activity:
     parameters: [ { $ref: "#/components/parameters/contact_id" } ]
     get:
+      x-permission: contacts.read
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Kontaktdetail mit Gruppen, Einwilligung, Zustellstatistik, letzten eingegangenen Mails und gesendeten Nachrichten (seitenweise).
       parameters:
@@ -223,6 +265,9 @@ paths:
   /api/contacts/{contact_id}/data-export:
     parameters: [ { $ref: "#/components/parameters/contact_id" } ]
     get:
+      x-permission: contacts.export
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Datenauskunft als JSON-Datei (Kontakt, Einwilligungen, Gruppen, Sperren, empfangene Nachrichten, Eingänge, Systemmails). Recht `contacts.export`. Protokolliert.
       responses:
@@ -234,6 +279,9 @@ paths:
   /api/contacts/{contact_id}/forget:
     parameters: [ { $ref: "#/components/parameters/contact_id" } ]
     post:
+      x-permission: contacts.delete
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: |
         Kontakt vergessen: löscht Kontakt, Einwilligungen und Gruppenzugehörigkeiten und ersetzt die Adresse im Versand- und
@@ -268,6 +316,9 @@ paths:
   # ------------------------------------------------------------------ Sperrliste
   /api/suppressions:
     get:
+      x-permission: contacts.read
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: |
         Sperrliste. Die Adresse wird nur gezeigt, wenn es einen Kontakt dazu gibt; sonst nur `hash_prefix`. Suche `q` = genaue
@@ -281,6 +332,9 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ContactsSuppressionPage" } } } }
     post:
+      x-permission: suppressions.manage
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Adresse sperren (reason `manual`). Idempotent (200 mit created=false, wenn schon gesperrt). Recht `suppressions.manage`.
       requestBody:
@@ -299,6 +353,9 @@ paths:
         "422": { $ref: "#/components/responses/Invalid" }
   /api/suppressions/remove:
     post:
+      x-permission: suppressions.manage
+      x-feature: none
+      x-gates: [consent]
       tags: [contacts]
       summary: |
         Sperre aufheben – nur reason `manual` oder `unsubscribed`, nur mit `confirm: true`. Beschwerden und harte Bounces
@@ -323,6 +380,9 @@ paths:
         "422": { $ref: "#/components/responses/Invalid" }
   /api/suppressions/import:
     post:
+      x-permission: suppressions.manage
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: CSV mit Spalte email (Kopfzeile, max. 2 MB, 5.000 Zeilen) als manuelle Sperren übernehmen. Recht `suppressions.manage`.
       parameters:

@@ -46,6 +46,9 @@ paths:
   /api/invitations/{token}:
     parameters: [ { $ref: "#/components/parameters/OrgInviteToken" } ]
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       tags: [org]
       security: []
       summary: Öffentliche Angaben zur Einladung (Landeseite). Unbekanntes oder ungültiges Token → 404.
@@ -55,6 +58,9 @@ paths:
   /api/invitations/{token}/accept:
     parameters: [ { $ref: "#/components/parameters/OrgInviteToken" } ]
     post:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       tags: [org]
       security: []
       summary: |
@@ -78,11 +84,17 @@ paths:
 
   /api/org/settings:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: Alle Einstellungen der Organisation (lesen für alle Mitglieder).
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/OrgSettings" } } } }
     patch:
+      x-permission: org.settings
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: Einstellungen ändern (Recht `org.settings`). Nur gesendete Felder ändern sich; `null`/leer löscht optionale Felder.
       requestBody:
@@ -92,6 +104,9 @@ paths:
         "422": { description: "`invalid`, Feldfehler in `details.fields` (`invalid` | `required`)" }
   /api/org/roles:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: Rollenmatrix (nur lesen, alle Mitglieder). Rollen sind fest; Anzeige-Namen liefert die Oberfläche.
       responses:
@@ -114,6 +129,9 @@ paths:
 
   /api/org/invitations:
     get:
+      x-permission: org.members
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: Einladungen (Recht `org.members`), neueste zuerst, max. 200.
       parameters:
@@ -128,6 +146,9 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/OrgInvitation" } }
                   next_cursor: { type: "null" }
     post:
+      x-permission: org.members
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: |
         Einladen (Recht `org.members`). admin darf keine owner einladen. Prüft das Kontingent `members`
@@ -150,6 +171,9 @@ paths:
   /api/org/invitations/{invitation_id}/renew:
     parameters: [ { $ref: "#/components/parameters/OrgInvitationId" } ]
     post:
+      x-permission: org.members
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: Neues Token und neue Frist (7 Tage) für eine offene oder abgelaufene Einladung. Altes Token wird ungültig.
       responses:
@@ -159,6 +183,9 @@ paths:
   /api/org/invitations/{invitation_id}:
     parameters: [ { $ref: "#/components/parameters/OrgInvitationId" } ]
     delete:
+      x-permission: org.members
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: Einladung widerrufen.
       responses:
@@ -169,6 +196,9 @@ paths:
   /api/org/members/{user_id}:
     parameters: [ { $ref: "#/components/parameters/OrgUserId" } ]
     patch:
+      x-permission: org.members
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: |
         Rolle ändern und/oder (de)aktivieren (Recht `org.members`). admin ändert keine owner und vergibt keine owner-Rolle.
@@ -191,6 +221,9 @@ paths:
         "409": { description: "`last_owner`" }
         "429": { description: "`limit_reached` mit `details.kind = members` (Reaktivierung über das Kontingent)" }
     delete:
+      x-permission: org.members
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: Mitglied entfernen (gleiche Regeln; beendet Sitzungen). Das Ryh-Identity-Konto bleibt unberührt.
       responses:
@@ -201,6 +234,9 @@ paths:
   /api/org/members/{user_id}/sessions/revoke:
     parameters: [ { $ref: "#/components/parameters/OrgUserId" } ]
     post:
+      x-permission: org.members
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: Alle Sitzungen des Mitglieds in dieser Organisation beenden (Recht `org.members`; admin nicht für owner).
       responses:
@@ -208,12 +244,18 @@ paths:
 
   /api/org/plan:
     get:
+      x-permission: usage.read
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: Tarif und Kontingente (Recht `usage.read`). `limit = null` heißt unbegrenzt.
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/OrgPlan" } } } }
   /api/org/usage/monthly:
     get:
+      x-permission: usage.read
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: Verbrauch je Monat (UTC), neuester zuerst, inkl. laufendem Monat (Recht `usage.read`).
       parameters:
@@ -230,6 +272,9 @@ paths:
 
   /api/org/change-requests:
     get:
+      x-permission: org.settings
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: Anträge an den Betreiber (Recht `org.settings`), neueste zuerst.
       responses:
@@ -242,6 +287,9 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/OrgChangeRequest" } }
                   next_cursor: { type: "null" }
     post:
+      x-permission: org.settings
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: |
         Antrag stellen (Recht `org.settings`): Absenderänderung (`sender_change`: from_name, reply_to, note) oder
@@ -275,6 +323,9 @@ paths:
   /api/org/change-requests/{request_id}:
     parameters: [ { in: path, name: request_id, required: true, schema: { type: string, format: uuid } } ]
     delete:
+      x-permission: org.settings
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: Offenen Antrag zurückziehen (Löschantrag nur durch owner).
       responses:
@@ -283,6 +334,9 @@ paths:
         "409": { description: "`request_closed`" }
   /api/org/deletion-request:
     post:
+      x-permission: org.delete
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: |
         Löschung der Organisation beantragen (nur owner, Recht `org.delete`). Zur Bestätigung die eigene `org_id` senden.
@@ -303,6 +357,9 @@ paths:
         "422": { description: "`invalid` (`confirm_org_id: mismatch`)" }
   /api/org/export:
     get:
+      x-permission: org.export
+      x-feature: none
+      x-gates: []
       tags: [org]
       summary: |
         Datenexport der Organisation als JSON-Datei (nur owner, Recht `org.export`, max. 10 je Stunde, protokolliert):
@@ -315,6 +372,9 @@ paths:
 
   /api/me/sessions:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [me]
       summary: Eigene aktive Sitzungen (alle Organisationen).
       responses:
@@ -329,6 +389,9 @@ paths:
   /api/me/sessions/{session_id}:
     parameters: [ { in: path, name: session_id, required: true, schema: { type: string, pattern: "^[0-9a-f]{32}$" } } ]
     delete:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [me]
       summary: Eine andere eigene Sitzung beenden (die aktuelle → `POST /auth/logout`).
       responses:
@@ -336,6 +399,9 @@ paths:
         "404": { $ref: "#/components/responses/OrgNotFound" }
   /api/me/sessions/revoke-others:
     post:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [me]
       summary: Alle anderen eigenen Sitzungen beenden.
       responses:
@@ -437,7 +503,7 @@ components:
         legal_name: { type: [string, "null"], maxLength: 200, description: einzeilig }
         legal_address: { type: [string, "null"], maxLength: 500, description: mehrzeilig erlaubt }
         legal_email: { type: [string, "null"], format: email }
-        legal_website: { type: [string, "null"], pattern: "^https://", maxLength: 200 }
+        legal_website: { type: [string, "null"], pattern: "^(https://.*)?$", maxLength: 200, description: "https-URL; leerer Text oder null entfernt den Wert" }
         legal_register: { type: [string, "null"], maxLength: 200, description: "Register/Steuernummer, einzeilig" }
     OrgQuota:
       type: object

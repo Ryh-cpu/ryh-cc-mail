@@ -56,6 +56,9 @@ info:
 paths:
   /api/features:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Je Produktfunktion Tarif-Berechtigung und aktuelle Schranken (jedes Mitglied).
       responses:
@@ -64,6 +67,9 @@ paths:
 
   /api/signup/status:
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Ist die Registrierung offen? (öffentlich)
       security: []
@@ -71,6 +77,9 @@ paths:
         "200": { content: { application/json: { schema: { type: object, required: [open], properties: { open: { type: boolean } } } } } }
   /api/signup/form:
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Formular-Token (Bot-Schutz) – vor dem Absenden holen; frühestens nach `min_seconds` absenden. Geschlossen → 403.
       security: []
@@ -89,6 +98,9 @@ paths:
         "429": { $ref: "#/components/responses/SaasError" }
   /api/signup/slug:
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Kennung prüfen (auch bei geschlossener Registrierung, 60/min je IP-Netz).
       security: []
@@ -107,6 +119,9 @@ paths:
         "429": { $ref: "#/components/responses/SaasError" }
   /api/signup:
     post:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Registrierung anlegen (nur wenn offen). 202 – Bestätigungsmail an `email`; erst die Bestätigung legt die Organisation an.
       security: []
@@ -126,6 +141,9 @@ paths:
         "429": { $ref: "#/components/responses/SaasError" }
   /api/signup/verify:
     post:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: E-Mail bestätigen → Organisation (onboarding, Versand gesperrt, Marketing aus, Tarif trial) + Inhaber-Einladung.
       security: []
@@ -153,11 +171,17 @@ paths:
 
   /api/onboarding:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Checkliste mit berechneten Schritten (aus echten Daten) und manuellen Markierungen.
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasOnboarding" } } } }
     patch:
+      x-permission: org.settings
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Manuelle Markierungen (done/skipped/open) und „später erinnern“ setzen (org.settings).
       requestBody:
@@ -176,6 +200,9 @@ paths:
 
   /api/roles:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Systemrollen (unveränderlich) und eigene Rollen der Organisation, mit Mitgliederzahl und zuweisbarem Katalog.
       responses:
@@ -191,6 +218,9 @@ paths:
                   my_role: { type: string }
                   next_cursor: { type: "null" }
     post:
+      x-permission: org.roles
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Eigene Rolle anlegen (org.roles). Rechte ⊆ catalogue und ⊆ eigene Rechte.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaasRoleInput" } } } }
@@ -203,6 +233,9 @@ paths:
   /api/roles/{role_id}:
     parameters: [ { in: path, name: role_id, required: true, schema: { type: string }, description: "uuid; Systemrollen → 409" } ]
     put:
+      x-permission: org.roles
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Eigene Rolle ändern (nur genannte Felder). Wirkt sofort für alle Mitglieder der Rolle.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaasRoleInput" } } } }
@@ -213,6 +246,9 @@ paths:
         "409": { $ref: "#/components/responses/SaasError" }
         "422": { $ref: "#/components/responses/SaasError" }
     delete:
+      x-permission: org.roles
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Eigene Rolle löschen (nur ohne Mitglieder → sonst 409 role_in_use).
       responses:
@@ -222,6 +258,10 @@ paths:
   /api/roles/{role_id}/members:
     parameters: [ { in: path, name: role_id, required: true, schema: { type: string }, description: "uuid oder owner|admin|sender|viewer" } ]
     post:
+      x-permission: org.members
+      x-permission-conditional: [org.roles]
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Mitglied dieser Rolle zuordnen (org.members; eigene Rolle zusätzlich org.roles). Inhaber → 403 owner_role_fixed.
       requestBody:
@@ -237,12 +277,18 @@ paths:
 
   /api/org/security:
     get:
+      x-permission: org.security
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Sicherheitsrichtlinie (org.security).
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasSecurity" } } } }
         "403": { $ref: "#/components/responses/SaasError" }
     put:
+      x-permission: org.security
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Ändern (nur genannte Felder). `require_mfa` ist immer true (false → 422 read_only).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaasSecurityInput" } } } }
@@ -253,11 +299,17 @@ paths:
 
   /api/org/retention:
     get:
+      x-permission: org.settings
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Aufbewahrungsrichtlinie (org.settings).
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasRetention" } } } }
     put:
+      x-permission: org.retention
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Ändern (org.retention, nur Inhaber). Worker wendet sie höchstens einmal je ~20 h an.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaasRetentionInput" } } } }
@@ -267,6 +319,9 @@ paths:
         "422": { $ref: "#/components/responses/SaasError" }
   /api/org/retention/preview:
     get:
+      x-permission: org.settings
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Probelauf – was der nächste Lauf ändern würde (nichts wird geändert).
       responses:
@@ -274,6 +329,9 @@ paths:
 
   /api/billing/invoices:
     get:
+      x-permission: billing.read
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Rechnungen (aus RyhPay übernommen; billing.read). `download_url` 5 Minuten gültig, nur mit Sitzung.
       responses:
@@ -287,6 +345,9 @@ paths:
                   next_cursor: { type: "null" }
   /api/billing/invoices/{invoice_id}/pdf:
     get:
+      x-permission: billing.read
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: PDF (application/pdf, Download). Nur über `download_url` (exp + sig); abgelaufen → 403 link_expired.
       parameters:
@@ -299,6 +360,9 @@ paths:
         "404": { $ref: "#/components/responses/SaasError" }
   /api/billing/addons:
     get:
+      x-permission: billing.read
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Zusatzpakete (Betreiberkatalog, ohne Preise) mit Status für diese Organisation (billing.read).
       responses:
@@ -312,6 +376,9 @@ paths:
                   next_cursor: { type: "null" }
   /api/billing/addons/{addon_id}/request:
     post:
+      x-permission: billing.manage
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Zusatzpaket beantragen (billing.manage) → Änderungsantrag `addon_request`; der Betreiber entscheidet.
       parameters: [ { in: path, name: addon_id, required: true, schema: { type: string } } ]
@@ -326,6 +393,9 @@ paths:
 
   /api/support:
     post:
+      x-permission: support.write
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Support-Anfrage (support.write; 10/h je Person; keine Dateien, keine Mail-Inhalte).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaasSupportInput" } } } }
@@ -334,6 +404,9 @@ paths:
         "422": { $ref: "#/components/responses/SaasError" }
         "429": { $ref: "#/components/responses/SaasError" }
     get:
+      x-permission: support.write
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Eigene Tickets (mit support.read_org alle der Organisation).
       parameters: [ { in: query, name: status, schema: { type: string, enum: [open, answered, closed] } } ]
@@ -344,6 +417,9 @@ paths:
               schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/SaasTicket" } }, next_cursor: { type: "null" } } }
   /api/support/{ticket_id}:
     get:
+      x-permission: support.write
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Ticket mit Antworten.
       parameters: [ { in: path, name: ticket_id, required: true, schema: { type: string, format: uuid } } ]
@@ -352,6 +428,9 @@ paths:
         "404": { $ref: "#/components/responses/SaasError" }
   /api/support/{ticket_id}/replies:
     post:
+      x-permission: support.write
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Antwort an den Betreiber (öffnet das Ticket wieder).
       parameters: [ { in: path, name: ticket_id, required: true, schema: { type: string, format: uuid } } ]
@@ -363,6 +442,9 @@ paths:
         "409": { $ref: "#/components/responses/SaasError" }
   /api/support/{ticket_id}/close:
     post:
+      x-permission: support.write
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Ticket schließen.
       parameters: [ { in: path, name: ticket_id, required: true, schema: { type: string, format: uuid } } ]
@@ -371,6 +453,9 @@ paths:
 
   /api/notices:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [saas]
       summary: Aktive Systemmeldungen für diese Organisation (kritisch zuerst). Als Band oben anzeigen.
       responses:
@@ -381,6 +466,9 @@ paths:
 
   /api/admin/quotas:
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: []
       tags: [admin]
       summary: Betreiber – Verbrauch gegen Grenzen je Organisation (Mitglieder, Kontakte, Speicher, Mails Monat/Tag).
       responses:
@@ -389,6 +477,9 @@ paths:
         "404": { $ref: "#/components/responses/SaasError" }
   /api/admin/subscriptions:
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: []
       tags: [admin]
       summary: Betreiber – Tarif, Zusatzpakete, offene Anträge, letzte Rechnung, renews_at (aus Rechnungszeiträumen) je Organisation.
       responses:
@@ -396,6 +487,9 @@ paths:
         "404": { $ref: "#/components/responses/SaasError" }
   /api/admin/domains/overview:
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: []
       tags: [admin]
       summary: Betreiber – Versand- (kind sending) und Postfach-Domains (kind mail) aller Organisationen.
       responses:
@@ -403,6 +497,9 @@ paths:
         "404": { $ref: "#/components/responses/SaasError" }
   /api/admin/health:
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: []
       tags: [admin]
       summary: Betreiber – Zustand (Datenbank-Latenz, Warteschlangen, Worker-Lebenszeichen, Fehler 24 h, Mail-Infrastruktur, KI).
       responses:
@@ -410,12 +507,18 @@ paths:
         "404": { $ref: "#/components/responses/SaasError" }
   /api/admin/notices:
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: []
       tags: [admin]
       summary: Betreiber – alle Systemmeldungen.
       responses:
         "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/SaasAdminNotice" } } } } } } }
         "404": { $ref: "#/components/responses/SaasError" }
     post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: []
       tags: [admin]
       summary: Systemmeldung anlegen (operator_admin).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaasNoticeInput" } } } }
@@ -426,6 +529,9 @@ paths:
   /api/admin/notices/{notice_id}:
     parameters: [ { in: path, name: notice_id, required: true, schema: { type: string, format: uuid } } ]
     put:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: []
       tags: [admin]
       summary: Systemmeldung ändern (nur genannte Felder; operator_admin).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaasNoticeInput" } } } }
@@ -433,6 +539,9 @@ paths:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasAdminNotice" } } } }
         "404": { $ref: "#/components/responses/SaasError" }
     delete:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: []
       tags: [admin]
       summary: Systemmeldung löschen (operator_admin).
       responses:
@@ -440,6 +549,9 @@ paths:
         "404": { $ref: "#/components/responses/SaasError" }
   /api/admin/support:
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: []
       tags: [admin]
       summary: Betreiber – Support-Tickets aller Organisationen (höchstens 500, neueste zuerst).
       parameters: [ { in: query, name: status, schema: { type: string, enum: [open, answered, closed] } } ]
@@ -448,6 +560,9 @@ paths:
         "404": { $ref: "#/components/responses/SaasError" }
   /api/admin/support/{ticket_id}:
     get:
+      x-permission: operator
+      x-feature: none
+      x-gates: []
       tags: [admin]
       summary: Betreiber – Ticket mit Antworten.
       parameters: [ { in: path, name: ticket_id, required: true, schema: { type: string, format: uuid } } ]
@@ -455,6 +570,9 @@ paths:
         "200": { content: { application/json: { schema: { type: object } } } }
   /api/admin/support/{ticket_id}/reply:
     post:
+      x-permission: operator
+      x-feature: none
+      x-gates: []
       tags: [admin]
       summary: "Antworten (operator_admin, operator_support); `close: true` schließt zugleich."
       parameters: [ { in: path, name: ticket_id, required: true, schema: { type: string, format: uuid } } ]
@@ -467,6 +585,9 @@ paths:
         "409": { $ref: "#/components/responses/SaasError" }
   /api/admin/support/{ticket_id}/close:
     post:
+      x-permission: operator
+      x-feature: none
+      x-gates: []
       tags: [admin]
       summary: Ticket schließen (operator_admin, operator_support).
       parameters: [ { in: path, name: ticket_id, required: true, schema: { type: string, format: uuid } } ]

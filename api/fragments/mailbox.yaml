@@ -48,6 +48,9 @@ info:
 paths:
   /api/mailbox/features:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: Welche Postfach-Funktionen für diese Organisation freigeschaltet sind.
       responses:
@@ -56,6 +59,9 @@ paths:
 
   /api/mailbox/counters:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: |
         Zähler für die Seitenleiste. `folders` ist null ohne Posteingang (oder ohne `inbox.read`),
@@ -65,6 +71,9 @@ paths:
 
   /api/mailbox/folders:
     get:
+      x-permission: inbox.read
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [mailbox]
       summary: Eigene Ordner der Organisation (Recht `inbox.read`, Posteingang freigeschaltet). Ohne Seiten (max. 50).
       responses:
@@ -78,6 +87,9 @@ paths:
                   next_cursor: { type: "null" }
         "403": { description: "`forbidden` | `not_available_yet` (Posteingang nicht freigeschaltet)" }
     post:
+      x-permission: inbox.write
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [mailbox]
       summary: Ordner anlegen (Recht `inbox.write`). Name eindeutig (ohne Groß/Klein), max. 50 Ordner.
       requestBody:
@@ -90,6 +102,9 @@ paths:
   /api/mailbox/folders/{folder_id}:
     parameters: [ { $ref: "#/components/parameters/MailboxFolderId" } ]
     patch:
+      x-permission: inbox.write
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [mailbox]
       summary: Ordner umbenennen, Farbe oder Position ändern (Recht `inbox.write`).
       requestBody:
@@ -100,6 +115,9 @@ paths:
         "409": { description: "`folder_exists`" }
         "422": { $ref: "#/components/responses/MailboxInvalid" }
     delete:
+      x-permission: inbox.write
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [mailbox]
       summary: Ordner löschen. Unterhaltungen bleiben in ihrem Systemordner, nur die Zuordnung entfällt.
       responses:
@@ -108,6 +126,9 @@ paths:
 
   /api/mailbox/conversations:
     get:
+      x-permission: inbox.read
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [mailbox]
       summary: |
         Unterhaltungen je Systemordner (inkl. `trash`) oder je eigenem Ordner (`custom_folder_id`, dann nur inbox/archive).
@@ -133,6 +154,9 @@ paths:
   /api/mailbox/conversations/{conversation_id}/trash:
     parameters: [ { $ref: "#/components/parameters/MailboxConversationId" } ]
     post:
+      x-permission: inbox.write
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [mailbox]
       summary: In den Papierkorb (Recht `inbox.write`). Wiederholung ist unschädlich.
       responses:
@@ -141,6 +165,9 @@ paths:
   /api/mailbox/conversations/{conversation_id}/restore:
     parameters: [ { $ref: "#/components/parameters/MailboxConversationId" } ]
     post:
+      x-permission: inbox.write
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [mailbox]
       summary: Aus dem Papierkorb in den vorherigen Ordner.
       responses:
@@ -150,6 +177,9 @@ paths:
   /api/mailbox/conversations/{conversation_id}/custom-folder:
     parameters: [ { $ref: "#/components/parameters/MailboxConversationId" } ]
     put:
+      x-permission: inbox.write
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [mailbox]
       summary: "Eigenen Ordner zuordnen oder entfernen (`custom_folder_id: null`). `archive: true` nimmt sie aus dem Posteingang."
       requestBody:
@@ -169,6 +199,9 @@ paths:
   /api/mailbox/conversations/{conversation_id}:
     parameters: [ { $ref: "#/components/parameters/MailboxConversationId" } ]
     delete:
+      x-permission: [inbox.write, mailbox.delete]
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [mailbox]
       summary: Endgültig löschen (nur aus dem Papierkorb; Rechte `inbox.write` und `mailbox.delete`). Nicht rückgängig zu machen.
       responses:
@@ -178,6 +211,9 @@ paths:
         "409": { description: "`not_in_trash` | `in_use`" }
   /api/mailbox/conversations/bulk:
     post:
+      x-permission: inbox.write
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [mailbox]
       summary: |
         Sammelaktion auf bis zu 200 Unterhaltungen (Recht `inbox.write`). Unbekannte oder fremde IDs sowie bei `restore`
@@ -192,6 +228,9 @@ paths:
 
   /api/mailbox/messages:
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: |
         Entwürfe/Gesendete wie `GET /api/messages`, aber ohne Nachrichten im Papierkorb; `folder=trash` listet den
@@ -212,24 +251,33 @@ paths:
   /api/mailbox/messages/{message_id}/trash:
     parameters: [ { $ref: "#/components/parameters/MailboxMessageId" } ]
     post:
+      x-permission: messages.write
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: Nachricht in den Papierkorb (Recht `messages.write`).
       responses:
-        "200": { description: "Nachricht (Schema `Message` aus openapi.yaml)" }
+        "200": { description: "Nachricht", content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } } }
         "404": { $ref: "#/components/responses/MailboxNotFound" }
         "409": { description: "`message_in_progress` (queued/sending)" }
   /api/mailbox/messages/{message_id}/restore:
     parameters: [ { $ref: "#/components/parameters/MailboxMessageId" } ]
     post:
+      x-permission: messages.write
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: Nachricht aus dem Papierkorb zurückholen.
       responses:
-        "200": { description: "Nachricht (Schema `Message` aus openapi.yaml)" }
+        "200": { description: "Nachricht", content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } } }
         "404": { $ref: "#/components/responses/MailboxNotFound" }
         "409": { description: "`not_in_trash`" }
   /api/mailbox/messages/{message_id}:
     parameters: [ { $ref: "#/components/parameters/MailboxMessageId" } ]
     delete:
+      x-permission: [mailbox.delete, messages.write]
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: Endgültig löschen (nur aus dem Papierkorb; Rechte `messages.write` und `mailbox.delete`).
       responses:
@@ -238,6 +286,9 @@ paths:
         "409": { description: "`not_in_trash` | `in_use` | `too_recent` (letzter Versand vor weniger als 7 Tagen; Nachricht bleibt im Papierkorb)" }
   /api/mailbox/trash/empty:
     post:
+      x-permission: mailbox.delete
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: |
         Papierkorb leeren (Recht `mailbox.delete`; Nachrichten nur mit `messages.write`, Unterhaltungen nur mit `inbox.write`).
@@ -256,6 +307,10 @@ paths:
 
   /api/mailbox/drafts:
     post:
+      x-permission: messages.write
+      x-permission-conditional: [inbox.read, inbox.write]
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [mailbox]
       summary: |
         Vorbefüllten Entwurf anlegen (Recht `messages.write`; bei Quelle aus dem Posteingang zusätzlich `inbox.write` für
@@ -281,6 +336,9 @@ paths:
 
   /api/mailbox/signatures:
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: Eigene persönliche Signaturen und die Organisationssignaturen (Recht `messages.read`). Ohne Seiten.
       responses:
@@ -293,6 +351,10 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/MailboxSignature" } }
                   next_cursor: { type: "null" }
     post:
+      x-permission: messages.write
+      x-permission-conditional: [signatures.manage_org]
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: |
         Signatur anlegen. `scope: personal` (Recht `messages.write`) oder `org` (zusätzlich `signatures.manage_org`).
@@ -308,6 +370,9 @@ paths:
         "422": { description: "`invalid` mit details.fields (z. B. body_html: too_long)" }
   /api/mailbox/signatures/insert:
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: |
         Signatur zum Einfügen in den Composer: `signature_id` falls angegeben, sonst eigene Standardsignatur, sonst
@@ -326,6 +391,10 @@ paths:
   /api/mailbox/signatures/{signature_id}:
     parameters: [ { in: path, name: signature_id, required: true, schema: { type: string, format: uuid } } ]
     patch:
+      x-permission: messages.write
+      x-permission-conditional: [signatures.manage_org]
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: Signatur ändern (Organisationssignatur nur mit `signatures.manage_org`).
       requestBody:
@@ -336,6 +405,10 @@ paths:
         "404": { $ref: "#/components/responses/MailboxNotFound" }
         "422": { $ref: "#/components/responses/MailboxInvalid" }
     delete:
+      x-permission: messages.write
+      x-permission-conditional: [signatures.manage_org]
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: Signatur löschen.
       responses:
@@ -345,6 +418,9 @@ paths:
 
   /api/mailbox/templates:
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: Vorlagen für reguläre Nachrichten (org-weite und eigene persönliche; Recht `messages.read`).
       parameters:
@@ -362,6 +438,10 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/MailboxTemplate" } }
                   next_cursor: { type: [string, "null"] }
     post:
+      x-permission: messages.write
+      x-permission-conditional: [templates.manage_org]
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: |
         Vorlage anlegen. `scope: personal` (Recht `messages.write`) oder `org` (zusätzlich `templates.manage_org`).
@@ -377,12 +457,19 @@ paths:
   /api/mailbox/templates/{template_id}:
     parameters: [ { $ref: "#/components/parameters/MailboxTemplateId" } ]
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: Vorlage lesen.
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxTemplate" } } } }
         "404": { $ref: "#/components/responses/MailboxNotFound" }
     patch:
+      x-permission: messages.write
+      x-permission-conditional: [templates.manage_org]
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: Vorlage ändern (org-weite nur mit `templates.manage_org`).
       requestBody:
@@ -393,6 +480,10 @@ paths:
         "404": { $ref: "#/components/responses/MailboxNotFound" }
         "422": { $ref: "#/components/responses/MailboxInvalid" }
     delete:
+      x-permission: messages.write
+      x-permission-conditional: [templates.manage_org]
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: Vorlage löschen (org-weite nur mit `templates.manage_org`).
       responses:
@@ -402,6 +493,10 @@ paths:
   /api/mailbox/templates/{template_id}/draft:
     parameters: [ { $ref: "#/components/parameters/MailboxTemplateId" } ]
     post:
+      x-permission: messages.write
+      x-permission-conditional: [messages.send_individual]
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: |
         Neuen Entwurf aus der Vorlage (Betreff und Text). `mode` wie bei `POST /api/messages`
@@ -414,13 +509,16 @@ paths:
               properties:
                 mode: { type: string, enum: [conversation, individual], default: conversation }
       responses:
-        "201": { description: "Nachricht (Schema `Message` aus openapi.yaml)" }
+        "201": { description: "Nachricht", content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } } }
         "403": { description: "`forbidden`" }
         "404": { $ref: "#/components/responses/MailboxNotFound" }
         "429": { description: "`rate_limited`" }
 
   /api/mailbox/search:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [mailbox]
       summary: |
         Suche über Unterhaltungen (Betreff, letzter Absender, Vorschautext; nur mit Posteingang und `inbox.read`) und

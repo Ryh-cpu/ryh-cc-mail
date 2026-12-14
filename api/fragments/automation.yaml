@@ -78,6 +78,9 @@ info:
 paths:
   /api/forms:
     get:
+      x-permission: automation.read
+      x-feature: none
+      x-gates: []
       tags: [forms]
       summary: Formulare (automation.read), neueste Änderung zuerst
       parameters:
@@ -86,6 +89,9 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AutomationFormList" } } } }
     post:
+      x-permission: forms.write
+      x-feature: none
+      x-gates: []
       tags: [forms]
       summary: Formular anlegen (forms.write). Double-Opt-in ist immer an.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AutomationFormInput" } } } }
@@ -95,6 +101,9 @@ paths:
         "422": { $ref: "#/components/responses/AutomationInvalid" }
   /api/forms/preview:
     post:
+      x-permission: automation.read
+      x-feature: none
+      x-gates: []
       tags: [forms]
       summary: Live-Vorschau (auch ungespeichert) als vollständiges HTML für ein sandbox-iframe (`srcdoc`)
       requestBody:
@@ -118,12 +127,18 @@ paths:
   /api/forms/{form_id}:
     parameters: [ { $ref: "#/components/parameters/AutomationFormId" } ]
     get:
+      x-permission: automation.read
+      x-feature: none
+      x-gates: []
       tags: [forms]
       summary: Formular mit Statistik der letzten 30 Tage
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AutomationForm" } } } }
         "404": { $ref: "#/components/responses/AutomationNotFound" }
     patch:
+      x-permission: forms.write
+      x-feature: none
+      x-gates: []
       tags: [forms]
       summary: Formular ändern (forms.write); `status` active|paused
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AutomationFormInput" } } } }
@@ -132,6 +147,9 @@ paths:
         "404": { $ref: "#/components/responses/AutomationNotFound" }
         "422": { $ref: "#/components/responses/AutomationInvalid" }
     delete:
+      x-permission: forms.write
+      x-feature: none
+      x-gates: []
       tags: [forms]
       summary: Formular löschen (forms.write). Bestehende Kontakte/Einwilligungen bleiben.
       responses:
@@ -140,6 +158,9 @@ paths:
   /api/forms/{form_id}/embed:
     parameters: [ { $ref: "#/components/parameters/AutomationFormId" } ]
     get:
+      x-permission: automation.read
+      x-feature: none
+      x-gates: []
       tags: [forms]
       summary: Einbettungscode (iframe und einfaches HTML-Formular) und Adressen der JSON-Variante
       parameters: [ { in: query, name: lang, schema: { $ref: "#/components/schemas/AutomationLocale" } } ]
@@ -149,13 +170,21 @@ paths:
   /f/{org}/{form_id}:
     parameters: [ { $ref: "#/components/parameters/AutomationPublicOrg" }, { $ref: "#/components/parameters/AutomationPublicFormId" } ]
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       tags: [forms-public]
       security: []
       summary: Öffentliche Formularseite (HTML). 404 unbekannt, 503 pausiert bzw. Versand gesperrt.
       parameters: [ { in: query, name: lang, schema: { $ref: "#/components/schemas/AutomationLocale" } } ]
       responses:
         "200": { description: HTML, content: { text/html: {} } }
+        "404": { description: Formular unbekannt (HTML), content: { text/html: {} } }
+        "503": { description: Formular pausiert bzw. Versand gesperrt (HTML), content: { text/html: {} } }
     post:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       tags: [forms-public]
       security: []
       summary: Einsendung als Formular-Post (HTML-Antwort). Kein `X-CCM-Request` nötig.
@@ -176,12 +205,17 @@ paths:
                 website: { type: string, description: Honeypot – muss leer sein }
       responses:
         "200": { description: Erfolgsseite (auch bei verworfenen Einsendungen) oder Seite zur erneuten Bestätigung, content: { text/html: {} } }
-        "403": { description: Herkunft nicht erlaubt }
-        "422": { description: "Eingabefehler, Seite mit Fehlermeldungen" }
-        "429": { description: Zu viele Einsendungen (IP oder Tagesgrenze) }
+        "403": { description: Herkunft nicht erlaubt (HTML), content: { text/html: {} } }
+        "404": { description: Formular unbekannt (HTML), content: { text/html: {} } }
+        "422": { description: "Eingabefehler, Seite mit Fehlermeldungen", content: { text/html: {} } }
+        "429": { description: Zu viele Einsendungen (IP oder Tagesgrenze), content: { text/html: {} } }
+        "503": { description: Formular pausiert bzw. Versand gesperrt (HTML), content: { text/html: {} } }
   /f/{org}/{form_id}/token:
     parameters: [ { $ref: "#/components/parameters/AutomationPublicOrg" }, { $ref: "#/components/parameters/AutomationPublicFormId" } ]
     get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       tags: [forms-public]
       security: []
       summary: Zeitstempel-Token und Formularangaben für eigene Formulare (CORS für allowed_origins)
@@ -203,6 +237,9 @@ paths:
   /f/{org}/{form_id}/submit:
     parameters: [ { $ref: "#/components/parameters/AutomationPublicOrg" }, { $ref: "#/components/parameters/AutomationPublicFormId" } ]
     post:
+      x-permission: public
+      x-feature: none
+      x-gates: []
       tags: [forms-public]
       security: []
       summary: Einsendung als JSON (nur mit `Origin` aus allowed_origins; CORS)
@@ -234,12 +271,18 @@ paths:
 
   /api/automations/features:
     get:
+      x-permission: automation.read
+      x-feature: automation
+      x-gates: []
       tags: [automations]
       summary: Freigaben und Auswahllisten für die Oberfläche
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AutomationFeatures" } } } }
   /api/automations/templates:
     get:
+      x-permission: automation.read
+      x-feature: none
+      x-gates: []
       tags: [automations]
       summary: Vorlagen welcome, birthday, reminder (Texte en/de/vi)
       responses:
@@ -262,6 +305,9 @@ paths:
                         steps: { type: array, items: { $ref: "#/components/schemas/AutomationStep" } }
   /api/automations:
     get:
+      x-permission: automation.read
+      x-feature: none
+      x-gates: []
       tags: [automations]
       summary: Automationen mit Kurzstatistik
       parameters:
@@ -278,6 +324,9 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/Automation" } }
                   next_cursor: { type: [string, "null"] }
     post:
+      x-permission: automation.write
+      x-feature: none
+      x-gates: []
       tags: [automations]
       summary: Automation anlegen (automation.write), Status draft
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AutomationInput" } } } }
@@ -288,11 +337,17 @@ paths:
   /api/automations/{automation_id}:
     parameters: [ { $ref: "#/components/parameters/AutomationId" } ]
     get:
+      x-permission: automation.read
+      x-feature: none
+      x-gates: []
       tags: [automations]
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Automation" } } } }
         "404": { $ref: "#/components/responses/AutomationNotFound" }
     patch:
+      x-permission: automation.write
+      x-feature: none
+      x-gates: []
       tags: [automations]
       summary: Ändern nur in draft/paused (sonst 409 automation_active); optional `version`
       requestBody:
@@ -308,6 +363,9 @@ paths:
         "409": { description: "`automation_active`, `version_conflict`" }
         "422": { $ref: "#/components/responses/AutomationInvalid" }
     delete:
+      x-permission: automation.write
+      x-feature: none
+      x-gates: []
       tags: [automations]
       summary: Löschen (nicht aktiv); Läufe werden mitgelöscht, versendete Nachrichten bleiben
       responses:
@@ -316,6 +374,9 @@ paths:
   /api/automations/{automation_id}/activate:
     parameters: [ { $ref: "#/components/parameters/AutomationId" } ]
     post:
+      x-permission: automation.write
+      x-feature: automation
+      x-gates: [marketing_enabled]
       tags: [automations]
       summary: Aktivieren (aus draft oder paused). Prüft Funktionsfreigabe, Verantwortlichen, Marketing-Freischaltung, Versandschritt.
       responses:
@@ -326,6 +387,9 @@ paths:
   /api/automations/{automation_id}/pause:
     parameters: [ { $ref: "#/components/parameters/AutomationId" } ]
     post:
+      x-permission: automation.write
+      x-feature: automation
+      x-gates: [marketing_enabled]
       tags: [automations]
       summary: Pausieren (laufende Läufe warten; Wartezeiten laufen weiter)
       responses:
@@ -334,12 +398,18 @@ paths:
   /api/automations/{automation_id}/stats:
     parameters: [ { $ref: "#/components/parameters/AutomationId" } ]
     get:
+      x-permission: automation.read
+      x-feature: none
+      x-gates: []
       tags: [automations]
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AutomationStats" } } } }
   /api/automations/{automation_id}/runs:
     parameters: [ { $ref: "#/components/parameters/AutomationId" } ]
     get:
+      x-permission: automation.read
+      x-feature: none
+      x-gates: []
       tags: [automations]
       summary: Läufe, neueste Einschreibung zuerst
       parameters:
@@ -358,6 +428,9 @@ paths:
   /api/automations/{automation_id}/runs/{run_id}/cancel:
     parameters: [ { $ref: "#/components/parameters/AutomationId" }, { in: path, name: run_id, required: true, schema: { type: string, format: uuid } } ]
     post:
+      x-permission: automation.write
+      x-feature: none
+      x-gates: []
       tags: [automations]
       summary: Lauf abbrechen (active/blocked)
       responses:
@@ -366,6 +439,9 @@ paths:
   /api/automations/{automation_id}/enroll:
     parameters: [ { $ref: "#/components/parameters/AutomationId" } ]
     post:
+      x-permission: automation.write
+      x-feature: none
+      x-gates: []
       tags: [automations]
       summary: Kontakte manuell einschreiben (Auslöser manual; nicht im Entwurf)
       requestBody:
@@ -389,6 +465,10 @@ paths:
   /api/automations/{automation_id}/test:
     parameters: [ { $ref: "#/components/parameters/AutomationId" } ]
     post:
+      x-permission: automation.write
+      x-permission-conditional: [campaigns.write, messages.send]
+      x-feature: none
+      x-gates: [marketing_enabled, org_active, sending_mode]
       tags: [automations]
       summary: Testversand eines Versandschritts an eine freigegebene Testadresse (20 je Stunde und Person)
       description: |

@@ -53,17 +53,26 @@ info:
 paths:
   /api/mail/infrastructure:
     get:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Zustand der Mailserver-Infrastruktur und Client-Einstellungen (IMAP/SMTP).
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsInfrastructure" } } } }
   /api/mail/settings:
     get:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Einstellungen der Organisation für Business-Mail.
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsSettings" } } } }
     patch:
+      x-permission: domains.manage
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Externe Weiterleitung erlauben/verbieten (nur domains.manage, protokolliert). Ausschalten entfernt externe Ziele beim nächsten Abgleich.
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [external_forwarding], properties: { external_forwarding: { type: boolean } } } } } }
@@ -72,11 +81,17 @@ paths:
         "403": { $ref: "#/components/responses/DomainsForbidden" }
   /api/domains:
     get:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Domains der Organisation.
       responses:
         "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/DomainsDomain" } }, next_cursor: { type: "null" } } } } } }
     post:
+      x-permission: domains.manage
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Domain beanspruchen (Punycode wird erzeugt). Rate-Limit 20/h je Organisation.
       requestBody:
@@ -96,11 +111,17 @@ paths:
   /api/domains/{domain_id}:
     parameters: [ { $ref: "#/components/parameters/DomainsDomainId" } ]
     get:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsDomain" } } } }
         "404": { $ref: "#/components/responses/DomainsNotFound" }
     patch:
+      x-permission: domains.manage
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: DMARC-Vorschlag und optionale Einträge (MTA-STS, TLS-RPT).
       requestBody:
@@ -117,6 +138,9 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsDomain" } } } }
     delete:
+      x-permission: domains.manage
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Domain löschen (nur leer). Nie angelegt → sofort; sonst Entfernen im Mailserver.
       responses:
@@ -125,6 +149,9 @@ paths:
   /api/domains/{domain_id}/dns:
     parameters: [ { $ref: "#/components/parameters/DomainsDomainId" } ]
     get:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Erwartete DNS-Einträge (kopierfertig) mit Erklärungsschlüsseln für den Assistenten.
       responses:
@@ -143,6 +170,9 @@ paths:
   /api/domains/{domain_id}/verify:
     parameters: [ { $ref: "#/components/parameters/DomainsDomainId" } ]
     post:
+      x-permission: domains.manage
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Eigentumsnachweis prüfen (TXT `_ryhcc-verify.<domain>`). Rate-Limit 30 je 5 min.
       responses:
@@ -159,6 +189,9 @@ paths:
   /api/domains/{domain_id}/check:
     parameters: [ { $ref: "#/components/parameters/DomainsDomainId" } ]
     post:
+      x-permission: domains.manage
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Vollständige DNS-Prüfung (öffentliche Resolver, Timeouts). Ergebnis wird gespeichert.
       responses:
@@ -176,6 +209,9 @@ paths:
   /api/domains/{domain_id}/checks:
     parameters: [ { $ref: "#/components/parameters/DomainsDomainId" } ]
     get:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Letzte Prüfungen (neueste zuerst, höchstens 50).
       parameters: [ { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 50, default: 10 } } ]
@@ -183,6 +219,9 @@ paths:
         "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/DomainsCheck" } }, next_cursor: { type: "null" } } } } } }
   /api/mail/mailboxes:
     get:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Postfächer (Verzeichnis, alle Rollen).
       parameters:
@@ -193,6 +232,9 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/DomainsMailbox" } }, next_cursor: { type: [string, "null"] } } } } } }
     post:
+      x-permission: mailboxes.manage
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Postfach anlegen (mailboxes.manage). Domain muss bestätigt sein; Kontingent gegen Tarif-Speicher.
       requestBody:
@@ -211,16 +253,23 @@ paths:
                 quota_bytes: { type: integer, minimum: 52428800, maximum: 1099511627776, default: 1073741824, description: "Vielfaches von 1 MiB" }
       responses:
         "201": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsMailbox" } } } }
+        "404": { $ref: "#/components/responses/DomainsNotFound" }
         "409": { description: "`domain_not_verified`, `address_taken`" }
         "422": { description: "`invalid`, `purpose_mismatch`" }
         "429": { description: "`limit_reached` (storage_bytes)" }
   /api/mail/mailboxes/{mailbox_id}:
     parameters: [ { $ref: "#/components/parameters/DomainsMailboxId" } ]
     get:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsMailbox" } } } }
     patch:
+      x-permission: mailboxes.manage
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Anzeigename, Kontingent (nicht unter Verbrauch), Status active/disabled.
       requestBody:
@@ -235,7 +284,11 @@ paths:
                 status: { type: string, enum: [active, disabled] }
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsMailbox" } } } }
+        "429": { description: "`limit_reached` – Kontingent des Tarifs erreicht (details: kind, limit, used, adding)" }
     delete:
+      x-permission: mailboxes.manage
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Löschen. Nie im Mailserver → sofort; sonst 30 Tage deaktiviert (wiederherstellbar), danach endgültig.
       responses:
@@ -243,6 +296,9 @@ paths:
   /api/mail/mailboxes/{mailbox_id}/restore:
     parameters: [ { $ref: "#/components/parameters/DomainsMailboxId" } ]
     post:
+      x-permission: mailboxes.manage
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Postfach in der Löschfrist wiederherstellen.
       responses:
@@ -251,6 +307,9 @@ paths:
   /api/mail/mailboxes/{mailbox_id}/forwarding:
     parameters: [ { $ref: "#/components/parameters/DomainsMailboxId" } ]
     put:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: [external_forwarding]
       tags: [domains]
       summary: "Weiterleitung setzen (leere Liste = aus). Persönlich: Inhaber oder Admin; gemeinsam: Mitglied mit manage oder Admin."
       requestBody:
@@ -268,6 +327,9 @@ paths:
   /api/mail/mailboxes/{mailbox_id}/members:
     parameters: [ { $ref: "#/components/parameters/DomainsMailboxId" } ]
     get:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Mitglieder eines gemeinsamen Postfachs.
       responses:
@@ -276,6 +338,9 @@ paths:
   /api/mail/mailboxes/{mailbox_id}/members/{user_id}:
     parameters: [ { $ref: "#/components/parameters/DomainsMailboxId" }, { $ref: "#/components/parameters/DomainsUserId" } ]
     put:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Mitglied hinzufügen/Rechte setzen (Admin oder Mitglied mit manage). send_as/manage verlangen read.
       requestBody:
@@ -292,6 +357,9 @@ paths:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsMember" } } } }
         "404": { description: "Benutzer ist kein aktives Mitglied der Organisation" }
     delete:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Mitglied entfernen (widerruft dessen App-Passwörter für dieses Postfach).
       responses:
@@ -299,11 +367,17 @@ paths:
   /api/mail/mailboxes/{mailbox_id}/app-passwords:
     parameters: [ { $ref: "#/components/parameters/DomainsMailboxId" } ]
     get:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Eigene aktive App-Passwörter (Admins sehen alle). Nie das Passwort selbst.
       responses:
         "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/DomainsAppPassword" } }, next_cursor: { type: "null" } } } } } }
     post:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: |
         App-Passwort erzeugen (persönlich: Inhaber; gemeinsam: Mitglied mit read; smtp nur mit Senderecht). Das Passwort steht
@@ -328,17 +402,26 @@ paths:
       - { $ref: "#/components/parameters/DomainsMailboxId" }
       - { in: path, name: app_password_id, required: true, schema: { type: string, format: uuid } }
     delete:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: App-Passwort widerrufen (eigenes oder als Admin).
       responses:
         "204": { description: widerrufen }
   /api/mail/aliases:
     get:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       parameters: [ { in: query, name: domain_id, schema: { type: string, format: uuid } } ]
       responses:
         "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/DomainsAlias" } }, next_cursor: { type: "null" } } } } } }
     post:
+      x-permission: mailboxes.manage
+      x-feature: none
+      x-gates: [external_forwarding]
       tags: [domains]
       summary: Alias anlegen (mailboxes.manage). Ziele = Postfächer und/oder Adressen; externe Adressen nur mit Freigabe.
       requestBody:
@@ -356,13 +439,21 @@ paths:
                 description: { type: [string, "null"], maxLength: 200 }
       responses:
         "201": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsAlias" } } } }
+        "403": { description: "`forbidden`; `external_forwarding_disabled` – externe Ziele nicht freigegeben (details.count)" }
+        "409": { description: "`address_taken` – Adresse schon vergeben" }
   /api/mail/aliases/{alias_id}:
     parameters: [ { in: path, name: alias_id, required: true, schema: { type: string, format: uuid } } ]
     get:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsAlias" } } } }
     patch:
+      x-permission: mailboxes.manage
+      x-feature: none
+      x-gates: [external_forwarding]
       tags: [domains]
       requestBody:
         required: true
@@ -378,16 +469,25 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsAlias" } } } }
     delete:
+      x-permission: mailboxes.manage
+      x-feature: none
+      x-gates: []
       tags: [domains]
       responses:
         "204": { description: gelöscht }
   /api/mail/lists:
     get:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       parameters: [ { in: query, name: domain_id, schema: { type: string, format: uuid } } ]
       responses:
         "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/DomainsList" } }, next_cursor: { type: "null" } } } } } }
     post:
+      x-permission: mailboxes.manage
+      x-feature: none
+      x-gates: [external_forwarding]
       tags: [domains]
       summary: Verteiler anlegen. Moderation/Absenderbeschränkung → `requires_list_processor` (noch nicht verfügbar, `sync_state = unsupported`).
       requestBody:
@@ -406,13 +506,21 @@ paths:
                 members: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/DomainsListMemberInput" } }
       responses:
         "201": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsList" } } } }
+        "403": { description: "`forbidden`; `external_forwarding_disabled` – externe Ziele nicht freigegeben (details.count)" }
+        "409": { description: "`address_taken` – Adresse schon vergeben" }
   /api/mail/lists/{list_id}:
     parameters: [ { in: path, name: list_id, required: true, schema: { type: string, format: uuid } } ]
     get:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsList" } } } }
     patch:
+      x-permission: mailboxes.manage
+      x-feature: none
+      x-gates: [external_forwarding]
       tags: [domains]
       summary: Felder ändern; `members` ersetzt die Mitgliederliste vollständig.
       requestBody:
@@ -430,11 +538,17 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsList" } } } }
     delete:
+      x-permission: mailboxes.manage
+      x-feature: none
+      x-gates: []
       tags: [domains]
       responses:
         "204": { description: gelöscht }
   /api/mail/storage:
     get:
+      x-permission: mailboxes.read
+      x-feature: none
+      x-gates: []
       tags: [domains]
       summary: Speicher der Organisation (Tarif) – Anhänge, zugeteilte Postfach-Kontingente, Verbrauch je Postfach.
       responses:

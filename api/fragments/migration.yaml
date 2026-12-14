@@ -61,6 +61,9 @@ info:
 paths:
   /api/migration/sources:
     get:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Anbieter-Voreinstellungen (Host, Port, Anmeldeart, Hinweis-Codes für die Hilfe-Texte)
       responses:
         "200":
@@ -70,6 +73,9 @@ paths:
               schema: { $ref: "#/components/schemas/MigrationSources" }
   /api/migration/jobs:
     get:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Jobs der Organisation (neueste zuerst)
       parameters:
         - { name: project_id, in: query, schema: { type: string, format: uuid } }
@@ -88,6 +94,9 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/MigrationJob" } }
                   next_cursor: { type: [string, "null"] }
     post:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Job anlegen (vereinfachte Form der Oberfläche); Projekt je Anbieter/Host wird wiederverwendet oder angelegt
       requestBody:
         required: true
@@ -102,6 +111,9 @@ paths:
         "422": { description: "invalid (u. a. scope calendar → calendar_not_supported)" }
   /api/migration/projects:
     get:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Projekte (eine Quelle = Anbieter + Server, Optionen für alle Jobs)
       parameters:
         - { name: status, in: query, schema: { enum: [active, archived] } }
@@ -116,6 +128,9 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/MigrationProject" } }
                   next_cursor: { type: [string, "null"] }
     post:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Projekt anlegen (Host wird per DNS geprüft, private/interne Ziele abgelehnt)
       requestBody:
         required: true
@@ -127,9 +142,15 @@ paths:
   /api/migration/projects/{project_id}:
     parameters: [{ name: project_id, in: path, required: true, schema: { type: string, format: uuid } }]
     get:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Projekt
       responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationProject" } } } } }
     patch:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Name, Optionen oder Status (active/archived) ändern; Host/Port/Anbieter sind fest
       requestBody:
         content:
@@ -142,11 +163,17 @@ paths:
                 status: { enum: [active, archived] }
       responses: { "200": { description: OK }, "409": { description: migration_active } }
     delete:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Projekt samt beendeter Jobs löschen (409 migration_active bei laufenden Jobs)
       responses: { "204": { description: gelöscht } }
   /api/migration/projects/{project_id}/jobs:
     parameters: [{ name: project_id, in: path, required: true, schema: { type: string, format: uuid } }]
     post:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Job in einem Projekt anlegen
       requestBody:
         required: true
@@ -163,14 +190,23 @@ paths:
   /api/migration/jobs/{job_id}:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     get:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Job mit Ziel, Quelle, Zugangsdaten-Status, Vorabprüfung, Fortschritt und möglichen Aktionen
       responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } } }
     delete:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Job löschen (draft, paused, failed oder beendet; nicht während der Worker arbeitet)
       responses: { "204": { description: gelöscht }, "409": { description: job_busy } }
   /api/migration/jobs/{job_id}/credentials:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     put:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Zugangsdaten setzen/ersetzen (nur schreibbar; 7 Tage gültig). Höchstens 60 je Stunde und Organisation.
       requestBody:
         required: true
@@ -187,17 +223,26 @@ paths:
           description: Status der Zugangsdaten (ohne Werte)
           content: { application/json: { schema: { $ref: "#/components/schemas/MigrationCredentials" } } }
     delete:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Zugangsdaten sofort löschen (aktiver Job wird pausiert mit credentials_required)
       responses: { "204": { description: gelöscht } }
   /api/migration/jobs/{job_id}/preflight:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     post:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Vorabprüfung anstoßen (Worker verbindet sich, listet Ordner mit Anzahl/Größe, schätzt Dauer/Speicher, prüft Kontingent)
       description: 202; Ergebnis per GET Job (`preflight_state`, `preflight`, `preflight_error`) und GET …/folders. Alle 2–3 s abfragen.
       responses: { "202": { description: angestoßen, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } } }
   /api/migration/jobs/{job_id}/folders:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     get:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Ordnerzuordnung (aus der Vorabprüfung)
       responses:
         "200":
@@ -210,6 +255,9 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/MigrationFolder" } }
                   next_cursor: { type: "null" }
     patch:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Ordner an-/abwählen oder Zielnamen ändern (nur draft/paused/failed). Bleibt bei erneuter Vorabprüfung erhalten.
       requestBody:
         required: true
@@ -233,26 +281,41 @@ paths:
   /api/migration/jobs/{job_id}/start:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     post:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Kopieren starten (queued oder target_pending_infrastructure)
       responses: { "200": { description: Job }, "409": { description: "preflight_required, credentials_required, quota_insufficient, no_folders_selected, mailbox_busy, oauth_not_configured, job_not_draft" } }
   /api/migration/jobs/{job_id}/pause:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     post:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Pausieren (wirkt spätestens nach der laufenden Nachricht)
       responses: { "200": { description: Job } }
   /api/migration/jobs/{job_id}/resume:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     post:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Fortsetzen (paused/failed) – macht am Merkpunkt weiter, ohne Dubletten
       responses: { "200": { description: Job } }
   /api/migration/jobs/{job_id}/cancel:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     post:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Abbrechen (bereits Kopiertes bleibt im Ziel; Zugangsdaten werden gelöscht). cancelling, bis der Worker stoppt.
       responses: { "200": { description: Job } }
   /api/migration/jobs/{job_id}/progress:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     get:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Leichtgewichtiger Fortschritt für das Dashboard (alle 3–5 s abfragen)
       responses:
         "200":
@@ -261,6 +324,9 @@ paths:
   /api/migration/jobs/{job_id}/oauth/start:
     parameters: [{ $ref: "#/components/parameters/JobId" }]
     post:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: OAuth2-Anmeldung bei der Quelle starten – vorbereitet, liefert derzeit immer 409 oauth_not_configured
       responses: { "409": { description: oauth_not_configured } }
   /api/migration/jobs/{job_id}/report:
@@ -268,6 +334,9 @@ paths:
       - { $ref: "#/components/parameters/JobId" }
       - { name: format, in: query, schema: { enum: [json, csv], default: json } }
     get:
+      x-permission: migration.manage
+      x-feature: migration
+      x-gates: []
       summary: Abschlussbericht ohne Inhalte (keine Betreffe/Absender/Message-IDs; nur Ordner, UIDs, Größen, Grundcodes, Zähler)
       responses:
         "200":
@@ -277,6 +346,9 @@ paths:
             text/csv: { schema: { type: string } }
   /api/migration/contacts/imports:
     post:
+      x-permission: contacts.import
+      x-feature: none
+      x-gates: []
       summary: Kontakte-Datei mit Voreinstellung in die bestehende Import-Vorschau laden (danach POST /api/contacts/imports/{id}/commit)
       requestBody:
         required: true
@@ -294,6 +366,9 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/MigrationContactsStaged" } } }
   /api/migration/contacts/import:
     post:
+      x-permission: contacts.import
+      x-feature: none
+      x-gates: []
       summary: Direkter Import – JSON aus dem Browser-Parser oder rohe .vcf (Content-Type text/vcard)
       description: |
         Dedupliziert nach E-Mail (in der Datei und gegen bestehende Kontakte). Bestehende Kontakte: nur leere Felder werden ergänzt.

@@ -34,6 +34,10 @@ tags:
 paths:
   /api/messages/{message_id}/mode:
     patch:
+      x-permission: messages.write
+      x-permission-conditional: [messages.send_individual]
+      x-feature: none
+      x-gates: [sending_mode]
       tags: [messages]
       summary: Versandart eines Entwurfs wechseln (messages.write; für individual zusätzlich messages.send_individual)
       description: |
@@ -77,6 +81,9 @@ paths:
 
   /api/messages/{message_id}/options:
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [messages]
       summary: Nachrichtenoptionen lesen (messages.read)
       parameters: [ { $ref: "#/components/parameters/MsgxMessageId" } ]
@@ -84,6 +91,9 @@ paths:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MsgxOptions" } } }, description: Optionen }
         "404": { $ref: "#/components/responses/MsgxError" }
     put:
+      x-permission: messages.write
+      x-feature: none
+      x-gates: []
       tags: [messages]
       summary: Optionen eines Entwurfs setzen (messages.write). PATCH ist gleichwertig.
       description: |
@@ -103,6 +113,9 @@ paths:
         "409": { $ref: "#/components/responses/MsgxError" }
         "422": { $ref: "#/components/responses/MsgxError" }
     patch:
+      x-permission: messages.write
+      x-feature: none
+      x-gates: []
       tags: [messages]
       summary: Wie PUT
       parameters: [ { $ref: "#/components/parameters/MsgxMessageId" } ]
@@ -114,11 +127,17 @@ paths:
 
   /api/sending/policy:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [sending]
       summary: Versandrichtlinie der Organisation (jedes Mitglied)
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MsgxPolicy" } } }, description: Richtlinie }
     put:
+      x-permission: org.settings
+      x-feature: none
+      x-gates: []
       tags: [sending]
       summary: Rückrufzeit setzen (org.settings)
       requestBody:
@@ -136,6 +155,9 @@ paths:
 
   /api/messages/{message_id}/recall:
     post:
+      x-permission: messages.send
+      x-feature: none
+      x-gates: []
       tags: [sending]
       summary: Senden rückgängig (messages.send; nur wer eingereiht hat, oder owner/admin)
       description: |
@@ -157,6 +179,9 @@ paths:
 
   /api/sending/scheduled:
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [sending]
       summary: Geplante Nachrichten (messages.read), früheste zuerst
       description: Nur Nachrichten mit Versandtermin; Nachrichten in der Rückrufzeit erscheinen hier nicht.
@@ -176,6 +201,9 @@ paths:
 
   /api/sending/scheduled/{message_id}:
     delete:
+      x-permission: messages.send
+      x-feature: none
+      x-gates: []
       tags: [sending]
       summary: Planung aufheben (messages.send) – Nachricht wird wieder Entwurf, `send_at` gelöscht
       parameters: [ { $ref: "#/components/parameters/MsgxMessageId" } ]
@@ -185,6 +213,9 @@ paths:
 
   /api/delegations:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [delegations]
       summary: Vertretungen (owner/admin sehen alle, andere nur eigene erteilte und erhaltene)
       responses:
@@ -198,6 +229,9 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/MsgxDelegation" } }
                   next_cursor: { type: "null" }
     post:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [delegations]
       summary: Vertretung erteilen
       description: |
@@ -226,6 +260,9 @@ paths:
 
   /api/delegations/{delegation_id}:
     delete:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [delegations]
       summary: Vertretung entziehen (owner/admin alle; sonst eigene erteilte persönliche oder als Vertreter selbst abgeben)
       parameters: [ { name: delegation_id, in: path, required: true, schema: { type: string, format: uuid } } ]
@@ -235,6 +272,9 @@ paths:
 
   /api/delegations/identities:
     get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
       tags: [delegations]
       summary: Absenderidentitäten, die der aktuelle Benutzer verwenden darf
       responses:
@@ -250,6 +290,9 @@ paths:
 
   /api/delegations/candidates:
     get:
+      x-permission: messages.send
+      x-feature: none
+      x-gates: []
       tags: [delegations]
       summary: Mitglieder, denen eine Vertretung erteilt werden kann (messages.send) – ohne E-Mail-Adressen
       responses:
@@ -272,6 +315,9 @@ paths:
 
   /api/messages/{message_id}/eml:
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [messages]
       summary: Nachricht als EML (messages.read)
       description: |
@@ -286,6 +332,10 @@ paths:
 
   /api/conversations/{conversation_id}/messages/{item_id}/eml:
     get:
+      x-permission: inbox.read
+      x-permission-conditional: [messages.read]
+      x-feature: none
+      x-gates: [inbox_enabled]
       tags: [messages]
       summary: Eintrag einer Unterhaltung als EML (inbox.read; Posteingang aktiv)
       description: |
@@ -302,6 +352,9 @@ paths:
 
   /api/messages/{message_id}/invite:
     get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
       tags: [messages]
       summary: Einladung eines Entwurfs lesen (messages.read) – 404 wenn keine
       parameters: [ { $ref: "#/components/parameters/MsgxMessageId" } ]
@@ -309,6 +362,9 @@ paths:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MsgxInvite" } } }, description: Einladung }
         "404": { $ref: "#/components/responses/MsgxError" }
     post:
+      x-permission: messages.write
+      x-feature: none
+      x-gates: [sending_mode]
       tags: [messages]
       summary: Termineinladung anhängen oder ersetzen (messages.write)
       description: |
@@ -333,6 +389,9 @@ paths:
         "409": { $ref: "#/components/responses/MsgxError" }
         "422": { $ref: "#/components/responses/MsgxError" }
     delete:
+      x-permission: messages.write
+      x-feature: none
+      x-gates: []
       tags: [messages]
       summary: Einladung entfernen (messages.write) – 404 wenn keine
       parameters: [ { $ref: "#/components/parameters/MsgxMessageId" } ]
@@ -342,6 +401,9 @@ paths:
 
   /api/contacts/{contact_id}/notes:
     get:
+      x-permission: contacts.read
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Notizen zu einem Kontakt (contacts.read), neueste zuerst
       parameters:
@@ -359,6 +421,9 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/MsgxNote" } }
                   next_cursor: { type: [string, "null"] }
     post:
+      x-permission: contacts.write
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Notiz anlegen (contacts.write), höchstens 5000 Zeichen, 500 je Kontakt
       parameters: [ { $ref: "#/components/parameters/MsgxContactId" } ]
@@ -371,6 +436,9 @@ paths:
 
   /api/contacts/{contact_id}/notes/{note_id}:
     patch:
+      x-permission: contacts.write
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Notiz ändern (nur Verfasser, contacts.write)
       parameters: [ { $ref: "#/components/parameters/MsgxContactId" }, { $ref: "#/components/parameters/MsgxNoteId" } ]
@@ -382,6 +450,9 @@ paths:
         "403": { $ref: "#/components/responses/MsgxError" }
         "404": { $ref: "#/components/responses/MsgxError" }
     delete:
+      x-permission: contacts.write
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Notiz löschen (Verfasser mit contacts.write oder contacts.delete)
       parameters: [ { $ref: "#/components/parameters/MsgxContactId" }, { $ref: "#/components/parameters/MsgxNoteId" } ]
@@ -392,6 +463,9 @@ paths:
 
   /api/contacts/{contact_id}/history:
     get:
+      x-permission: contacts.read
+      x-feature: none
+      x-gates: []
       tags: [contacts]
       summary: Kommunikationsverlauf ohne Inhalte (contacts.read), neueste zuerst
       description: |

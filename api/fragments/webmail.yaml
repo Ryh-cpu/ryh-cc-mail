@@ -56,17 +56,26 @@ info:
 paths:
   /api/webmail/status:
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Zustand (Mailserver eingerichtet?), Versandrichtlinie, Grenzen.
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailStatus" } } } }
   /api/webmail/settings:
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Versandrichtlinie der Organisation.
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailSettings" } } } }
     patch:
+      x-permission: webmail.admin
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Versandrichtlinie ändern (webmail.admin).
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailSettings" } } } }
@@ -75,11 +84,17 @@ paths:
         "403": { $ref: "#/components/responses/WebmailForbidden" }
   /api/webmail/sending-policy:
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Versandrichtlinie (Lovable-Sicht, gleiche Daten wie /settings plus Spannen).
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailSendingPolicy" } } } }
     put:
+      x-permission: [webmail.admin, webmail.use]
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: "Versandrichtlinie ändern (webmail.admin), z. B. `{ undo_seconds: 15 }`."
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailSettings" } } } }
@@ -87,11 +102,17 @@ paths:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailSendingPolicy" } } } }
   /api/webmail/notification-settings:
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Eigene Benachrichtigungseinstellungen (je Organisation).
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailNotificationSettings" } } } }
     put:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Ändern (nur übergebene Felder).
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailNotificationSettings" } } } }
@@ -99,11 +120,17 @@ paths:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailNotificationSettings" } } } }
   /api/webmail/tags:
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Etiketten der Organisation.
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailTagList" } } } }
     post:
+      x-permission: webmail.admin
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Etikett anlegen (webmail.admin, höchstens 100).
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailTagInput" } } } }
@@ -113,17 +140,26 @@ paths:
   /api/webmail/tags/{tag_id}:
     parameters: [{ $ref: "#/components/parameters/WebmailTagId" }]
     patch:
+      x-permission: webmail.admin
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Umbenennen/Farbe (Schlüsselwort bleibt; Mails behalten das Etikett).
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailTagInput" } } } }
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailTag" } } } }
     delete:
+      x-permission: webmail.admin
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Löschen (das Schlüsselwort bleibt an den Mails, wird aber nicht mehr angezeigt).
       responses: { "204": { description: gelöscht } }
   /api/webmail/mailboxes:
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Postfächer, die ich lesen darf (persönlich + gemeinsame mit Leserecht), mit Rechten und ungelesenen Mails.
       responses:
@@ -131,6 +167,9 @@ paths:
   /api/webmail/mailboxes/{mailbox_id}/signature-default:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }]
     put:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Standardsignatur je Postfach für mich (Signaturen aus `/api/mailbox/signatures`; `null` = keine eigene Vorgabe).
       requestBody: { content: { application/json: { schema: { type: object, properties: { signature_id: { type: [string, "null"], format: uuid } } } } } }
@@ -139,6 +178,9 @@ paths:
   /api/webmail/mailboxes/{mailbox_id}/folders:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }]
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Ordner mit Sonderrollen und Zählern (Posteingang zuerst).
       parameters: [{ in: query, name: counts, schema: { type: boolean, default: true } }]
@@ -146,6 +188,9 @@ paths:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailFolderList" } } } }
         "503": { $ref: "#/components/responses/WebmailPending" }
     post:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Ordner anlegen (manage). Name ohne Trennzeichen; Unterordner über parent_id.
       requestBody: { content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 200 }, parent_id: { type: string } } } } } }
@@ -154,18 +199,27 @@ paths:
   /api/webmail/mailboxes/{mailbox_id}/folders/{folder_id}:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { $ref: "#/components/parameters/WebmailFolderId" }]
     patch:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Umbenennen (manage; nicht für Sonderordner).
       requestBody: { content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string } } } } } }
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailFolder" } } } }
     delete:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Leeren Ordner löschen (manage).
       responses: { "204": { description: gelöscht } }
   /api/webmail/mailboxes/{mailbox_id}/folders/{folder_id}/messages:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { $ref: "#/components/parameters/WebmailFolderId" }]
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Nachrichtenliste (UID-Blättern, Sortierung, Filter, optional nach Unterhaltung gruppiert).
       parameters:
@@ -184,6 +238,9 @@ paths:
   /api/webmail/mailboxes/{mailbox_id}/folders/{folder_id}/messages/{uid}:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { $ref: "#/components/parameters/WebmailFolderId" }, { $ref: "#/components/parameters/WebmailUid" }]
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Mail lesen (bereinigtes HTML, entfernte Bilder gesperrt, Text, Anhangliste). Markiert standardmäßig als gelesen.
       parameters:
@@ -196,24 +253,36 @@ paths:
   /api/webmail/mailboxes/{mailbox_id}/folders/{folder_id}/messages/{uid}/attachments/{part_id}:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { $ref: "#/components/parameters/WebmailFolderId" }, { $ref: "#/components/parameters/WebmailUid" }, { in: path, name: part_id, required: true, schema: { type: integer } }]
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: "Anhang herunterladen – immer `application/octet-stream`, `Content-Disposition: attachment` (ASCII + RFC 5987), nosniff, no-store."
       responses: { "200": { content: { application/octet-stream: { schema: { type: string, format: binary } } } } }
   /api/webmail/mailboxes/{mailbox_id}/folders/{folder_id}/messages/{uid}/raw:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { $ref: "#/components/parameters/WebmailFolderId" }, { $ref: "#/components/parameters/WebmailUid" }]
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Originalmail (.eml) herunterladen.
       responses: { "200": { content: { application/octet-stream: { schema: { type: string, format: binary } } } } }
   /api/webmail/mailboxes/{mailbox_id}/folders/{folder_id}/messages/{uid}/thread:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { $ref: "#/components/parameters/WebmailFolderId" }, { $ref: "#/components/parameters/WebmailUid" }]
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Unterhaltung (dieser Ordner, Posteingang, Gesendet, Archiv; nach Datum).
       responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailMessageList" } } } } }
   /api/webmail/mailboxes/{mailbox_id}/folders/{folder_id}/messages/{uid}/compose:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { $ref: "#/components/parameters/WebmailFolderId" }, { $ref: "#/components/parameters/WebmailUid" }]
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Vorbelegung für Antworten/Allen antworten/Weiterleiten/Entwurf öffnen (send-Recht).
       parameters: [{ in: query, name: mode, schema: { type: string, enum: [reply, reply_all, forward, draft], default: reply } }]
@@ -221,6 +290,9 @@ paths:
   /api/webmail/mailboxes/{mailbox_id}/folders/{folder_id}/actions:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { $ref: "#/components/parameters/WebmailFolderId" }]
     post:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Mehrere Mails bearbeiten (höchstens 500 UIDs, Snooze 50).
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailAction" } } } }
@@ -228,6 +300,9 @@ paths:
   /api/webmail/mailboxes/{mailbox_id}/folders/{folder_id}/sync:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { $ref: "#/components/parameters/WebmailFolderId" }]
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Delta-Abgleich für den Sitzungs-Cache im Arbeitsspeicher (CONDSTORE/QRESYNC).
       parameters:
@@ -237,6 +312,9 @@ paths:
   /api/webmail/mailboxes/{mailbox_id}/search:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }]
     post:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Erweiterte Suche (ein Ordner oder alle; ohne Papierkorb/Spam, außer include_trash_spam).
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailSearch" } } } }
@@ -244,6 +322,9 @@ paths:
   /api/webmail/mailboxes/{mailbox_id}/drafts:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }]
     post:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Entwurf speichern (IMAP APPEND in „Entwürfe“; replace_uid ersetzt den vorigen Stand).
       requestBody: { content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/WebmailComposeInput" }, { type: object, properties: { replace_uid: { type: integer } } }] } } } }
@@ -251,6 +332,9 @@ paths:
   /api/webmail/mailboxes/{mailbox_id}/send:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { in: header, name: Idempotency-Key, schema: { type: string, minLength: 8, maxLength: 100 } }]
     post:
+      x-permission: [webmail.send, webmail.use]
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Senden – landet im Postausgang; ohne send_at nach dem Rückgängig-Fenster (5–30 s), mit send_at geplant.
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailComposeInput" } } } }
@@ -259,6 +343,9 @@ paths:
         "429": { description: "`limit_reached` (Postfach je Stunde/Tag) oder `rate_limited`" }
   /api/webmail/outbox:
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Mein Postausgang (pending = wartend/sendend; all = auch erledigt, 30 Tage).
       parameters: [{ in: query, name: state, schema: { type: string, enum: [pending, all], default: pending } }, { in: query, name: limit, schema: { type: integer } }]
@@ -266,6 +353,9 @@ paths:
   /api/webmail/outbox/{outbox_id}/recall:
     parameters: [{ $ref: "#/components/parameters/WebmailOutboxId" }]
     post:
+      x-permission: webmail.send
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Rückgängig / geplanten Versand zurücknehmen. Liefert den Inhalt zum Weiterbearbeiten (`draft`).
       responses:
@@ -274,43 +364,67 @@ paths:
   /api/webmail/outbox/{outbox_id}/cancel:
     parameters: [{ $ref: "#/components/parameters/WebmailOutboxId" }]
     post:
+      x-permission: webmail.send
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Gleich wie /recall (Alias).
       responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailRecall" } } } } }
   /api/webmail/mailboxes/{mailbox_id}/snoozed:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }]
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Wartende Snoozes des Postfachs.
       responses: { "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/WebmailSnooze" } }, next_cursor: { type: "null" } } } } } } }
   /api/webmail/snoozes/{snooze_id}:
     parameters: [{ in: path, name: snooze_id, required: true, schema: { type: string, format: uuid } }]
     delete:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Jetzt aufwecken (der Worker legt die Mail innerhalb von ~15 s zurück in den Posteingang).
       responses: { "204": { description: vorgemerkt } }
   /api/webmail/mailboxes/{mailbox_id}/filters:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }]
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Filterregeln (Quelle der Wahrheit in RyhCC Mail; Sieve wird erzeugt).
       responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailFilters" } } } } }
     put:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: [external_forwarding]
       tags: [webmail]
       summary: Regeln vollständig ersetzen (manage). Weiterleiten in Regeln nur an Adressen der eigenen Domains.
       requestBody: { content: { application/json: { schema: { type: object, required: [rules], properties: { rules: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/WebmailRule" } } } } } } }
       responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailFilters" } } } } }
   /api/webmail/vacation/templates:
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Vorlagen für Abwesenheitsnotizen (en, de, vi) mit Platzhaltern {end_date} und {contact} (die Oberfläche ersetzt sie).
       responses: { "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/WebmailVacationTemplate" } }, next_cursor: { type: "null" }, placeholders: { type: array, items: { type: string } } } } } } } }
   /api/webmail/mailboxes/{mailbox_id}/vacation:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }]
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailVacationState" } } } } }
     put:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Abwesenheit (Sieve vacation; nicht für Spam/Listen/Massenmails; je Absender höchstens alle `days` Tage).
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailVacation" } } } }
@@ -318,9 +432,15 @@ paths:
   /api/webmail/mailboxes/{mailbox_id}/forwarding:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }]
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailForwardingState" } } } } }
     put:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: [external_forwarding]
       tags: [webmail]
       summary: Automatische Weiterleitung (Sieve redirect). Externe Ziele nur mit Freigabe der Organisation UND Bestätigung durch das Ziel.
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailForwardingInput" } } } }
@@ -330,9 +450,15 @@ paths:
   /api/webmail/mailboxes/{mailbox_id}/senders:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }]
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailSendersState" } } } } }
     put:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Sperr- und Erlaubtliste (Adressen oder @domain; gesperrt → Junk, Erlaubtliste hat Vorrang).
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailSenders" } } } }
@@ -340,39 +466,60 @@ paths:
   /api/webmail/mailboxes/{mailbox_id}/sieve:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }]
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Vorschau des erzeugten Sieve-Skripts (manage; nur zur Kontrolle, nicht bearbeitbar).
       responses: { "200": { content: { application/json: { schema: { type: object, properties: { script: { type: string }, script_name: { type: string }, sync: { $ref: "#/components/schemas/WebmailSieveSync" } } } } } } }
   /api/webmail/mailboxes/{mailbox_id}/quarantine:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }]
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Quarantäne des Postfachs (Mailcow).
       responses: { "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/WebmailQuarantineItem" } }, next_cursor: { type: "null" } } } } } } }
   /api/webmail/mailboxes/{mailbox_id}/quarantine/{qid}/release:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { in: path, name: qid, required: true, schema: { type: integer } }]
     post:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Freigeben (manage) – die Mail wird zugestellt.
       responses: { "200": { content: { application/json: { schema: { type: object, properties: { ok: { type: boolean } } } } } } }
   /api/webmail/mailboxes/{mailbox_id}/quarantine/{qid}:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { in: path, name: qid, required: true, schema: { type: integer } }]
     delete:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Aus der Quarantäne löschen (manage).
       responses: { "204": { description: gelöscht } }
   /api/webmail/mailboxes/{mailbox_id}/spam-settings:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }]
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailSpamScore" } } } } }
     put:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Spam-Schwellen (Rspamd über Mailcow; low = Junk-Ordner, high = ablehnen).
       requestBody: { content: { application/json: { schema: { type: object, required: [low, high], properties: { low: { type: number, minimum: 1, maximum: 50 }, high: { type: number, minimum: 1, maximum: 50 } } } } } }
       responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailSpamScore" } } } } }
   /api/webmail/changes:
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Änderungen seit `since` (neue Mails, Zähler) für meine Postfächer; alle ~30 s abfragen, solange die Seite offen ist.
       parameters:
@@ -381,15 +528,24 @@ paths:
       responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailChanges" } } } } }
   /api/webmail/push/config:
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: "Web-Push-Konfiguration (öffentlicher VAPID-Schlüssel). `sending = false`: Push-Versand ist noch nicht gebaut."
       responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailPushConfig" } } } } }
   /api/webmail/push/subscriptions:
     get:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Meine Push-Abos (nur Anbieter-Host, nie die volle Endpunkt-URL).
       responses: { "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/WebmailPushSubscription" } }, next_cursor: { type: "null" } } } } } } }
     post:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       summary: Abo speichern (PushSubscription.toJSON(); nur bekannte Push-Dienste, höchstens 10).
       requestBody: { content: { application/json: { schema: { type: object, required: [endpoint, keys], properties: { endpoint: { type: string, format: uri }, keys: { type: object, required: [p256dh, auth], properties: { p256dh: { type: string }, auth: { type: string } } } } } } } }
@@ -397,6 +553,9 @@ paths:
   /api/webmail/push/subscriptions/{subscription_id}:
     parameters: [{ in: path, name: subscription_id, required: true, schema: { type: string, format: uuid } }]
     delete:
+      x-permission: webmail.use
+      x-feature: none
+      x-gates: []
       tags: [webmail]
       responses: { "204": { description: gelöscht } }
 components:

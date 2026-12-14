@@ -38,6 +38,9 @@ tags:
 paths:
   /api/tracking/settings:
     get:
+      x-permission: stats.read
+      x-feature: tracking
+      x-gates: []
       tags: [tracking]
       summary: Messeinstellungen der Organisation (Recht stats.read)
       responses:
@@ -49,6 +52,10 @@ paths:
         "401": { $ref: "#/components/responses/TrackingError" }
         "403": { $ref: "#/components/responses/TrackingError" }
     put:
+      x-permission: org.settings
+      x-feature: tracking
+      x-gates: [tracking_legal_basis]
+      x-enforced-in-db: [tracking_legal_basis]
       tags: [tracking]
       summary: Messeinstellungen ändern (Recht org.settings, höchstens 30 je Stunde)
       description: |
@@ -81,6 +88,9 @@ paths:
     parameters:
       - $ref: "#/components/parameters/TrackingCampaignId"
     get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
       tags: [tracking]
       summary: Messmodus einer Kampagne (Recht campaigns.read)
       responses:
@@ -91,6 +101,9 @@ paths:
               schema: { $ref: "#/components/schemas/TrackingCampaignMode" }
         "404": { $ref: "#/components/responses/TrackingError" }
     put:
+      x-permission: campaigns.write
+      x-feature: none
+      x-gates: []
       tags: [tracking]
       summary: Messmodus einer Kampagne setzen (Recht campaigns.write, nur Entwurf)
       description: |
@@ -125,6 +138,9 @@ paths:
       - $ref: "#/components/parameters/TrackingCampaignId"
       - $ref: "#/components/parameters/TrackingTz"
     get:
+      x-permission: stats.read
+      x-feature: none
+      x-gates: []
       tags: [stats]
       summary: Kampagnenbericht mit Zustellung, Öffnungen, Klicks, Linkkarte, Aufschlüsselungen (Recht stats.read, 60/min)
       responses:
@@ -142,6 +158,9 @@ paths:
       - $ref: "#/components/parameters/TrackingCampaignId"
       - $ref: "#/components/parameters/TrackingTz"
     get:
+      x-permission: stats.read
+      x-feature: none
+      x-gates: []
       tags: [stats]
       summary: Kampagnenbericht als CSV (Recht stats.read, 20 je Stunde)
       description: |
@@ -161,6 +180,9 @@ paths:
       - $ref: "#/components/parameters/TrackingDays"
       - $ref: "#/components/parameters/TrackingTz"
     get:
+      x-permission: stats.read
+      x-feature: none
+      x-gates: []
       tags: [stats]
       summary: Statistik der Organisation (Verlauf, Zustellbarkeit, Sendezeit-Hinweis; Recht stats.read, 60/min)
       responses:
@@ -177,6 +199,9 @@ paths:
       - $ref: "#/components/parameters/TrackingDays"
       - $ref: "#/components/parameters/TrackingTz"
     get:
+      x-permission: stats.read
+      x-feature: none
+      x-gates: []
       tags: [stats]
       summary: Tagesverlauf der Organisation als CSV (eine Zeile je Tag plus Summenzeile `total`; 20 je Stunde)
       responses:
