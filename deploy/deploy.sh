@@ -1,15 +1,24 @@
 #!/bin/bash
-# Repo-Stand nach /opt/ryh-ccmail/repo (git pull), Tests auf Wegwerf-DB, Migration, Dienste starten. Bricht bei roten Tests ab.
-#   bash /opt/ryh-ccmail/repo/deploy/deploy.sh
+# Repo-Stand nach /opt/ryh-ccmail/repo (git pull), Tests auf Wegwerf-DB, Sicherung, Migration, Dienste starten.
+# Bricht bei roten Tests ab. Jedes Image wird zusätzlich mit dem Commit getaggt (Rollback: deploy/rollback.sh).
+#   bash /opt/ryh-ccmail/repo/deploy/deploy.sh [--no-pull]
 set -euo pipefail
-R=/opt/ryh-ccmail/repo; E=/opt/ryh-ccmail/.env
+R=/opt/ryh-ccmail/repo; E=/opt/ryh-ccmail/.env; LOG=/opt/ryh-ccmail/deploy.log
 C="docker compose -p ryh-ccmail --env-file $E -f $R/deploy/compose.yml"
-git -C "$R" pull -q --ff-only
+[ "${1:-}" = "--no-pull" ] || git -C "$R" pull -q --ff-only
+REV=$(git -C "$R" rev-parse --short=12 HEAD)
 echo "Stand: $(git -C "$R" log -1 --format='%h %s')"
 $C build -q api
-bash "$R/deploy/test.sh"
+docker tag ryh-ccmail/core:local "ryh-ccmail/core:$REV"
+IMAGE="ryh-ccmail/core:$REV" bash "$R/deploy/test.sh"
 $C up -d postgres clamav
 for _ in $(seq 1 30); do $C exec -T postgres pg_isready -U postgres -d ccm >/dev/null 2>&1 && break; sleep 2; done
+# Sicherung vor jeder Migration (Wiederherstellung: deploy/restore.sh)
+PENDING=0
+for f in "$R"/core/sql/*.sql; do
+  $C exec -T postgres psql -U postgres -d ccm -tAc "SELECT 1 FROM public.ccm_migrations WHERE name='$(basename "$f")'" | grep -q 1 || PENDING=1
+done
+[ $PENDING = 1 ] && { echo "Sicherung vor Migration"; bash "$R/deploy/backup.sh" pre-deploy; }
 # Migrationen der Reihe nach, jede genau einmal (als Superuser, Dateien setzen selbst SET ROLE ccm_owner)
 for f in "$R"/core/sql/*.sql; do
   n=$(basename "$f")
@@ -20,4 +29,6 @@ for f in "$R"/core/sql/*.sql; do
   fi
 done
 $C up -d api worker caddy
+for _ in $(seq 1 30); do $C exec -T api python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz')" >/dev/null 2>&1 && break; sleep 2; done
+echo "$(date -u +%FT%TZ) $REV" >> "$LOG"
 $C ps

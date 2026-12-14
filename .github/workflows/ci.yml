@@ -1,0 +1,39 @@
+# CI: Tests gegen Wegwerf-Postgres, Shell-Prüfung, Compose-/Caddy-Validierung. Kein Deploy aus CI
+# (Server hat keinen öffentlichen SSH-Zugang; Deploy zieht per Deploy-Key: deploy/deploy.sh).
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17.10-alpine
+        env: { POSTGRES_PASSWORD: test, POSTGRES_DB: ccm_test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres -d ccm_test" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Image bauen
+        run: docker build -q -t ccm-ci core
+      - name: Tests
+        run: |
+          docker run --rm --network host -e CCM_TEST_SUPER_DSN="postgresql://postgres:test@127.0.0.1:5432/ccm_test" \
+            -e CCM_SECRET_KEY="$(openssl rand -base64 32)" -e RESEND_WEBHOOK_SECRET= -e CCM_OIDC_CLIENT_ID= \
+            -e CCM_UNSUB_KEY="$(openssl rand -hex 32)" -e PYTHONDONTWRITEBYTECODE=1 ccm-ci python -m pytest -q -p no:cacheprovider tests
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shellcheck
+        run: shellcheck -S error deploy/*.sh deploy/ops/*.sh deploy/drop/*.sh tools/*.sh
+      - name: Caddyfile
+        run: docker run --rm -e CCM_PUBLIC_HOST=ccmail.example.org -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.10.2-alpine caddy validate --config /etc/caddy/Caddyfile
+      - name: Compose
+        run: |
+          printf 'POSTGRES_SUPER_PASS=x\nCCM_APP_DB_PASS=x\nCCM_WORKER_DB_PASS=x\nCCM_SECRET_KEY=x\nCCM_PUBLIC_HOST=x\nCCM_OIDC_ISSUER=x\nCCM_UNSUB_KEY=x\n' > /tmp/ci.env
+          docker compose --env-file /tmp/ci.env -f deploy/compose.yml config -q
+      - name: Keine Geheimnisse im Repo
+        run: "! grep -rEn 're_[A-Za-z0-9]{20,}|whsec_[A-Za-z0-9]{20,}|BEGIN (RSA|OPENSSH) PRIVATE' --exclude-dir=.git ."
