@@ -6,7 +6,9 @@ Brechende Änderungen nur nach Abstimmung mit der Oberfläche (Lovable) und nur 
 
     - BREAKING (abgestimmt): `<kennung>` – Begründung, mit wem/wann abgestimmt
 
-## 2.1.1 – 2026-12-14
+## 2.2.0 – 2026-12-14 (Präzisierung; neue Felder am Kontakt → MINOR)
+
+- BREAKING (abgestimmt): `response-enum-removed GET /api/campaigns-plus/features 200.tracking_mode=false` – Korrektur, kein echter Bruch: die bis 2.1.0 veröffentlichte gebündelte Datei enthielt durch einen YAML-1.1-Fehler des Bündlers `false` statt `"off"`; der Server lieferte immer `"off"`. Wer Typen aus der alten Datei erzeugt hat, bitte neu erzeugen.
 
 Präzisierung des Vertrags nach der strengen Laufzeitprüfung (`CONTRACT_STRICT=1`): Der Vertrag beschreibt jetzt jede in
 den Tests beobachtete Antwort. Das Verhalten der API ist unverändert. `apidiff` gegen 2.1.0 meldet nichts Brechendes.

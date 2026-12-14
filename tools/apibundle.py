@@ -17,9 +17,19 @@ rev = sys.argv[2] if len(sys.argv) > 2 else ""
 ver = (api / "VERSION").read_text().strip() if (api / "VERSION").exists() else "2.1.0"
 
 
+class Yaml12Loader(yaml.SafeLoader):
+    """Wie js-yaml/YAML 1.2: nur true/false sind Wahrheitswerte (yes/no/on/off bleiben Zeichenketten)."""
+
+
+Yaml12Loader.yaml_implicit_resolvers = {k: [r for r in v if r[0] != "tag:yaml.org,2002:bool"]
+                                        for k, v in yaml.SafeLoader.yaml_implicit_resolvers.items()}
+Yaml12Loader.add_implicit_resolver("tag:yaml.org,2002:bool", re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"),
+                                   list("tTfF"))
+
+
 def load(p):
     try:
-        return yaml.safe_load(p.read_text(encoding="utf-8"))
+        return yaml.load(p.read_text(encoding="utf-8"), Loader=Yaml12Loader)
     except yaml.YAMLError as e:
         sys.stderr.write(f"{p}: kein gültiges YAML: {e}\n")
         sys.exit(1)
@@ -73,6 +83,11 @@ STATUS_TEXT = {"200": "OK", "201": "Angelegt", "202": "Angenommen", "204": "Ohne
 def normalize(spec):
     """Pflichtfelder von OpenAPI 3.1 ergänzen, die in den Quelldateien der Kürze halber fehlen (Antwort-description)."""
     for path, item in spec["paths"].items():
+        # Öffentliche Seiten (x-permission: public) brauchen keine Sitzung – sonst erbten sie die globale security
+        for k, op in item.items():
+            if k in ("get", "post", "put", "patch", "delete") and isinstance(op, dict) \
+                    and op.get("x-permission") == "public" and "security" not in op:
+                op["security"] = []
         # Pfadparameter, die in der Quelle nicht deklariert sind, als Zeichenkette ergänzen (Pflicht in OpenAPI)
         names = re.findall(r"\{([^}]+)\}", path)
         declared = {x.get("name") for x in item.get("parameters", []) if isinstance(x, dict) and x.get("in") == "path"}

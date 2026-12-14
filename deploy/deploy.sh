@@ -13,7 +13,15 @@ if git -C "$R" grep -nE "^(<<<<<<<|>>>>>>>) " -- . ":!*.patch" >/dev/null; then 
 $C config -q
 $C build -q api
 docker tag ryh-ccmail/core:local "ryh-ccmail/core:$REV"
-IMAGE="ryh-ccmail/core:$REV" bash "$R/deploy/test.sh"
+# Tests im strengen Vertragsmodus: jede Abweichung zwischen Antworten und API-Vertrag lässt den Deploy scheitern
+IMAGE="ryh-ccmail/core:$REV" CONTRACT_STRICT=1 bash "$R/deploy/test.sh"
+# Schutz der Frontend-Anbindung: keine unabgestimmte brechende Änderung gegenüber dem zuletzt veröffentlichten Vertrag
+# (Freigabe nur per „BREAKING (abgestimmt)“-Zeile in api/CHANGELOG.md; Bericht: /opt/ryh-ccmail/contract/last-diff.md)
+BASE=/opt/ryh-ccmail/contract/current/ryhcc-mail-openapi.yaml
+if [ -f "$BASE" ] && [ "${CCM_SKIP_APIDIFF:-}" != 1 ]; then
+  docker run --rm -v "$R:/w:ro" -v "$BASE:/base.yaml:ro" -w /w node:22.12.0-alpine node tools/apidiff.js /base.yaml api \
+    > /opt/ryh-ccmail/contract/last-diff.md 2>&1 || { echo "FEHLER: brechende Vertragsänderung – siehe /opt/ryh-ccmail/contract/last-diff.md"; exit 1; }
+fi
 $C up -d postgres clamav
 for _ in $(seq 1 30); do $C exec -T postgres pg_isready -U postgres -d ccm >/dev/null 2>&1 && break; sleep 2; done
 # Sicherung vor jeder Migration (Wiederherstellung: deploy/restore.sh)

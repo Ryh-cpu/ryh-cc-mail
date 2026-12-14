@@ -55,16 +55,18 @@ function merge(files, { version = null } = {}) {
       spec = { ...doc, paths: {}, components: {}, tags: [] };
     }
     for (const t of doc.tags || []) if (!spec.tags.some(x => x.name === t.name)) spec.tags.push(t);
-    // Globale security eines Fragments gilt nur für dessen Operationen: abweichend vom Kern → an die Operation schreiben
-    const fragSec = doc.security || [];
-    const secDiffers = stable(fragSec) !== stable(spec.security || []);
+    // Globale security eines Fragments gilt nur für dessen Operationen, und nur wenn das Fragment sie ausdrücklich setzt.
+    // Ohne eigene Angabe gilt die Sitzungspflicht des Kerns; ohne Anmeldung ist nur, was x-permission: public trägt.
+    const fragSec = "security" in doc ? doc.security : null;
+    const secDiffers = fragSec !== null && stable(fragSec) !== stable(spec.security || []);
     for (const [p, item] of Object.entries(doc.paths || {})) {
       const tgt = spec.paths[p] || (spec.paths[p] = {});
       for (const [k, v] of Object.entries(item || {})) {
         if (METHODS.includes(k)) {
           const key = `${k.toUpperCase()} ${p}`;
           if (tgt[k]) { errors.push(`Operation doppelt: ${key} in ${origin.get(key)} und ${f.name}`); continue; }
-          tgt[k] = (secDiffers && v && !("security" in v)) ? { ...v, security: fragSec } : v;
+          tgt[k] = (v && !("security" in v) && v["x-permission"] === "public") ? { ...v, security: [] }
+            : (secDiffers && v && !("security" in v)) ? { ...v, security: fragSec } : v;
           origin.set(key, f.name);
         } else if (k === "parameters") {
           if (tgt.parameters && stable(tgt.parameters) !== stable(v)) errors.push(`Pfad-Parameter von ${p} unterschiedlich in ${f.name}`);

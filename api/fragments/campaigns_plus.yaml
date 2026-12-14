@@ -1078,7 +1078,7 @@ components:
         polls: { type: boolean }
         preference_center: { type: boolean }
         archive: { type: boolean }
-        tracking_mode: { enum: [off, aggregate, per_recipient] }
+        tracking_mode: { enum: ["off", aggregate, per_recipient] }
         ab_criteria: { type: array, items: { enum: [manual, clicks, opens] } }
         followup_audiences: { type: array, items: { enum: [all_received, segment, non_clickers, non_openers] } }
         preference_center_enabled: { type: boolean }
