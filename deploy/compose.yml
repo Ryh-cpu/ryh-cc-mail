@@ -34,6 +34,23 @@ services:
       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
       CCM_ATTACHMENTS: ${CCM_ATTACHMENTS:-1}
       CCM_UNSUB_KEY: ${CCM_UNSUB_KEY:?}
+<<<<<<< ours
+      CCM_TRACK_KEY: ${CCM_TRACK_KEY:-}
+      # KI (optional, Standard aus; docs/KI-DATENSCHUTZ.md). Schlüssel nur per set-secret.sh.
+      CCM_AI_ENABLED: ${CCM_AI_ENABLED:-0}
+      CCM_AI_ANTHROPIC_KEY: ${CCM_AI_ANTHROPIC_KEY:-}
+      CCM_AI_MODEL: ${CCM_AI_MODEL:-claude-sonnet-5-5}
+      CCM_AI_DEFAULT_MONTHLY_TOKENS: ${CCM_AI_DEFAULT_MONTHLY_TOKENS:-200000}
+      CCM_AI_RATE_PER_MIN: ${CCM_AI_RATE_PER_MIN:-20}
+=======
+      # Business-Mail (docs/MAILSERVER.md): leer = Mailserver noch nicht vorhanden (pending_infrastructure)
+      MAILCOW_API_URL: ${MAILCOW_API_URL:-}
+      MAILCOW_API_KEY: ${MAILCOW_API_KEY:-}
+      CCM_MAIL_HOST: ${CCM_MAIL_HOST:-}
+      CCM_MAIL_SPF_INCLUDE: ${CCM_MAIL_SPF_INCLUDE:-}
+      CCM_DMARC_RUA: ${CCM_DMARC_RUA:-}
+      CCM_DNS_RESOLVERS: ${CCM_DNS_RESOLVERS:-1.1.1.1,9.9.9.9,8.8.8.8}
+>>>>>>> theirs
       CCM_TRACK_KEY: ${CCM_TRACK_KEY:-}
       # KI (optional, Standard aus; docs/KI-DATENSCHUTZ.md). Schlüssel nur per set-secret.sh.
       CCM_AI_ENABLED: ${CCM_AI_ENABLED:-0}
@@ -61,6 +78,8 @@ services:
       CCM_TRACK_KEY: ${CCM_TRACK_KEY:-}
       CCM_CLAMD_HOST: clamav
       RESEND_RECEIVING_KEY: ${RESEND_RECEIVING_KEY:-}   # nur Lesen eingegangener Mails (Team RyhCC Mail External)
+      MAILCOW_API_URL: ${MAILCOW_API_URL:-}            # Abgleich mit Mailcow (nur über Tailscale)
+      MAILCOW_API_KEY: ${MAILCOW_API_KEY:-}
     depends_on:
       postgres: { condition: service_healthy }
       api: { condition: service_started }

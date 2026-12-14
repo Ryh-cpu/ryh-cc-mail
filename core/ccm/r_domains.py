@@ -392,7 +392,7 @@ def domains_delete(req: Request, domain_id: uuid.UUID):
         if cur.fetchone()["n"]:
             raise Fail(409, "domain_in_use")
         if d["mailcow_synced_at"] is None:
-            cur.execute("DELETE FROM ccm.domain_checks WHERE domain_id = %s", (domain_id,))
+            cur.execute("DELETE FROM ccm.mail_domain_checks WHERE domain_id = %s", (domain_id,))
             cur.execute("DELETE FROM ccm.mail_domains WHERE domain_id = %s", (domain_id,))
         else:
             cur.execute("""UPDATE ccm.mail_domains SET delete_after = now(), sync_state = %s, next_attempt_at = now(), updated_at = now()
@@ -417,7 +417,7 @@ def _record(cur, c: dict, d: dict, kind: str, res: dict) -> dict:
     cur.execute("SELECT ccm.mail_domain_record_check(%s,%s,%s,%s,%s,%s,%s) AS id",
                 (c["org_id"], d["domain_id"], c["user_id"], kind, res["overall"], json.dumps(res["results"]), res["ready"]))
     cid = cur.fetchone()["id"]
-    cur.execute("SELECT check_id, checked_at, kind, overall, results FROM ccm.domain_checks WHERE check_id = %s", (cid,))
+    cur.execute("SELECT check_id, checked_at, kind, overall, results FROM ccm.mail_domain_checks WHERE check_id = %s", (cid,))
     return cur.fetchone()
 
 
@@ -467,7 +467,7 @@ def domains_checks(req: Request, domain_id: uuid.UUID, limit: int = 10):
     need(c, "mailboxes.read")
     with _tx(c["org_id"]) as cur:
         _domain(cur, domain_id)
-        cur.execute("""SELECT check_id, checked_at, kind, overall, results FROM ccm.domain_checks WHERE domain_id = %s
+        cur.execute("""SELECT check_id, checked_at, kind, overall, results FROM ccm.mail_domain_checks WHERE domain_id = %s
                         ORDER BY checked_at DESC LIMIT %s""", (domain_id, max(1, min(int(limit), 50))))
         return {"items": cur.fetchall(), "next_cursor": None}
 

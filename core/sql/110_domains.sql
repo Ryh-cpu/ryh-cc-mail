@@ -94,7 +94,7 @@ CREATE INDEX IF NOT EXISTS mail_domains_org ON ccm.mail_domains(org_id, created_
 CREATE INDEX IF NOT EXISTS mail_domains_sync ON ccm.mail_domains(next_attempt_at) WHERE sync_state IN ('pending','pending_infrastructure','error');
 
 -- Ergebnisse der DNS-Prüfung (eine Zeile je Prüfung, Einträge je Record in results)
-CREATE TABLE IF NOT EXISTS ccm.domain_checks (
+CREATE TABLE IF NOT EXISTS ccm.mail_domain_checks (
   check_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   org_id text NOT NULL REFERENCES ccm.orgs(org_id),
   domain_id uuid NOT NULL REFERENCES ccm.mail_domains(domain_id) ON DELETE CASCADE,
@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS ccm.domain_checks (
   kind text NOT NULL DEFAULT 'full' CHECK (kind IN ('full','ownership')),
   overall text NOT NULL CHECK (overall IN ('ok','warning','error')),
   results jsonb NOT NULL CHECK (jsonb_typeof(results) = 'array'));
-CREATE INDEX IF NOT EXISTS domain_checks_domain ON ccm.domain_checks(domain_id, checked_at DESC);
+CREATE INDEX IF NOT EXISTS domain_checks_domain ON ccm.mail_domain_checks(domain_id, checked_at DESC);
 
 CREATE TABLE IF NOT EXISTS ccm.mailboxes (
   mailbox_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -234,7 +234,7 @@ CREATE INDEX IF NOT EXISTS mail_app_passwords_mb ON ccm.mail_app_passwords(mailb
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['mail_settings','mail_domains','domain_checks','mailboxes','mailbox_members','mail_aliases',
+  FOREACH t IN ARRAY ARRAY['mail_settings','mail_domains','mail_domain_checks','mailboxes','mailbox_members','mail_aliases',
                            'mail_lists','mail_list_members','mail_app_passwords'] LOOP
     EXECUTE format('ALTER TABLE ccm.%I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE ccm.%I FORCE ROW LEVEL SECURITY', t);
@@ -352,7 +352,7 @@ BEGIN
   IF NOT ccm.org_guard(_org) THEN PERFORM ccm.fail('forbidden'); END IF;
   SELECT * INTO d FROM ccm.mail_domains WHERE domain_id = _id AND org_id = _org AND deleted_at IS NULL FOR UPDATE;
   IF NOT FOUND THEN PERFORM ccm.fail('not_found'); END IF;
-  INSERT INTO ccm.domain_checks(org_id, domain_id, checked_by, kind, overall, results)
+  INSERT INTO ccm.mail_domain_checks(org_id, domain_id, checked_by, kind, overall, results)
   VALUES (_org, _id, _actor, _kind, _overall, _results) RETURNING check_id INTO cid;
   UPDATE ccm.mail_domains SET last_check_at = now(), last_check_overall = _overall, updated_at = now(),
          status = CASE WHEN _kind <> 'full' OR status IN ('pending_dns','suspended') THEN status
@@ -360,8 +360,8 @@ BEGIN
                        ELSE 'verified' END
    WHERE domain_id = _id;
   -- höchstens 50 Prüfungen je Domain aufbewahren
-  DELETE FROM ccm.domain_checks WHERE domain_id = _id AND check_id IN (
-    SELECT check_id FROM ccm.domain_checks WHERE domain_id = _id ORDER BY checked_at DESC OFFSET 50);
+  DELETE FROM ccm.mail_domain_checks WHERE domain_id = _id AND check_id IN (
+    SELECT check_id FROM ccm.mail_domain_checks WHERE domain_id = _id ORDER BY checked_at DESC OFFSET 50);
   RETURN cid;
 END $f$;
 
@@ -633,7 +633,7 @@ GRANT SELECT, INSERT, UPDATE ON ccm.mail_settings TO ccm_app;
 GRANT SELECT, DELETE ON ccm.mail_domains TO ccm_app;                 -- anlegen/bestätigen nur über Funktionen
 GRANT UPDATE (dmarc_policy, dmarc_rua, mta_sts, tls_rpt, delete_after, sync_state, next_attempt_at, updated_at)
   ON ccm.mail_domains TO ccm_app;
-GRANT SELECT, DELETE ON ccm.domain_checks TO ccm_app;
+GRANT SELECT, DELETE ON ccm.mail_domain_checks TO ccm_app;
 GRANT SELECT, INSERT, DELETE ON ccm.mailboxes TO ccm_app;
 GRANT UPDATE (display_name, quota_bytes, status, forward_to, forward_keep_copy, sync_state, next_attempt_at, delete_after,
               updated_at) ON ccm.mailboxes TO ccm_app;

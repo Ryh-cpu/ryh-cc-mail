@@ -87,7 +87,7 @@ und setzt `CCM_MAIL_SPF_INCLUDE` darauf. Ein IP-Wechsel braucht dann keine Ände
 (`CCM_DNS_RESOLVERS`, Standard 1.1.1.1/9.9.9.9/8.8.8.8, 2 s je Anfrage). Je Eintrag `ok | missing | mismatch | warning`
 mit Code, z. B. `spf_multiple_records`, `spf_too_many_lookups` (> 10 DNS-Abfragen, rekursiv gezählt), `spf_duplicate_mechanism`,
 `spf_include_missing`, `spf_allow_all`, `dkim_key_mismatch`, `dkim_key_pending`, `dmarc_policy_none`, `dmarc_invalid`,
-`mx_wrong_host`, `mx_foreign_hosts`, `ownership_missing`, `dns_error`. Ergebnisse in `ccm.domain_checks` (letzte 50 je Domain).
+`mx_wrong_host`, `mx_foreign_hosts`, `ownership_missing`, `dns_error`. Ergebnisse in `ccm.mail_domain_checks` (letzte 50 je Domain).
 Domain-Status: `pending_dns` → (TXT bestätigt) `verified` → (in Mailcow angelegt und MX/SPF/DKIM korrekt) `active`;
 fallen Pflichteinträge später weg, zurück auf `verified`. `suspended` nur durch den Betreiber.
 
