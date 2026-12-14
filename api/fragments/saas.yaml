@@ -456,7 +456,7 @@ paths:
   /api/admin/support/{ticket_id}/reply:
     post:
       tags: [admin]
-      summary: Antworten (operator_admin, operator_support); `close: true` schließt zugleich.
+      summary: "Antworten (operator_admin, operator_support); `close: true` schließt zugleich."
       parameters: [ { in: path, name: ticket_id, required: true, schema: { type: string, format: uuid } } ]
       requestBody:
         required: true

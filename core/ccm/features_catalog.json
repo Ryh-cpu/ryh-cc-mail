@@ -413,7 +413,7 @@
         "de": "Registrierung, Onboarding, eigene Rollen, Sicherheit, Aufbewahrung, Abrechnung, Support, Systemmeldungen",
         "en": "Signup, onboarding, custom roles, security, retention, billing, support, notices"
       },
-      "status": "in_development",
+      "status": "implemented",
       "plan_feature": null,
       "gates": [
         "registration_open"

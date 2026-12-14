@@ -18,7 +18,11 @@ ver = (api / "VERSION").read_text().strip() if (api / "VERSION").exists() else "
 
 
 def load(p):
-    return yaml.safe_load(p.read_text(encoding="utf-8"))
+    try:
+        return yaml.safe_load(p.read_text(encoding="utf-8"))
+    except yaml.YAMLError as e:
+        sys.stderr.write(f"{p}: kein gültiges YAML: {e}\n")
+        sys.exit(1)
 
 
 def localize(o):

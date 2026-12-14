@@ -703,6 +703,9 @@ def att_upload(req: Request, file: UploadFile = File(...)):
     with db.tenant(c["org_id"]) as cur:
         cur.execute("SELECT max_attachment_bytes FROM ccm.org_limits")
         maxb = cur.fetchone()["max_attachment_bytes"]
+        cur.execute("SELECT ccm.attachment_ext_allowed(%s, %s) AS ok", (c["org_id"], ext))   # org_security.attachment_policy (170)
+        if not cur.fetchone()["ok"]:
+            raise Fail(415, "file_type_blocked_by_policy")
     data = file.file.read(maxb + 1)
     if len(data) > maxb:
         raise Fail(413, "file_too_large")
@@ -1377,10 +1380,14 @@ def org_logo(req: Request, file: UploadFile = File(...)):
     data = file.file.read(524289)
     if len(data) > 524288:
         raise Fail(413, "file_too_large")
+    # nur PNG, JPEG, WebP nach Signatur (kein SVG: Skripte/externe Verweise); danach immer neu als PNG kodiert
+    if not (data.startswith(b"\x89PNG\r\n\x1a\n") or data.startswith(b"\xff\xd8\xff")
+            or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")):
+        raise Fail(415, "file_type_not_allowed")
     from PIL import Image  # neu kodieren: entfernt Metadaten und alles, was kein Bild ist
     try:
         img = Image.open(io.BytesIO(data))
-        if img.format not in ("PNG", "JPEG"):
+        if img.format not in ("PNG", "JPEG", "WEBP"):
             raise Fail(415, "file_type_not_allowed")
         img.thumbnail((600, 200))
         buf = io.BytesIO()

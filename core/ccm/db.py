@@ -19,6 +19,7 @@ STATUS = {
     "sending_locked": 403, "marketing_locked": 403, "already_sent": 409, "version_conflict": 409,
     "idempotency_key_reused": 409, "confirm_mismatch": 409, "send_blocked": 422, "limit_reached": 429,
     "requires_double_opt_in": 409, "too_recent": 409,
+    "legal_hold": 409, "role_in_use": 409, "registration_closed": 403, "signup_invalid": 410,   # 170_saas
 }
 
 
