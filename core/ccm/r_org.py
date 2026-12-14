@@ -25,6 +25,7 @@ _TOKEN = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
 _SID = re.compile(r"^[0-9a-f]{32}$")
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 _EMAIL = re.compile(r"^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$")
+_PHONE = re.compile(r"^\+?[0-9][0-9 ()./-]{4,38}[0-9]$")
 _URL = re.compile(r"^https://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(/[^\s<>\"]*)?$")
 _CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
@@ -118,7 +119,7 @@ def invitation_accept(req: Request, token: str):
 # Einstellungen
 # =====================================================================================================
 SETTINGS_COLS = ("org_id, name, display_name, status, sending_mode, marketing_enabled, primary_color, secondary_color, default_locale, "
-                 "timezone, footer_text, legal_name, legal_address, legal_email, legal_website, legal_register, plan_id, "
+                 "timezone, footer_text, legal_name, legal_address, legal_email, legal_website, legal_register, legal_phone, plan_id, "
                  "(identity_org_id IS NOT NULL) AS identity_linked, (logo_png IS NOT NULL) AS has_logo")
 
 
@@ -177,6 +178,11 @@ def settings_patch(req: Request, raw: bytes = Depends(raw_body)):
         if v and not _URL.match(v):
             errs["legal_website"] = "invalid"
         sets["legal_website"] = v
+    if "legal_phone" in d:                           # Strang Härtung (200), Rechtsvorgabe T5
+        v = _text(d, "legal_phone", 40, errs)
+        if v and not _PHONE.match(v):
+            errs["legal_phone"] = "invalid"
+        sets["legal_phone"] = v
     with _tx(c["org_id"]) as cur:
         if "timezone" in d:
             tz = d["timezone"]

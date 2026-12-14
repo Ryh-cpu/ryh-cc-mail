@@ -404,7 +404,7 @@ def test_campaign_payload_tracking(su, api):
     assert "Hallo Lan" in pa["html"] and "Abmelden" in pa["html"]
     pb = payload(org, jobs["b@x.test"])
     tb, ob = toks(pb["html"])
-    assert len(tb) == 2 and len(ob) == 1 and all(t.parse_token(x)["job_id"] is None for x in tb + ob)   # aggregate: kein Job
+    assert len(tb) == 2 and len(ob) == 0 and all(t.parse_token(x)["job_id"] is None for x in tb)   # aggregate: kein Job, kein Pixel (T1)
     links = su.execute("SELECT position, url FROM ccm.tracked_links WHERE campaign_id = %s ORDER BY position",
                        (camp["campaign_id"],)).fetchall()
     assert [(r["position"], r["url"]) for r in links] == [(1, "https://example.org/a?x=1&y=2"), (2, "https://example.org/b")]

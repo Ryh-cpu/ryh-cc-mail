@@ -684,7 +684,7 @@ components:
       properties:
         attachment_id: { type: string, format: uuid }
         filename: { type: string }
-        reason: { type: string, enum: [attachment_not_clean, file_type_not_allowed, too_many_attachments] }
+        reason: { type: string, enum: [attachment_not_clean, file_type_not_allowed, file_type_blocked_by_policy, too_many_attachments] }
     MailboxDraft:
       description: "Schema `Message` aus openapi.yaml, ergänzt um reply_mode und skipped_attachments"
       type: object

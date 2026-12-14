@@ -202,6 +202,11 @@ def _confirm(d: dict) -> dict:
     return conf
 
 
+def _vn_phone_ok(o: dict) -> bool:
+    """Rechtsvorgabe T5 (Strang Härtung, 200): Vietnam-Organisationen brauchen legal_phone für Marketing."""
+    return o.get("country") != "VN" or bool((o.get("legal_phone") or "").strip())
+
+
 # ---------------------------------------------------------------- Freischaltung
 @router.get("/api/campaigns/features")
 def campaigns_features(req: Request):
@@ -218,7 +223,7 @@ def campaigns_features(req: Request):
         enabled, reason = False, "sending_locked"
     else:
         enabled, reason = True, None
-    legal = bool((o["legal_name"] or "").strip() and (o["legal_address"] or "").strip())
+    legal = bool((o["legal_name"] or "").strip() and (o["legal_address"] or "").strip()) and _vn_phone_ok(o)
     return {"enabled": enabled, "reason": reason, "sending_mode": o["sending_mode"], "legal_info_complete": legal,
             "default_locale": o["default_locale"], "locales": list(LOCALES), "default_timezone": DEFAULT_TZ,
             "statistics": {"enabled": "stats.read" in c["permissions"], "reason": None if "stats.read" in c["permissions"] else "forbidden"},
@@ -407,7 +412,7 @@ def campaigns_preview(req: Request, campaign_id: uuid.UUID, raw: bytes = Depends
         raise Fail(422, "invalid", {"fields": {"body_html": "dynamic_content_invalid"}}) from None
     return {**out, "locale": loc, "recipient": r.get("email"),
             "missing_fields": C.missing_values([camp["subject"], camp["body_html"]], C.values_for(r, o["display_name"])) if r else [],
-            "legal_info_complete": bool((o["legal_name"] or "").strip() and (o["legal_address"] or "").strip())}
+            "legal_info_complete": bool((o["legal_name"] or "").strip() and (o["legal_address"] or "").strip()) and _vn_phone_ok(o)}
 
 
 @router.post("/api/campaigns/{campaign_id}/test", status_code=202)

@@ -36,8 +36,23 @@ def token(org_id: str, email_norm: str, scope: str = "marketing") -> str:
     return _b64(hmac.new(_key(), f"v1:{org_id}:{email_norm}:{scope}".encode(), hashlib.sha256).digest()[:24])
 
 
+def _previous_key() -> bytes | None:
+    k = os.environ.get("CCM_UNSUB_KEY_PREVIOUS", "")
+    return k.encode() if len(k) >= 32 else None
+
+
 def verify(org_id: str, email_norm: str, scope: str, tok: str) -> bool:
-    return scope in SCOPES and hmac.compare_digest(token(org_id, email_norm, scope), tok or "")
+    """Rechtsvorgabe T7: bei Schlüsselwechsel bleibt der alte Schlüssel (CCM_UNSUB_KEY_PREVIOUS) für die Prüfung gültig,
+    damit bereits versandte Abmeldelinks weiter funktionieren. Neue Links entstehen nur mit CCM_UNSUB_KEY."""
+    if scope not in SCOPES:
+        return False
+    if hmac.compare_digest(token(org_id, email_norm, scope), tok or ""):
+        return True
+    prev = _previous_key()
+    if prev is None:
+        return False
+    old = _b64(hmac.new(prev, f"v1:{org_id}:{email_norm}:{scope}".encode(), hashlib.sha256).digest()[:24])
+    return hmac.compare_digest(old, tok or "")
 
 
 def url(org_id: str, email_norm: str, scope: str = "marketing") -> str:

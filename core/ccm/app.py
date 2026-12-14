@@ -240,9 +240,16 @@ LOGIN_ERRORS = ("no_membership", "account_disabled", "invite_invalid", "invite_u
                 "invite_email_mismatch", "invite_org_mismatch", "limit_reached")
 
 
+def amr_has_mfa(amr) -> bool:
+    """Wie ccm.session_set_mfa (090): mfa/otp/u2f/webauthn oder Passkey (user + hwk|swk)."""
+    a = {str(x).strip().lower() for x in amr} if isinstance(amr, list) else set()
+    return bool(a & {"mfa", "otp", "u2f", "webauthn"}) or (bool(a & {"hwk", "swk"}) and "user" in a)
+
+
 @app.get("/auth/callback")
 def auth_callback(req: Request, code: str = "", state: str = "", error: str = ""):
     flow = None
+    LIMIT.check(f"callback:{ip_prefix(client_ip(req))}", 30, 300)   # Strang Härtung: wie /auth/login
 
     def fail(reason: str, pending: str | None = None):
         # Mit Einladung zurück auf deren Landeseite (/invite/<token>?error=…), sonst /login?error=…
@@ -269,6 +276,10 @@ def auth_callback(req: Request, code: str = "", state: str = "", error: str = ""
         return fail("login_failed")
     if claims.get("email") and claims.get("email_verified") is False:
         return fail("invite_email_unverified" if flow["invite_hash"] else "login_failed")
+    # Strang Härtung: MFA-Pflicht (Organisationsrichtlinie require_mfa) über amr aus dem ID-Token, erst nach Prüfung von Ryh Identity
+    # einschalten (CCM_REQUIRE_MFA=1, siehe docs/SICHERHEIT-BESTAND.md). Ohne zweiten Faktor wird keine Sitzung angelegt.
+    if os.environ.get("CCM_REQUIRE_MFA") == "1" and not amr_has_mfa(claims.get("amr")):
+        return fail("mfa_required")
     tok, pend = new_token(), new_token()
     try:
         with db.system() as cur:
@@ -349,9 +360,22 @@ def me(req: Request):
         sender_ok = cur.fetchone()["n"] > 0
         cur.execute("SELECT * FROM ccm.my_memberships(%s)", (c["user_id"],))
         ms = cur.fetchall()
+    with db.system() as cur:     # Strang Härtung: MFA-Nachweis der Sitzung (amr bei der Anmeldung), nur lesend
+        cur.execute("SELECT ccm.hard_session_mfa(%s) AS m", (token_hash(req.cookies.get(COOKIE) or ""),))
+        session_mfa = bool(cur.fetchone()["m"])
     return {"user_id": c["user_id"], "display_name": c["display_name"], "email": c["email"], "locale": c["locale"] or o["default_locale"],
             "org": _org_brief(o), "role": c["role"], "permissions": c["permissions"], "memberships": ms,
-            "features": _features(o, sender_ok), "sending_mode": o["sending_mode"], "session_expires_at": c["expires_at"]}
+            "features": _features(o, sender_ok), "sending_mode": o["sending_mode"], "session_expires_at": c["expires_at"],
+            "session_mfa": session_mfa, "identity_account_url": identity_account_url()}
+
+
+def identity_account_url() -> str | None:
+    """Kontoseite in Ryh Identity (2FA, Passkeys, Passwort, Geräte): CCM_IDENTITY_ACCOUNT_URL, sonst Zitadel-Standard unter dem Issuer."""
+    u = os.environ.get("CCM_IDENTITY_ACCOUNT_URL", "").strip()
+    if u.startswith("https://"):
+        return u
+    iss = os.environ.get("CCM_OIDC_ISSUER", "").strip().rstrip("/")
+    return f"{iss}/ui/console/users/me" if iss.startswith("https://") else None
 
 
 @app.patch("/api/me/preferences")
@@ -1468,6 +1492,7 @@ def hook_resend(req: Request, raw: bytes = Depends(raw_body)):
     if not verify_webhook(os.environ.get("RESEND_WEBHOOK_SECRET", ""), h.get("svix-id", ""), h.get("svix-timestamp", ""), body,
                           h.get("svix-signature", "")):
         db.ops_event("webhook", "invalid_signature", None, "warn")
+        LIMIT.check(f"hookbad:{ip_prefix(client_ip(req))}", 60, 300)   # Strang Härtung: nur Fehlversuche zählen
         raise Fail(401, "invalid_signature")
     try:
         ev = json.loads(body)

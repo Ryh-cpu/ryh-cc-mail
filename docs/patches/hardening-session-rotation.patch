@@ -1,0 +1,46 @@
+# Strang Härtung – Sitzungs-Token beim Organisationswechsel erneuern (Session Fixation / Token-Weitergabe zwischen Mandanten)
+#
+# Warum als Patch statt direkt:
+#  - Bei der Anmeldung entsteht schon heute immer ein neues Token (login_complete_v2); beim Wechsel der Organisation
+#    (POST /api/session/org) bleibt das Token gleich. Das Risiko ist gering (Cookie __Host-, HttpOnly, Secure, SameSite=Strict).
+#  - Die Rotation ändert spürbar das Verhalten der Oberfläche: parallel laufende Anfragen der SPA mit dem alten Cookie erhalten
+#    nach dem Wechsel 401 und würden abmelden. Lovable muss vorher alle laufenden Anfragen beim Wechsel abbrechen bzw. nach
+#    dem Wechsel neu laden. Erst nach dieser Abstimmung einspielen.
+#  - Tests (TestClient-Cookie-Jar) müssen das neue Cookie übernehmen; test_session_switch_org prüft danach zusätzlich,
+#    dass das alte Token ungültig ist.
+#
+# Einspielen: git apply docs/patches/hardening-session-rotation.patch (die SQL-Funktion als neue Migration 2xx anlegen,
+# bestehende Migrationen bleiben unverändert).
+--- /dev/null
++++ b/core/sql/2xx_session_rotation.sql
+@@ -0,0 +1,22 @@
++-- Sitzungs-Token beim Organisationswechsel erneuern (Strang Härtung, Patch hardening-session-rotation)
++SET search_path = '';
++SET ROLE ccm_owner;
++CREATE OR REPLACE FUNCTION ccm.session_rotate(_old bytea, _new bytea) RETURNS boolean
++LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $f$
++BEGIN
++  IF _new IS NULL OR octet_length(_new) <> 32 THEN PERFORM ccm.fail('invalid'); END IF;
++  UPDATE ccm.sessions SET token_hash = _new WHERE token_hash = _old AND expires_at > now();
++  RETURN FOUND;
++END $f$;
++REVOKE ALL ON FUNCTION ccm.session_rotate(bytea, bytea) FROM PUBLIC;
++GRANT EXECUTE ON FUNCTION ccm.session_rotate(bytea, bytea) TO ccm_app;
++RESET ROLE;
+--- a/core/ccm/app.py
++++ b/core/ccm/app.py
+@@ -393,6 +393,14 @@
+ def switch_org(req: Request, raw: bytes = Depends(raw_body)):
+     ctx(req)
+     d = body_json(raw)
++    old = req.cookies.get(COOKIE) or ""
+     with db.system() as cur:
+-        cur.execute("SELECT ccm.session_switch(%s,%s) AS ok", (token_hash(req.cookies.get(COOKIE)), str(d.get("org_id", ""))))
+-    return me(req)
++        cur.execute("SELECT ccm.session_switch(%s,%s) AS ok", (token_hash(old), str(d.get("org_id", ""))))
++        new = new_token()
++        cur.execute("SELECT ccm.session_rotate(%s,%s) AS ok", (token_hash(old), token_hash(new)))
++    req.cookies[COOKIE] = new                       # me() liest die Sitzung aus dem Cookie
++    resp = JSONResponse(jsonable_encoder(me(req)))
++    resp.set_cookie(COOKIE, new, max_age=SESSION_TTL, path="/", secure=True, httponly=True, samesite="strict")
++    return resp

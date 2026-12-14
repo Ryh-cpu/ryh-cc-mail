@@ -39,6 +39,15 @@ def pick_locale(contact_locale: str | None, org_locale: str | None) -> str:
     return org_locale if org_locale in LOCALES else "en"
 
 
+def legal_contact(org: dict) -> str:
+    """Rechtsvorgabe T5 (Dekret 91/2020 Art. 19): Absenderangaben vor dem Abmeldebereich – für Organisationen mit country VN
+    oder gesetztem legal_phone; sonst leer (bestehende Fußzeilen bleiben unverändert)."""
+    if not (org.get("legal_phone") or org.get("country") == "VN"):
+        return ""
+    parts = (org.get("legal_name"), org.get("legal_address"), org.get("legal_phone"), org.get("legal_email"), org.get("legal_website"))
+    return " · ".join(" ".join(str(x).split()) for x in parts if x)
+
+
 def render(org: dict, camp: dict, contact: dict, locale: str, unsub_url: str, logo_url: str | None, test: bool = False,
            track=None) -> dict:
     """Eine Quelle für Vorschau (API) und Versand (Worker). -> {subject, preheader, html, text}
@@ -57,11 +66,14 @@ def render(org: dict, camp: dict, contact: dict, locale: str, unsub_url: str, lo
     e = html.escape
     pre = (f'<span style="display:none!important;visibility:hidden;opacity:0;color:transparent;height:0;width:0;max-height:0;'
            f'max-width:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px">{e(preheader)}</span>') if preheader else ""
+    legal_line = legal_contact(org)
     foot = (f'<hr style="border:0;border-top:1px solid #e3e7ee;margin:24px 0 12px">'
-            f'<p style="font-size:12px;line-height:1.5;color:#6b7385;margin:0">{e(why.format(org=org["display_name"]))} '
+            + (f'<p style="font-size:12px;line-height:1.5;color:#6b7385;margin:0 0 6px">{e(legal_line)}</p>' if legal_line else "")
+            + f'<p style="font-size:12px;line-height:1.5;color:#6b7385;margin:0">{e(why.format(org=org["display_name"]))} '
             f'<a href="{e(unsub_url)}" style="color:#6b7385;text-decoration:underline">{e(link)}</a></p>')
     out_html = C.layout(org, pre + (tracked if tracked is not None else body) + foot, logo_url)
-    text = C.html_to_text(body) + f"\n\n{why.format(org=org['display_name'])}\n{link}: {unsub_url}" + C.text_footer(org)
+    text = (C.html_to_text(body) + (f"\n\n{legal_line}" if legal_line else "") + f"\n\n{why.format(org=org['display_name'])}\n{link}: {unsub_url}"
+            + C.text_footer(org))
     return {"subject": (TEST_PREFIX if test else "") + subject, "preheader": preheader, "html": out_html, "text": text}
 
 
@@ -81,6 +93,10 @@ def build_campaign_payload(cur, job: dict) -> tuple[dict, str]:
         raise LookupError("marketing_locked")
     if not (o["legal_name"] or "").strip() or not (o["legal_address"] or "").strip():
         raise LookupError("legal_info_missing")      # Impressum ist Pflicht
+    cur.execute("SELECT ccm.marketing_rules(%s) AS r", (job["org_id"],))
+    rules = cur.fetchone()["r"]
+    if rules["legal_phone_required"] and not rules["legal_phone_set"] and not sj["is_test"]:
+        raise LookupError("legal_info_missing")      # T5: Telefon ist für VN-Organisationen Pflicht
     cur.execute("""SELECT * FROM ccm.sender_identities WHERE domain_status = 'verified' AND api_key_enc IS NOT NULL
                     AND (sender_id = %s OR (%s::uuid IS NULL AND is_default))""", (camp["sender_id"], camp["sender_id"]))
     s = cur.fetchone()
@@ -107,6 +123,13 @@ def build_campaign_payload(cur, job: dict) -> tuple[dict, str]:
                 (job["org_id"], norm, ["all"] if sj["is_test"] else ["all", "marketing"]))
     if cur.fetchone():
         raise LookupError("recipient_suppressed")
+    # T4: Frequenzgrenze je Empfänger (Werbe-E-Mails in 24 h); überzählige Empfänger werden mit Grund übersprungen
+    if not sj["is_test"] and rules.get("frequency_limit"):
+        cur.execute("""SELECT count(*) AS n FROM ccm.send_jobs WHERE org_id = %s AND kind = 'campaign' AND NOT is_test
+                        AND recipient_norm = %s AND job_id <> %s AND sent_at > now() - make_interval(hours => %s)""",
+                    (job["org_id"], norm, job["job_id"], int(rules.get("frequency_window_hours") or 24)))
+        if cur.fetchone()["n"] >= int(rules["frequency_limit"]):
+            raise LookupError("frequency_limit")
     if not sj["is_test"]:
         cur.execute("""SELECT status FROM ccm.consents WHERE contact_id = %s AND purpose = 'marketing'
                         ORDER BY at DESC, (status = 'withdrawn') DESC LIMIT 1""", (sj["contact_id"],))
@@ -125,6 +148,10 @@ def build_campaign_payload(cur, job: dict) -> tuple[dict, str]:
                              plus=plus.job_context(cur, o["org_id"], job["job_id"], norm, sj["is_test"], sj["contact_id"]))
     except plus.DynError:
         raise LookupError("dynamic_content_invalid") from None
+    # T2: Kennzeichnung als Werbung am Betreffanfang ([QC]/[AD]), nur Kampagnen
+    pfx = rules.get("subject_prefix")
+    if pfx and pfx not in r["subject"]:
+        r["subject"] = (TEST_PREFIX + pfx + " " + r["subject"][len(TEST_PREFIX):]) if r["subject"].startswith(TEST_PREFIX) else f"{pfx} {r['subject']}"
     try:
         subject = C.safe_header(r["subject"], 250)
     except ValueError:

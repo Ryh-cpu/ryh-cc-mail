@@ -257,7 +257,9 @@ class Tracker:
                             job_id=self.job_id, track_mailto=self.mailto)
 
     def pixel(self) -> str:
-        if not self.opens:
+        # Rechtsvorgabe T1 (docs/legal/MARKETING-PRUEFUNG.md, § 25 TDDDG): Zählpixel nur mit messungsdeckender Einwilligung
+        # (Modus per_recipient); im Modus aggregate nur Klickzählung, kein Pixel.
+        if not self.opens or self.mode != "per_recipient":
             return ""
         return pixel_html(self.info["campaign_id"], self.job_id if self.mode == "per_recipient" else None)
 

@@ -825,6 +825,14 @@ components:
           enum: [locked, internal_only, live]
           description: "internal_only: Versand nur an freigegebene Testadressen; Oberfläche zeigt dauerhaft ein Banner „Test mode“."
         session_expires_at: { type: string, format: date-time }
+        session_mfa:
+          type: boolean
+          description: |
+            Additiv (Strang Härtung): Die Anmeldung dieser Sitzung hat einen zweiten Faktor/Passkey nachgewiesen (amr aus dem ID-Token
+            von Ryh Identity: mfa, otp, u2f, webauthn oder user+hwk/swk). Verwaltung von 2FA/Passkeys/Geräten nur in Ryh Identity.
+        identity_account_url:
+          type: [string, "null"]
+          description: Additiv (Strang Härtung). Kontoseite in Ryh Identity (2FA, Passkeys, Passwort); null, wenn nicht konfiguriert.
     OrgBrief:
       type: object
       properties:
