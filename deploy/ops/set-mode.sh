@@ -7,16 +7,17 @@
 set -euo pipefail
 ORG=$1; MODE=$2; ARG=${3:-}
 C="docker compose -p ryh-ccmail --env-file /opt/ryh-ccmail/.env -f /opt/ryh-ccmail/repo/deploy/compose.yml"
-P="$C exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d ccm -q -v org=$ORG -v arg=$ARG"
+# SQL über stdin: psql setzt :'var' nur dort ein, nicht in -c. Werte als eigene Argumente (Leerzeichen erlaubt).
+q() { local sql=$1; shift; echo "$sql" | $C exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d ccm -q -v org="$ORG" -v arg="$ARG" "$@" -f -; }
 case "$MODE" in
-  test-add) $P -c "INSERT INTO ccm.test_recipients(org_id, email_norm, added_by) VALUES (:'org', lower(:'arg'), 'operator') ON CONFLICT DO NOTHING" ;;
-  inbox-on|inbox-off) $P -v v="$([ "$MODE" = inbox-on ] && echo true || echo false)" -c "UPDATE ccm.orgs SET inbox_enabled = :'v'::boolean WHERE org_id = :'org'" ;;
-  domain-verified) $P -c "UPDATE ccm.sender_identities SET domain_status = 'verified' WHERE org_id = :'org' AND is_default" ;;
-  locked|internal_only) $P -v mode="$MODE" -c "UPDATE ccm.orgs SET sending_mode = :'mode', status = 'active' WHERE org_id = :'org'" ;;
+  test-add) q "INSERT INTO ccm.test_recipients(org_id, email_norm, added_by) VALUES (:'org', lower(:'arg'), 'operator') ON CONFLICT DO NOTHING" ;;
+  inbox-on|inbox-off) q "UPDATE ccm.orgs SET inbox_enabled = :'v'::boolean WHERE org_id = :'org'" -v v="$([ "$MODE" = inbox-on ] && echo true || echo false)" ;;
+  domain-verified) q "UPDATE ccm.sender_identities SET domain_status = 'verified' WHERE org_id = :'org' AND is_default" ;;
+  locked|internal_only) q "UPDATE ccm.orgs SET sending_mode = :'mode', status = 'active' WHERE org_id = :'org'" -v mode="$MODE" ;;
   live) [ -n "$ARG" ] || { echo "live braucht den Namen der freigebenden Person"; exit 1; }
         read -r -p "AVV unterschrieben, Domain verifiziert, Tests grün? Tippe LIVE: " OK; [ "$OK" = LIVE ] || exit 1
-        $P -c "UPDATE ccm.orgs SET sending_mode = 'live', status = 'active', live_approved_by = :'arg', live_approved_at = now() WHERE org_id = :'org'" ;;
+        q "UPDATE ccm.orgs SET sending_mode = 'live', status = 'active', live_approved_by = :'arg', live_approved_at = now() WHERE org_id = :'org'" ;;
   *) echo "Modus ungültig"; exit 1 ;;
 esac
-$P -c "SELECT ccm.log(:'org', NULL, 'operator', 'org.mode', 'org', :'org', jsonb_build_object('mode', '$MODE'), NULL)" >/dev/null
+q "SELECT ccm.log(:'org', NULL, 'operator', 'org.mode', 'org', :'org', jsonb_build_object('mode', '$MODE'), NULL)" >/dev/null
 echo "ok"

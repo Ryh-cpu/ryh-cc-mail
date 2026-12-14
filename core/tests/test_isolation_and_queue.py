@@ -8,7 +8,7 @@ import uuid
 import psycopg
 import pytest
 
-from .conftest import connect, contact, test_recipient
+from .conftest import add_test_recipient, connect, contact
 
 
 def as_app(org: str | None):
@@ -69,7 +69,7 @@ def test_app_cannot_read_secrets_or_change_state(su, orgs):
 def test_enqueue_other_tenant_message_not_found(su, orgs):
     a, b = orgs
     cid = contact(su, b["org"], "t@b.test")
-    test_recipient(su, b["org"], "t@b.test")
+    add_test_recipient(su, b["org"], "t@b.test")
     m = draft(su, b, contacts=[cid])
     with as_app(a["org"]) as c, pytest.raises(psycopg.Error, match="ccm:not_found"):
         enqueue(c, a, m, 1)
@@ -79,7 +79,7 @@ def test_enqueue_other_tenant_message_not_found(su, orgs):
 def test_marketing_locked(su, orgs):
     a, _ = orgs
     cid = contact(su, a["org"], "m@a.test")
-    test_recipient(su, a["org"], "m@a.test")
+    add_test_recipient(su, a["org"], "m@a.test")
     m = draft(su, a, classification="marketing", contacts=[cid])
     with as_app(a["org"]) as c, pytest.raises(psycopg.Error, match="ccm:marketing_locked"):
         enqueue(c, a, m, 1, cls="marketing")
@@ -88,7 +88,7 @@ def test_marketing_locked(su, orgs):
 def test_individual_requires_declaration_and_relationship(su, orgs):
     a, _ = orgs
     cid = contact(su, a["org"], "n@a.test", relationship=None)
-    test_recipient(su, a["org"], "n@a.test")
+    add_test_recipient(su, a["org"], "n@a.test")
     m = draft(su, a, declaration=False, contacts=[cid])
     with as_app(a["org"]) as c, pytest.raises(psycopg.Error, match="declaration_required"):
         enqueue(c, a, m, 1)
@@ -109,7 +109,7 @@ def test_locked_mode_blocks(su, orgs):
     a, _ = orgs
     su.execute("UPDATE ccm.orgs SET sending_mode='locked' WHERE org_id=%s", (a["org"],))
     cid = contact(su, a["org"], "l@a.test")
-    test_recipient(su, a["org"], "l@a.test")
+    add_test_recipient(su, a["org"], "l@a.test")
     m = draft(su, a, contacts=[cid])
     with as_app(a["org"]) as c, pytest.raises(psycopg.Error, match="ccm:sending_locked"):
         enqueue(c, a, m, 1)
@@ -122,7 +122,7 @@ def test_daily_cap(su, orgs):
     for i in range(3):
         e = f"cap{i}@a.test"
         ids.append(contact(su, a["org"], e))
-        test_recipient(su, a["org"], e)
+        add_test_recipient(su, a["org"], e)
     m = draft(su, a, contacts=ids)
     with as_app(a["org"]) as c, pytest.raises(psycopg.Error, match="ccm:limit_reached"):
         enqueue(c, a, m, 3)
@@ -132,7 +132,7 @@ def test_daily_cap(su, orgs):
 def test_idempotent_replay_and_conflicts(su, orgs):
     a, _ = orgs
     cid = contact(su, a["org"], "i@a.test")
-    test_recipient(su, a["org"], "i@a.test")
+    add_test_recipient(su, a["org"], "i@a.test")
     m1, m2 = draft(su, a, contacts=[cid]), draft(su, a, contacts=[cid])
     key = uuid.uuid4()
     with as_app(a["org"]) as c:
@@ -149,7 +149,7 @@ def test_idempotent_replay_and_conflicts(su, orgs):
 def test_job_retry_keeps_provider_key_and_ignores_late_results(su, orgs):
     a, _ = orgs
     cid = contact(su, a["org"], "j@a.test")
-    test_recipient(su, a["org"], "j@a.test")
+    add_test_recipient(su, a["org"], "j@a.test")
     m = draft(su, a, contacts=[cid])
     with as_app(a["org"]) as c:
         enqueue(c, a, m, 1)
@@ -168,7 +168,7 @@ def test_job_retry_keeps_provider_key_and_ignores_late_results(su, orgs):
 def test_failed_job_releases_quota(su, orgs):
     a, _ = orgs
     cid = contact(su, a["org"], "q@a.test")
-    test_recipient(su, a["org"], "q@a.test")
+    add_test_recipient(su, a["org"], "q@a.test")
     m = draft(su, a, contacts=[cid])
     with as_app(a["org"]) as c:
         enqueue(c, a, m, 1)
@@ -185,7 +185,7 @@ def test_failed_job_releases_quota(su, orgs):
 def test_webhook_dedupe_and_suppression(su, orgs):
     a, _ = orgs
     cid = contact(su, a["org"], "bounce@a.test")
-    test_recipient(su, a["org"], "bounce@a.test")
+    add_test_recipient(su, a["org"], "bounce@a.test")
     m = draft(su, a, contacts=[cid])
     with as_app(a["org"]) as c:
         enqueue(c, a, m, 1)

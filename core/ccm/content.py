@@ -129,3 +129,11 @@ def parse_addr(v: str) -> tuple[str | None, str]:
     if m:
         return (m.group(1).strip() or None), m.group(2).strip().lower()
     return None, v.lower()
+
+
+_MSGID = re.compile(r"<[^<>\s\r\n]{1,490}>")
+
+
+def msgids(v: str | None) -> list[str]:
+    """Nur gültige Message-IDs (<…>), ohne Zeilenumbrüche – für In-Reply-To/References."""
+    return _MSGID.findall(v or "")

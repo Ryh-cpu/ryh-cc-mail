@@ -120,17 +120,21 @@ def addr_list(v, field: str) -> list[dict]:
     for a in v:
         if not isinstance(a, dict) or not C.valid_email(str(a.get("email", ""))):
             raise Fail(422, "invalid", {"fields": {field: "recipient_invalid"}})
-        name = (a.get("name") or "")[:120]
-        if "\r" in name or "\n" in name:
+        name = a.get("name") or ""
+        if not isinstance(name, str) or "\r" in name or "\n" in name:
             raise Fail(422, "invalid", {"fields": {field: "recipient_invalid"}})
-        out.append({"email": a["email"].strip(), "name": name or None,
-                    "contact_id": str(uuid.UUID(a["contact_id"])) if a.get("contact_id") else None})
+        name = name[:120]
+        try:
+            cid = str(uuid.UUID(str(a["contact_id"]))) if a.get("contact_id") else None
+        except ValueError:
+            raise Fail(422, "invalid", {"fields": {field: "recipient_invalid"}}) from None
+        out.append({"email": a["email"].strip(), "name": name or None, "contact_id": cid})
     return out
 
 
 def audit(cur, c: dict, action: str, ttype: str | None, tid: str | None, details: dict | None = None, req: Request | None = None):
-    cur.execute("SELECT ccm.log(%s,%s,NULL,%s,%s,%s,%s,%s)",
-                (c["org_id"], c["user_id"], action, ttype, tid, json.dumps(details or {}), ip_prefix(client_ip(req)) if req else None))
+    cur.execute("SELECT ccm.app_log(%s,%s,%s,%s,%s,%s)",
+                (c["user_id"], action, ttype, tid, json.dumps(details or {}), ip_prefix(client_ip(req)) if req else None))
 
 
 # ---------------------------------------------------------------- Middleware
@@ -140,6 +144,25 @@ async def _fail(_req, e: Fail):
     if e.details:
         body["details"] = e.details
     return JSONResponse(body, status_code=e.status)
+
+
+from fastapi.exceptions import RequestValidationError  # noqa: E402
+from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa: E402
+
+
+@app.exception_handler(RequestValidationError)
+async def _invalid(req: Request, e: RequestValidationError):
+    locs = [list(err.get("loc", [])) for err in e.errors()]
+    if any(loc and loc[0] == "path" for loc in locs):
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    fields = {str(loc[-1]): "invalid" for loc in locs if loc}
+    return JSONResponse({"error": "invalid", "details": {"fields": fields}}, status_code=422)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def _http(_req, e: StarletteHTTPException):
+    code = {404: "not_found", 405: "not_found", 401: "unauthenticated", 403: "forbidden", 413: "too_large"}.get(e.status_code, "error")
+    return JSONResponse({"error": code}, status_code=e.status_code)
 
 
 @app.middleware("http")
@@ -336,6 +359,7 @@ def _contact_input(d: dict, partial: bool) -> dict:
             v = d[f]
             if v is not None and (not isinstance(v, str) or len(v) > mx):
                 errs[f] = "invalid"
+                continue
             out[f] = (v or "").strip() or None
     if "tags" in d:
         t = d["tags"]
@@ -541,7 +565,7 @@ async def import_commit(req: Request, import_id: uuid.UUID):
                 cur.execute("""UPDATE ccm.contacts SET first_name = coalesce(first_name, %s), last_name = coalesce(last_name, %s),
                                  salutation = coalesce(salutation, %s), organisation = coalesce(organisation, %s),
                                  locale = coalesce(locale, %s), relationship = coalesce(relationship, %s),
-                                 tags = (SELECT array_agg(DISTINCT t ORDER BY t) FROM unnest(tags || %s::text[]) t),
+                                 tags = coalesce((SELECT (array_agg(DISTINCT t ORDER BY t))[1:20] FROM unnest(tags || %s::text[]) t), '{}'),
                                  updated_at = now() WHERE email_norm = %s""",
                             (r.get("first_name") or None, r.get("last_name") or None, r.get("salutation") or None,
                              r.get("organisation") or None, r.get("locale") or None, rel, r_tags, r["email_norm"]))
@@ -800,7 +824,10 @@ async def messages_patch(req: Request, message_id: uuid.UUID):
             ids = d["attachment_ids"] or []
             if not isinstance(ids, list) or len(ids) > 10:
                 raise Fail(422, "invalid", {"fields": {"attachment_ids": "invalid"}})
-            ids = [str(uuid.UUID(str(x))) for x in ids]
+            try:
+                ids = [str(uuid.UUID(str(x))) for x in ids]
+            except ValueError:
+                raise Fail(422, "invalid", {"fields": {"attachment_ids": "invalid"}}) from None
             cur.execute("SELECT attachment_id FROM ccm.attachments WHERE attachment_id = ANY(%s::uuid[]) AND direction = 'out'", (ids,))
             found = {str(r["attachment_id"]) for r in cur.fetchall()}
             if found != set(ids):
@@ -841,11 +868,11 @@ def _check(cur, c: dict, m: dict) -> dict:
     blockers, warnings = [], []
 
     def b(code, items=None):
-        blockers.append({"code": code, "count": len(items) if items is not None else None,
+        blockers.append({"code": code, "count": len(items) if items is not None else 0,
                          "sample": [i["email"] for i in (items or [])][:5]})
 
     def w(code, items=None, count=None):
-        warnings.append({"code": code, "count": count if count is not None else (len(items) if items else None),
+        warnings.append({"code": code, "count": count if count is not None else (len(items) if items else 0),
                          "sample": [i["email"] for i in (items or [])][:5]})
 
     if "messages.send" not in c["permissions"] or (m["mode"] == "individual" and "messages.send_individual" not in c["permissions"]):
@@ -1006,8 +1033,7 @@ def messages_recipients(req: Request, message_id: uuid.UUID, status: str = "", l
         ids = list({r["provider_email_id"] for r in rows if r["provider_email_id"]})
         ev = defaultdict(list)
         if ids:
-            cur.execute("""SELECT provider_email_id, type, occurred_at, recipients FROM ccm.delivery_events
-                            WHERE provider_email_id = ANY(%s) ORDER BY occurred_at""", (ids,))
+            cur.execute("SELECT * FROM ccm.message_events(%s,%s)", (c["org_id"], ids))
             for e in cur.fetchall():
                 ev[e["provider_email_id"]].append(e)
     mapping = {"email.sent": "sent", "email.delivered": "delivered", "email.delivery_delayed": "delayed", "email.bounced": "bounced",
@@ -1148,12 +1174,14 @@ def _reply_draft(cur, c: dict, conversation_id: str) -> dict:
     last = cur.fetchone()
     if not last or not C.valid_email(last["from_email"]):
         raise Fail(404, "not_found")
-    refs = " ".join(x for x in (last["references_hdr"], last["message_id_hdr"]) if x)[-3900:] or None
+    ids = C.msgids(" ".join(x for x in (last["references_hdr"], last["message_id_hdr"]) if x))
+    refs = " ".join(ids[-8:]) or None
+    irt = last["message_id_hdr"] if last["message_id_hdr"] and C.msgids(last["message_id_hdr"]) == [last["message_id_hdr"]] else None
     cur.execute(f"""INSERT INTO ccm.messages(org_id, created_by, mode, subject, to_addrs, conversation_id, in_reply_to, references_hdr)
                     VALUES (%s,%s,'conversation',%s,%s,%s,%s,%s) RETURNING {MSG_COLS}""",
                 (c["org_id"], c["user_id"], C.reply_subject(last["subject"]),
                  json.dumps([{"email": last["from_email"], "name": last["from_name"], "contact_id": None}]),
-                 conversation_id, last["message_id_hdr"], refs))
+                 conversation_id, irt, refs))
     return cur.fetchone()
 
 
@@ -1256,7 +1284,7 @@ def org_logo_public(org_id: str):
 def org_members(req: Request):
     c = ctx(req)
     need(c, "org.members")
-    with db.system() as cur:
+    with db.tenant(c["org_id"]) as cur:
         cur.execute("SELECT * FROM ccm.org_members(%s)", (c["org_id"],))
         rows = cur.fetchall()
     return {"items": [dict(r, email=r["email"], is_me=str(r["user_id"]) == str(c["user_id"])) for r in rows]}
@@ -1288,11 +1316,8 @@ def org_usage(req: Request):
 def org_audit(req: Request, before: int | None = None, limit: int = 50):
     c = ctx(req)
     need(c, "org.audit")
-    with db.system() as cur:
-        cur.execute("""SELECT a.id, a.at, coalesce(u.display_name, a.actor_label) AS actor, a.action, a.target_type, a.target_id, a.details
-                         FROM ccm.audit a LEFT JOIN ccm.users u USING (user_id)
-                        WHERE a.org_id = %s AND (%s::bigint IS NULL OR a.id < %s) ORDER BY a.id DESC LIMIT %s""",
-                    (c["org_id"], before, before, lim(limit)))
+    with db.tenant(c["org_id"]) as cur:
+        cur.execute("SELECT * FROM ccm.org_audit(%s,%s,%s)", (c["org_id"], before, lim(limit)))
         return {"items": cur.fetchall()}
 
 
@@ -1328,8 +1353,9 @@ async def hook_resend(req: Request):
     detail = (bounce.get("subType") or bounce.get("message") or data.get("reason") or "")[:300] or None
     occurred = ev.get("created_at") or data.get("created_at")
     to = data.get("to") or []
+    to = [C.parse_addr(str(x))[1] for x in (to if isinstance(to, list) else [to])][:100]
     with db.system() as cur:
         cur.execute("SELECT ccm.ingest_event(%s,%s,%s,%s,%s,%s,%s) AS fresh",
-                    (h["svix-id"], typ, data.get("email_id"), occurred, to if isinstance(to, list) else [to], hard, detail))
+                    (h["svix-id"], typ, data.get("email_id"), occurred, to, hard, detail))
         cur.fetchone()
     return {"ok": True}

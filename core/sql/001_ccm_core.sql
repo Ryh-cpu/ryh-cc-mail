@@ -256,7 +256,7 @@ CREATE INDEX IF NOT EXISTS messages_org_state ON ccm.messages(org_id, state, upd
 CREATE TABLE IF NOT EXISTS ccm.message_attachments (
   org_id text NOT NULL REFERENCES ccm.orgs(org_id),
   message_id uuid NOT NULL REFERENCES ccm.messages(message_id) ON DELETE CASCADE,
-  attachment_id uuid NOT NULL REFERENCES ccm.attachments(attachment_id),
+  attachment_id uuid NOT NULL REFERENCES ccm.attachments(attachment_id) ON DELETE CASCADE,
   position int NOT NULL DEFAULT 0,
   PRIMARY KEY (message_id, attachment_id));
 
@@ -331,6 +331,10 @@ CREATE TABLE IF NOT EXISTS ccm.audit (
   details jsonb NOT NULL DEFAULT '{}'::jsonb,
   ip_prefix inet,
   prev_hash bytea, hash bytea NOT NULL);
+
+-- Zweite Sperre in SECURITY DEFINER-Funktionen: Ruft die API-Rolle auf, muss _org der Mandant der Transaktion sein.
+CREATE OR REPLACE FUNCTION ccm.org_guard(_org text) RETURNS boolean LANGUAGE sql STABLE SET search_path = '' AS $f$
+  SELECT session_user <> 'ccm_app' OR _org IS NOT DISTINCT FROM nullif(current_setting('ccm.org_id', true), '') $f$;
 
 CREATE OR REPLACE FUNCTION ccm.log(_org text, _user uuid, _actor text, _action text, _ttype text, _tid text, _details jsonb, _ip inet)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $f$

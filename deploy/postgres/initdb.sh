@@ -7,7 +7,7 @@ CREATE ROLE ccm_app LOGIN NOBYPASSRLS PASSWORD '${CCM_APP_DB_PASS}';
 CREATE ROLE ccm_worker LOGIN NOBYPASSRLS PASSWORD '${CCM_WORKER_DB_PASS}';
 REVOKE ALL ON DATABASE ccm FROM PUBLIC;
 GRANT CONNECT ON DATABASE ccm TO ccm_app, ccm_worker;
-GRANT CREATE ON DATABASE ccm TO ccm_owner;
+GRANT CREATE, TEMPORARY ON DATABASE ccm TO ccm_owner;   -- enqueue_message nutzt eine temporäre Tabelle
 CREATE TABLE IF NOT EXISTS public.ccm_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
 REVOKE ALL ON public.ccm_migrations FROM PUBLIC;
 SQL

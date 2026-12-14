@@ -73,8 +73,10 @@ def build_payload(cur, job: dict) -> tuple[dict, str]:
     if s["reply_to"]:
         payload["reply_to"] = s["reply_to"]
     payload["headers"] = {"Message-ID": f"<ccm-{job['job_id']}@{s['domain']}>"}   # Antworten finden so die Unterhaltung
-    if m["in_reply_to"]:
-        payload["headers"].update({"In-Reply-To": m["in_reply_to"], "References": m["references_hdr"] or m["in_reply_to"]})
+    irt = (C.msgids(m["in_reply_to"]) or [None])[0]
+    if irt:
+        refs = C.msgids(m["references_hdr"])[-8:] or [irt]
+        payload["headers"].update({"In-Reply-To": irt, "References": " ".join(refs)})
     cur.execute("""SELECT a.filename, a.content_type, a.data, a.scan_status FROM ccm.message_attachments ma
                     JOIN ccm.attachments a USING (attachment_id) WHERE ma.message_id = %s ORDER BY ma.position""", (m["message_id"],))
     atts = cur.fetchall()
@@ -195,6 +197,10 @@ def _thread(cur, org: str, refs: list[str], subj_key: str, from_email: str) -> u
     for r in reversed(refs):
         m = _CCM_ID.match(r)
         if m:
+            try:
+                uuid.UUID(m.group(1))
+            except ValueError:
+                continue
             cur.execute("""SELECT j.message_id, m.conversation_id FROM ccm.send_jobs j JOIN ccm.messages m USING (message_id)
                             WHERE j.job_id = %s""", (m.group(1),))
             row = cur.fetchone()
@@ -225,10 +231,12 @@ def store_inbound(cur, item: dict, data: dict):
     headers = data.get("headers") or {}
     from_name, from_email = C.parse_addr(str(data.get("from") or ""))
     from_email = from_email if C.valid_email(from_email) else "unknown@invalid"
-    msgid = (data.get("message_id") or _hdr(headers, "message-id") or "").strip()[:500] or None
-    irt = _hdr(headers, "in-reply-to").strip()[:500] or None
-    refs_hdr = _hdr(headers, "references").strip()[:4000] or None
-    refs = _MSGID.findall(" ".join(x for x in (refs_hdr, irt) if x))
+    msgid = (C.msgids(str(data.get("message_id") or _hdr(headers, "message-id"))) or [None])[0]
+    irt = (C.msgids(_hdr(headers, "in-reply-to")) or [None])[0]
+    refs = C.msgids(_hdr(headers, "references"))[-20:]
+    refs_hdr = " ".join(refs)[-3900:] or None
+    if irt and irt not in refs:
+        refs.append(irt)
     subject = re.sub(r"[\r\n]+", " ", str(data.get("subject") or ""))[:250]
     text = str(data.get("text") or "")[:500000]
     html_ = C.clean_inbound_html(str(data.get("html") or ""))[:1000000] if data.get("html") else None
@@ -327,7 +335,7 @@ def main():
                 housekeeping()
                 last_house = time.time()
         except Exception as e:  # noqa: BLE001
-            log("loop_error", error=type(e).__name__, detail=str(e)[:200])
+            log("loop_error", error=type(e).__name__)   # keine Details: können Adressen enthalten
             time.sleep(5)
         if not busy:
             time.sleep(2)

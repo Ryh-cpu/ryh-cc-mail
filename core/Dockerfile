@@ -9,4 +9,4 @@ COPY sql ./sql
 COPY tests ./tests
 USER ccm
 # API: uvicorn ccm.app:app; Worker: python -m ccm.worker (in compose festgelegt)
-CMD ["uvicorn", "ccm.app:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+CMD ["uvicorn", "ccm.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "3", "--no-access-log", "--proxy-headers", "--forwarded-allow-ips", "*"]

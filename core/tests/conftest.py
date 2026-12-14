@@ -70,7 +70,7 @@ def contact(su, org: str, email: str, relationship: str | None = "member", tags=
                       (org, email, email.lower(), relationship, list(tags))).fetchone()["contact_id"]
 
 
-def test_recipient(su, org: str, email: str):
+def add_test_recipient(su, org: str, email: str):
     su.execute("INSERT INTO ccm.test_recipients(org_id, email_norm, added_by) VALUES (%s,%s,'test')", (org, email.lower()))
 
 

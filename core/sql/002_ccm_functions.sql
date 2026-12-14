@@ -102,7 +102,7 @@ CREATE OR REPLACE FUNCTION ccm.org_members(_org text)
 RETURNS TABLE(user_id uuid, display_name text, email text, role text, status text, last_login timestamptz)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $f$
   SELECT u.user_id, u.display_name, u.email_norm, m.role, CASE WHEN u.status = 'disabled' THEN 'disabled' ELSE m.status END, u.last_login
-    FROM ccm.memberships m JOIN ccm.users u USING (user_id) WHERE m.org_id = _org ORDER BY u.display_name $f$;
+    FROM ccm.memberships m JOIN ccm.users u USING (user_id) WHERE m.org_id = _org AND ccm.org_guard(_org) ORDER BY u.display_name $f$;
 
 -- =====================================================================================================
 -- Limits
@@ -110,7 +110,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $f$
 -- Verbrauch heute/Monat (UTC): reservierte minus freigegebene Mails
 CREATE OR REPLACE FUNCTION ccm.usage_since(_org text, _since timestamptz) RETURNS int LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $f$
   SELECT coalesce(sum(quantity), 0)::int FROM ccm.usage_ledger
-   WHERE org_id = _org AND at >= _since AND kind IN ('email_reserved','email_released') $f$;
+   WHERE org_id = _org AND ccm.org_guard(_org) AND at >= _since AND kind IN ('email_reserved','email_released') $f$;
 
 CREATE OR REPLACE FUNCTION ccm.effective_limits(_org text)
 RETURNS TABLE(daily_cap int, hourly_cap int, monthly_cap int, used_today int, used_month int, resets_at timestamptz)
@@ -123,7 +123,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $f$
          (date_trunc('day', now() AT TIME ZONE 'UTC') + interval '1 day') AT TIME ZONE 'UTC'
     FROM ccm.org_limits l JOIN ccm.warmup_stages w ON w.stage = l.warmup_stage
     JOIN ccm.orgs o ON o.org_id = l.org_id JOIN ccm.plans p ON p.plan_id = o.plan_id
-   WHERE l.org_id = _org $f$;
+   WHERE l.org_id = _org AND ccm.org_guard(_org) $f$;
 
 -- =====================================================================================================
 -- Empfänger auflösen (für /check und für die Warteschlange; immer ausdrücklich auf _org begrenzt)
@@ -132,7 +132,7 @@ CREATE OR REPLACE FUNCTION ccm.resolve_recipients(_org text, _message uuid)
 RETURNS TABLE(email text, email_norm text, name text, role text, contact_id uuid, relationship text,
               suppressed boolean, test_allowed boolean, first_name text, last_name text, salutation text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $f$
-  WITH m AS (SELECT * FROM ccm.messages WHERE org_id = _org AND message_id = _message),
+  WITH m AS (SELECT * FROM ccm.messages WHERE org_id = _org AND message_id = _message AND ccm.org_guard(_org)),
   conv AS (
     SELECT a->>'email' AS email, lower(btrim(a->>'email')) AS email_norm, nullif(a->>'name', '') AS name, r.role, r.ord
       FROM m, LATERAL (VALUES ('to', m.to_addrs, 1), ('cc', m.cc_addrs, 2), ('bcc', m.bcc_addrs, 3)) r(role, arr, ord),
@@ -166,6 +166,7 @@ DECLARE
   lim record; n_deliver int; n_suppr int; n_norel int; n_test int; total int; sender uuid; j uuid; r record;
   user_actions int;
 BEGIN
+  IF NOT ccm.org_guard(_org) THEN PERFORM ccm.fail('forbidden'); END IF;
   -- Organisation sperren: serialisiert Limits und Idempotenz je Mandant
   SELECT * INTO l FROM ccm.org_limits WHERE org_id = _org FOR UPDATE;
   SELECT * INTO o FROM ccm.orgs WHERE org_id = _org;
@@ -298,6 +299,7 @@ CREATE OR REPLACE FUNCTION ccm.cancel_message(_org text, _user uuid, _message uu
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $f$
 DECLARE n int := 0; j record;
 BEGIN
+  IF NOT ccm.org_guard(_org) THEN PERFORM ccm.fail('forbidden'); END IF;
   IF NOT EXISTS (SELECT 1 FROM ccm.memberships mm JOIN ccm.role_permissions p ON p.role = mm.role
                   WHERE mm.org_id = _org AND mm.user_id = _user AND mm.status = 'active' AND p.permission = 'messages.send') THEN
     PERFORM ccm.fail('forbidden');
