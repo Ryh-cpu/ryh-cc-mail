@@ -557,4 +557,9 @@ def test_migration_rerunnable(su):
     sql = pathlib.Path(__file__).resolve().parent.parent / "sql" / "080_events.sql"
     su.execute(sql.read_text(encoding="utf-8"))
     su.execute(sql.read_text(encoding="utf-8"))
-    assert su.execute("SELECT ccm.org_feature('x', 'events') AS ok").fetchone()["ok"] is True
+    # Später laufende Migrationen erneut anwenden (wie im Betrieb gilt die jeweils letzte Fassung der Funktionen)
+    for f in sorted(sql.parent.glob("*.sql")):
+        if f.name > "080_events.sql":
+            su.execute(f.read_text(encoding="utf-8"))
+    # Platzhalter überschreibt die echte Tariffunktion (090) nicht: unbekannte Organisation -> false
+    assert su.execute("SELECT ccm.org_feature('x', 'events') AS ok").fetchone()["ok"] is False
