@@ -1,0 +1,483 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment KI-Funktionen (optional)
+  version: 1.0.0-pilot
+  description: |
+    Fragment des Strangs KI. Wird vom Integrator in `api/openapi.yaml` übernommen. Es gelten alle Grundregeln von dort:
+    Sitzung per Cookie, `X-CCM-Request: 1` bei jedem schreibenden Aufruf, Fehler `{ error, details? }`.
+    Datenschutz-Grundsätze: `docs/KI-DATENSCHUTZ.md`.
+
+    Schalter (in dieser Reihenfolge geprüft)
+    1. Betreiber global: ist KI auf dem Server aus (Standard), antworten **alle** Pfade unter `/api/ai/*` mit 404 `not_found`.
+       Die Oberfläche blendet KI dann vollständig aus.
+    2. Recht `ai.use` (owner, admin, sender) – sonst 403 `forbidden`. Einstellungen nur mit `ai.settings` (nur owner).
+    3. Tarif (Betreiber): 403 `ai_not_in_plan`.
+    4. Organisation: standardmäßig aus → 403 `ai_disabled`. Einschalten nur mit Bestätigung der KI-Auftragsverarbeitung in der
+       aktuellen Version (`dpa_version_current`), sonst 409/403 `ai_confirmation_required`.
+    5. Funktion von der Organisation erlaubt (`allowed_features`) → sonst 403 `ai_feature_not_allowed`.
+    6. Kein Anbieter konfiguriert → 503 `ai_provider_unavailable`.
+    7. Vorhandene Mail-Inhalte (reply, summarise, translate mit `inbound_id`) nur mit `allow_mail_content: true`
+       → sonst 403 `ai_mail_content_not_allowed`; zusätzlich Posteingang aktiv (403 `not_available_yet`) und Recht `inbox.read`.
+    8. Ratenlimit je Benutzer (429 `rate_limited`), Monatskontingent Token je Organisation (429 `ai_quota_exceeded`).
+
+    Ergebnisse sind **Vorschläge**: Der Server speichert, sendet und ändert nichts. Jede Antwort trägt
+    `suggestion_only: true` und `review_required: true`. HTML ist serverseitig bereinigt (gleiche Regeln wie der Composer),
+    trotzdem in der Oberfläche nur über den Editor übernehmen, nie direkt als HTML einfügen.
+
+    Fehler des Anbieters: 502 `ai_provider_error`, 502 `ai_bad_output` (Antwort unbrauchbar), 503 `ai_provider_busy`,
+    504 `ai_timeout`. Eingabe zu groß: 413 `too_large` (`details.max_chars`). Ungültig: 422 `invalid` (`details.fields`).
+servers:
+  - url: https://ccmail.beryh.com
+security:
+  - session: []
+tags:
+  - name: ai
+
+paths:
+  /api/ai/features:
+    get:
+      tags: [ai]
+      summary: Was ist für diesen Benutzer nutzbar und warum nicht (jede angemeldete Rolle)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AiFeatures" } } } }
+        "404": { $ref: "#/components/responses/AiOff" }
+
+  /api/ai/settings:
+    get:
+      tags: [ai]
+      summary: KI-Einstellungen der Organisation (Recht ai.settings)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/AiSettings"
+                  - type: object
+                    properties:
+                      plan_allows_ai: { type: boolean }
+        "403": { $ref: "#/components/responses/AiError" }
+    put:
+      tags: [ai]
+      summary: KI-Einstellungen ändern (Recht ai.settings). Teiländerung; nur übergebene Felder ändern sich.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AiSettingsInput" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AiSettings" } } } }
+        "403": { $ref: "#/components/responses/AiError" }
+        "409":
+          description: "`ai_confirmation_required` (Einschalten ohne gültige Bestätigung) oder `ai_dpa_version_mismatch`; details.dpa_version = aktuelle Version"
+          content: { application/json: { schema: { $ref: "#/components/schemas/AiErrorBody" } } }
+        "422": { $ref: "#/components/responses/AiError" }
+
+  /api/ai/data-processing:
+    get:
+      tags: [ai]
+      summary: Kurzangaben zur KI-Auftragsverarbeitung für den Bestätigungsdialog (verbindlicher Text vom Betreiber)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AiDataProcessing" } } } }
+
+  /api/ai/usage:
+    get:
+      tags: [ai]
+      summary: KI-Verbrauch des laufenden Monats (UTC) (Recht ai.use oder usage.read)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AiUsage" } } } }
+
+  /api/ai/compose:
+    post:
+      tags: [ai]
+      summary: Neue Mail aus Stichpunkten/Anweisungen (Vorschlag)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [instructions]
+              properties:
+                instructions: { type: string, maxLength: 20000, description: "Stichpunkte oder Anweisung" }
+                subject: { type: string, maxLength: 250, description: "optional: vorhandener Betreff" }
+                tone: { $ref: "#/components/schemas/AiTone" }
+                length: { $ref: "#/components/schemas/AiLength" }
+                locale: { $ref: "#/components/schemas/AiLocale" }
+      responses:
+        "200": { $ref: "#/components/responses/AiTextSuggestion" }
+        default: { $ref: "#/components/responses/AiError" }
+
+  /api/ai/reply:
+    post:
+      tags: [ai]
+      summary: Antwortvorschlag zu einer Unterhaltung (verwendet Mail-Inhalte → allow_mail_content nötig)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: "`conversation_id` oder `inbound_id` (dann deren Unterhaltung)"
+              properties:
+                conversation_id: { type: string, format: uuid }
+                inbound_id: { type: string, format: uuid }
+                instructions: { type: string, maxLength: 4000, description: "z. B. „zusagen, Termin Dienstag vorschlagen“" }
+                tone: { $ref: "#/components/schemas/AiTone" }
+                length: { $ref: "#/components/schemas/AiLength" }
+                locale: { $ref: "#/components/schemas/AiLocale" }
+      responses:
+        "200": { $ref: "#/components/responses/AiTextSuggestion" }
+        default: { $ref: "#/components/responses/AiError" }
+
+  /api/ai/improve:
+    post:
+      tags: [ai]
+      summary: Text verbessern (Grammatik, Klarheit, Ton). Eigener Entwurfstext, keine Mail-Inhalte.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, maxLength: 20000, description: "Text oder HTML des Entwurfs" }
+                instructions: { type: string, maxLength: 1000 }
+                tone: { $ref: "#/components/schemas/AiTone" }
+                locale: { $ref: "#/components/schemas/AiLocale" }
+      responses:
+        "200": { $ref: "#/components/responses/AiTextSuggestion" }
+        default: { $ref: "#/components/responses/AiError" }
+
+  /api/ai/translate:
+    post:
+      tags: [ai]
+      summary: Übersetzen – eigener Text (`text`) oder eine eingegangene Mail (`inbound_id`, verwendet Mail-Inhalte)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_locale]
+              properties:
+                text: { type: string, maxLength: 20000 }
+                subject: { type: string, maxLength: 250 }
+                inbound_id: { type: string, format: uuid }
+                target_locale: { $ref: "#/components/schemas/AiLocale" }
+                source_locale: { $ref: "#/components/schemas/AiLocale" }
+      responses:
+        "200": { $ref: "#/components/responses/AiTextSuggestion" }
+        default: { $ref: "#/components/responses/AiError" }
+
+  /api/ai/summarise:
+    post:
+      tags: [ai]
+      summary: Zusammenfassung einer Unterhaltung (verwendet Mail-Inhalte)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [conversation_id]
+              properties:
+                conversation_id: { type: string, format: uuid }
+                locale: { $ref: "#/components/schemas/AiLocale" }
+      responses:
+        "200":
+          description: Vorschlag
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/AiEnvelope"
+                  - type: object
+                    properties:
+                      suggestion: { $ref: "#/components/schemas/AiSummary" }
+        default: { $ref: "#/components/responses/AiError" }
+
+  /api/ai/subject-suggestions:
+    post:
+      tags: [ai]
+      summary: 3–5 Betreffvorschläge zu einem Text
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, maxLength: 20000 }
+                tone: { $ref: "#/components/schemas/AiTone" }
+                locale: { $ref: "#/components/schemas/AiLocale" }
+      responses:
+        "200":
+          description: Vorschlag
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/AiEnvelope"
+                  - type: object
+                    properties:
+                      suggestion:
+                        type: object
+                        properties:
+                          subjects: { type: array, maxItems: 5, items: { type: string, maxLength: 120 } }
+        default: { $ref: "#/components/responses/AiError" }
+
+  /api/ai/newsletter-draft:
+    post:
+      tags: [ai]
+      summary: Newsletter-Entwurf aus Thema und Zielgruppe (zusätzlich Recht campaigns.write)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [topic]
+              properties:
+                topic: { type: string, maxLength: 4000 }
+                audience: { type: string, maxLength: 500 }
+                instructions: { type: string, maxLength: 4000 }
+                tone: { $ref: "#/components/schemas/AiTone" }
+                length: { $ref: "#/components/schemas/AiLength" }
+                locale: { $ref: "#/components/schemas/AiLocale" }
+      responses:
+        "200":
+          description: Vorschlag
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/AiEnvelope"
+                  - type: object
+                    properties:
+                      suggestion: { $ref: "#/components/schemas/AiNewsletterDraft" }
+        default: { $ref: "#/components/responses/AiError" }
+
+  /api/ai/search-assist:
+    post:
+      tags: [ai]
+      summary: Suchanfrage in natürlicher Sprache → Filter für bestehende Suchendpunkte (keine Mail-Inhalte)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query: { type: string, minLength: 2, maxLength: 300 }
+                locale: { $ref: "#/components/schemas/AiLocale" }
+      responses:
+        "200":
+          description: Vorschlag
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/AiEnvelope"
+                  - type: object
+                    properties:
+                      suggestion: { $ref: "#/components/schemas/AiSearchFilters" }
+        default: { $ref: "#/components/responses/AiError" }
+
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: __Host-ccm }
+  responses:
+    AiOff:
+      description: KI ist auf dem Server ausgeschaltet (Betreiber) – alle /api/ai/* liefern 404
+      content: { application/json: { schema: { $ref: "#/components/schemas/AiErrorBody" } } }
+    AiError:
+      description: Fehler (siehe Einleitung für die Codes)
+      content: { application/json: { schema: { $ref: "#/components/schemas/AiErrorBody" } } }
+    AiTextSuggestion:
+      description: Vorschlag (Text)
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/AiEnvelope"
+              - type: object
+                properties:
+                  suggestion: { $ref: "#/components/schemas/AiTextResult" }
+  schemas:
+    AiErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [not_found, forbidden, invalid, too_large, rate_limited, csrf, unauthenticated, not_available_yet,
+                 ai_not_in_plan, ai_disabled, ai_confirmation_required, ai_dpa_version_mismatch, ai_feature_not_allowed,
+                 ai_mail_content_not_allowed, ai_provider_unavailable, ai_quota_exceeded, ai_provider_error, ai_provider_busy,
+                 ai_timeout, ai_bad_output]
+        details: { type: object }
+    AiFeatureName:
+      type: string
+      enum: [compose, reply, improve, translate, summarise, subject_suggestions, newsletter_draft, search_assist]
+    AiReason:
+      type: [string, "null"]
+      enum: [null, forbidden, ai_not_in_plan, ai_disabled, ai_confirmation_required, ai_provider_unavailable,
+             ai_feature_not_allowed, ai_mail_content_not_allowed, not_available_yet, ai_quota_exceeded]
+    AiTone: { type: string, enum: [neutral, friendly, formal, concise, warm, persuasive], default: neutral }
+    AiLength: { type: string, enum: [short, medium, long], default: medium }
+    AiLocale:
+      type: string
+      enum: [en, de, vi, fr, es, it, nl, pl, pt, ja, ko, zh, th, id]
+      description: Ausgabesprache; fehlt sie, gilt die Sprache des Benutzers, sonst en
+    AiFeatures:
+      type: object
+      required: [enabled, reason, features]
+      properties:
+        enabled: { type: boolean, description: "KI für diesen Benutzer grundsätzlich nutzbar" }
+        reason: { $ref: "#/components/schemas/AiReason" }
+        provider: { type: string, enum: [anthropic] }
+        model: { type: [string, "null"] }
+        redact_pii: { type: boolean }
+        allow_mail_content: { type: boolean }
+        dpa_version_current: { type: string }
+        dpa_confirmed: { type: boolean }
+        quota:
+          type: object
+          properties:
+            limit_tokens: { type: integer }
+            used_tokens: { type: integer }
+        rate_limit_per_minute: { type: integer }
+        max_input_chars: { type: integer }
+        locales: { type: array, items: { $ref: "#/components/schemas/AiLocale" } }
+        features:
+          type: object
+          description: Schlüssel = AiFeatureName
+          additionalProperties:
+            type: object
+            required: [enabled, reason]
+            properties:
+              enabled: { type: boolean }
+              reason: { $ref: "#/components/schemas/AiReason" }
+              uses_mail_content: { type: boolean }
+    AiSettings:
+      type: object
+      properties:
+        enabled: { type: boolean, default: false }
+        provider: { type: string, enum: [anthropic] }
+        model: { type: [string, "null"], enum: [null, claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5], description: "null = Standard des Betreibers" }
+        allowed_features: { type: array, items: { $ref: "#/components/schemas/AiFeatureName" } }
+        redact_pii: { type: boolean, default: true }
+        allow_mail_content: { type: boolean, default: false }
+        retention: { type: string, enum: [none] }
+        data_processing_confirmed_by: { type: [string, "null"], format: uuid }
+        data_processing_confirmed_at: { type: [string, "null"], format: date-time }
+        dpa_version: { type: [string, "null"], description: "bestätigte Version" }
+        dpa_version_current: { type: string, description: "aktuell gültige Version; weicht sie ab, ist neu zu bestätigen" }
+        dpa_confirmed: { type: boolean }
+        updated_at: { type: [string, "null"], format: date-time }
+        models: { type: array, items: { type: string } }
+        features_available: { type: array, items: { $ref: "#/components/schemas/AiFeatureName" } }
+    AiSettingsInput:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        allowed_features: { type: array, items: { $ref: "#/components/schemas/AiFeatureName" } }
+        redact_pii: { type: boolean }
+        allow_mail_content: { type: boolean }
+        model: { type: [string, "null"], enum: [null, claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5] }
+        confirm_data_processing:
+          type: object
+          required: [accepted, version]
+          description: Bestätigung der KI-Auftragsverarbeitung durch den Inhaber (Version = dpa_version_current)
+          properties:
+            accepted: { type: boolean, const: true }
+            version: { type: string }
+    AiDataProcessing:
+      type: object
+      properties:
+        version: { type: string }
+        provider: { type: string }
+        subprocessor: { type: string }
+        processing_region: { type: string }
+        retention: { type: string, enum: [none] }
+        training_on_customer_data: { type: boolean, const: false }
+        verify: { type: array, items: { type: string }, description: "Punkte, die vertraglich noch zu prüfen sind" }
+        document_url: { type: string }
+    AiUsage:
+      type: object
+      properties:
+        month: { type: string, example: "2026-12" }
+        limit_tokens: { type: integer }
+        used_tokens: { type: integer }
+        tokens_in: { type: integer }
+        tokens_out: { type: integer }
+        requests: { type: integer }
+        by_feature:
+          type: array
+          items:
+            type: object
+            properties:
+              feature: { $ref: "#/components/schemas/AiFeatureName" }
+              requests: { type: integer }
+              tokens_in: { type: integer }
+              tokens_out: { type: integer }
+    AiEnvelope:
+      type: object
+      required: [feature, suggestion, suggestion_only, review_required]
+      properties:
+        feature: { $ref: "#/components/schemas/AiFeatureName" }
+        suggestion: { type: object }
+        suggestion_only: { type: boolean, const: true }
+        review_required: { type: boolean, const: true }
+        redactions: { type: integer, description: "Anzahl geschwärzter Werte (vor dem Senden ersetzt, in der Antwort wiederhergestellt)" }
+        mail_content_used: { type: boolean }
+        locale: { $ref: "#/components/schemas/AiLocale" }
+        usage:
+          type: object
+          properties:
+            tokens_in: { type: integer }
+            tokens_out: { type: integer }
+        model: { type: string }
+    AiTextResult:
+      type: object
+      properties:
+        subject: { type: [string, "null"], description: "compose/translate: Vorschlag; reply: „Re: …“" }
+        body_html: { type: string, description: "bereinigtes HTML (Composer-Regeln)" }
+        body_text: { type: string }
+        changes: { type: array, items: { type: string }, description: "nur improve" }
+        target_locale: { type: string, description: "nur translate" }
+    AiSummary:
+      type: object
+      properties:
+        summary: { type: string, description: "reiner Text" }
+        key_points: { type: array, items: { type: string } }
+        open_questions: { type: array, items: { type: string } }
+        action_items: { type: array, items: { type: string } }
+    AiNewsletterDraft:
+      type: object
+      properties:
+        subject: { type: string }
+        preheader: { type: string }
+        blocks:
+          type: array
+          items:
+            type: object
+            properties:
+              type: { type: string, enum: [heading, text, list, cta] }
+              html: { type: string }
+        body_html: { type: string, description: "alle Blöcke hintereinander, bereinigt" }
+    AiSearchFilters:
+      type: object
+      properties:
+        target: { type: string, enum: [mailbox_search, conversations, contacts] }
+        endpoint: { type: string, enum: [/api/mailbox/search, /api/mailbox/conversations, /api/contacts] }
+        params:
+          type: object
+          description: |
+            Nur gültige Parameter des Zielendpunkts. mailbox_search: q (2–100), scope (all|conversations|messages);
+            conversations: folder (inbox|archive|spam|trash), unread (bool); contacts: q, tag, relationship.
+        explanation: { type: string }

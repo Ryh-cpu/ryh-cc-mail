@@ -1,0 +1,34 @@
+diff --git a/deploy/compose.yml b/deploy/compose.yml
+index ed10339..a411e2d 100644
+--- a/deploy/compose.yml
++++ b/deploy/compose.yml
+@@ -34,6 +34,12 @@ services:
+       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
+       CCM_ATTACHMENTS: ${CCM_ATTACHMENTS:-1}
+       CCM_UNSUB_KEY: ${CCM_UNSUB_KEY:?}
++      # KI (optional, Standard aus; docs/KI-DATENSCHUTZ.md). Schlüssel nur per set-secret.sh.
++      CCM_AI_ENABLED: ${CCM_AI_ENABLED:-0}
++      CCM_AI_ANTHROPIC_KEY: ${CCM_AI_ANTHROPIC_KEY:-}
++      CCM_AI_MODEL: ${CCM_AI_MODEL:-claude-sonnet-5-5}
++      CCM_AI_DEFAULT_MONTHLY_TOKENS: ${CCM_AI_DEFAULT_MONTHLY_TOKENS:-200000}
++      CCM_AI_RATE_PER_MIN: ${CCM_AI_RATE_PER_MIN:-20}
+     depends_on:
+       postgres: { condition: service_healthy }
+     healthcheck:
+diff --git a/deploy/set-secret.sh b/deploy/set-secret.sh
+index d5cd4f5..9188556 100644
+--- a/deploy/set-secret.sh
++++ b/deploy/set-secret.sh
+@@ -1,10 +1,10 @@
+ #!/bin/bash
+-# Geheimnis verdeckt eingeben und in /opt/ryh-ccmail/.env setzen. Nur für: RESEND_WEBHOOK_SECRET, RESEND_RECEIVING_KEY, CCM_OIDC_CLIENT_ID,
++# Geheimnis verdeckt eingeben und in /opt/ryh-ccmail/.env setzen. Nur für: RESEND_WEBHOOK_SECRET, RESEND_RECEIVING_KEY, CCM_OIDC_CLIENT_ID, CCM_AI_ANTHROPIC_KEY (KI, optional),
+ # CCM_OIDC_CLIENT_SECRET. Den Resend-API-Schlüssel eines Mandanten nicht hier, sondern mit set-sender-key.sh (verschlüsselt in der DB).
+ #   bash set-secret.sh RESEND_WEBHOOK_SECRET
+ set -euo pipefail
+ N=${1:?Name fehlt}
+-case "$N" in RESEND_WEBHOOK_SECRET|RESEND_RECEIVING_KEY|CCM_OIDC_CLIENT_ID|CCM_OIDC_CLIENT_SECRET) ;; *) echo "nicht erlaubt: $N"; exit 1;; esac
++case "$N" in RESEND_WEBHOOK_SECRET|RESEND_RECEIVING_KEY|CCM_OIDC_CLIENT_ID|CCM_OIDC_CLIENT_SECRET|CCM_AI_ANTHROPIC_KEY) ;; *) echo "nicht erlaubt: $N"; exit 1;; esac
+ F=/opt/ryh-ccmail/.env
+ if [ -n "${VALUE_FILE:-}" ]; then V=$(cat "$VALUE_FILE"); else read -r -s -p "$N: " V; echo; fi
+ [ -n "$V" ] || { echo "leer"; exit 1; }
