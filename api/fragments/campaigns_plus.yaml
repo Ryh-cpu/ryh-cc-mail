@@ -296,7 +296,7 @@ paths:
   /api/campaigns/{campaign_id}/report.csv:
     get: { tags: [campaigns-plus], summary: "CSV (BOM, section,metric,value; Formeln entschärft)", responses: { "200": { description: text/csv } } }
   /api/campaigns/{campaign_id}/report.html:
-    get: { tags: [campaigns-plus], summary: Druckfassung (Print-CSS, A4), responses: { "200": { description: text/html } } }
+    get: { tags: [campaigns-plus], summary: "Druckfassung (Print-CSS, A4)", responses: { "200": { description: text/html } } }
 
   /api/campaigns/{campaign_id}/duplicate-plus:
     post: { tags: [campaigns-plus], summary: "Duplizieren inkl. Messung, Bausteinen, A/B-Konfiguration/Varianten, Umfragen (neue IDs)", responses: { "201": { description: "{ campaign_id, copied }" } } }

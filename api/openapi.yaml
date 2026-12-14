@@ -265,7 +265,7 @@ paths:
     parameters: [ { in: path, name: attachment_id, required: true, schema: { type: string, format: uuid } } ]
     get:
       tags: [attachments]
-      summary: Datei herunterladen (immer als Download, `Content-Disposition: attachment`). Nur `clean`.
+      summary: "Datei herunterladen (immer als Download, `Content-Disposition: attachment`). Nur `clean`."
       responses:
         "200": { description: Datei }
 
@@ -374,9 +374,25 @@ paths:
                     classification: { $ref: "#/components/schemas/Classification" }
                     accept_warnings: { type: array, items: { type: string }, description: "Codes der bestätigten Warnungen aus /check" }
       responses:
-        "202": { content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } } }
-        "403": { description: "`forbidden` | `sending_locked` | `marketing_locked` | `org_paused`" }
-        "409": { description: "`already_sent` | `idempotency_key_reused` | `confirm_mismatch` | `version_conflict`" }
+        "202":
+          description: |
+            Eingereiht: Message plus `undo_until` (bis dahin `POST /api/messages/{id}/recall` möglich, Zeitfenster aus
+            `GET /api/sending/policy`) und `scheduled_for` (bei geplantem Versand über die Nachrichtenoptionen).
+            Verlangt die Organisation eine Freigabe (Zusammenarbeit), stattdessen `SendApprovalPending` – nichts wird versendet,
+            bis eine berechtigte Person freigibt (gleicher Idempotency-Key = gleiche Anfrage).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - allOf:
+                      - { $ref: "#/components/schemas/Message" }
+                      - type: object
+                        properties:
+                          undo_until: { type: [string, "null"], format: date-time }
+                          scheduled_for: { type: [string, "null"], format: date-time }
+                  - { $ref: "fragments/collab.yaml#/components/schemas/SendApprovalPending" }
+        "403": { description: "`forbidden` | `sending_locked` | `marketing_locked` | `org_paused` | `identity_not_allowed`" }
+        "409": { description: "`already_sent` | `idempotency_key_reused` | `confirm_mismatch` | `version_conflict` | `approval_pending` (details.approval_id) | `approval_closed` (details.approval_id, status)" }
         "422": { description: "`send_blocked` mit details.blockers (siehe SendCheck)" }
         "429": { description: "`limit_reached` mit details { limit: daily|monthly|warmup|hourly|user_rate, resets_at }" }
   /api/messages/{message_id}/cancel:

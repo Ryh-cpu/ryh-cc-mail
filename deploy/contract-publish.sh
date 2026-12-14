@@ -17,11 +17,8 @@ cp "$R"/api/fragments/*.yaml "$TMP/fragments/"
 [ -f "$R/api/CHANGELOG.md" ] && cp "$R/api/CHANGELOG.md" "$TMP/"
 [ -f "$R/docs/API-VERTRAG.md" ] && cp "$R/docs/API-VERTRAG.md" "$TMP/"
 cp "$R"/docs/lovable/*.md "$TMP/lovable/" 2>/dev/null || true
-if [ -f "$R/tools/apibundle.js" ] && command -v node >/dev/null; then
-  node "$R/tools/apibundle.js" > "$TMP/ryhcc-mail-openapi.yaml"
-elif [ -f "$R/tools/apibundle.js" ]; then
-  docker run --rm -v "$R:/w:ro" -w /w node:22.12.0-alpine node tools/apibundle.js > "$TMP/ryhcc-mail-openapi.yaml" || rm -f "$TMP/ryhcc-mail-openapi.yaml"
-fi
+# Eine eigenständige Datei für Lovable (alle Fragmente gebündelt, Verweise geprüft); bricht bei Kollisionen ab
+python3 "$R/tools/apibundle.py" "$R/api" "$REV" > "$TMP/ryhcc-mail-openapi.yaml"
 $C exec -T -e CCM_REVISION="$REV" -e CCM_CONTRACT_VERSION="$VER" api python -m ccm.featuremap > "$TMP/features.json"
 python3 - "$TMP" "$REV" "$VER" <<'PY'
 import hashlib, json, os, sys, time

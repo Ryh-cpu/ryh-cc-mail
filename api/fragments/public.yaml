@@ -47,7 +47,7 @@ paths:
       - { name: tok, in: path, required: true, schema: { type: string } }
     get:
       summary: Veranstaltungsseite mit Zu-/Absage (ändert nichts)
-      responses: { "200": { description: HTML }, "404": { description: Token ungültig, Veranstaltung abgesagt/gelöscht } }
+      responses: { "200": { description: HTML }, "404": { description: "Token ungültig, Veranstaltung abgesagt/gelöscht" } }
     post:
       summary: Rückmeldung (Zusage/Absage/Begleitpersonen) speichern
       responses: { "200": { description: HTML-Bestätigung }, "404": { description: Token ungültig }, "409": { description: Anmeldeschluss oder ausgebucht (HTML) } }
@@ -87,7 +87,7 @@ paths:
     parameters: [{ name: tok, in: path, required: true, schema: { type: string } }]
     get:
       summary: Umfrageseite (zählt nie – Schutz vor Link-Scannern)
-      responses: { "200": { description: HTML }, "404": { description: Token ungültig, Umfrage geschlossen } }
+      responses: { "200": { description: HTML }, "404": { description: "Token ungültig, Umfrage geschlossen" } }
     post:
       summary: Antwort speichern (anonym oder – nur mit Rechtsgrundlage – empfängerbezogen)
       responses: { "200": { description: HTML-Bestätigung }, "404": { description: Token ungültig } }

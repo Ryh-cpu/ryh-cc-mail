@@ -441,16 +441,6 @@ paths:
         "429": { description: "`rate_limited`" }
 
   # ---- Änderungen an bestehenden Endpunkten (docs/patches/collab-send-approval.patch)
-  /api/messages/{message_id}/send:
-    post:
-      tags: [messages]
-      summary: "Ergänzung: bei Freigabepflicht 202 SendApprovalPending statt Versand."
-      responses:
-        "202":
-          description: Eingereiht (Message wie bisher) oder Freigabe angefragt (SendApprovalPending).
-          content: { application/json: { schema: { oneOf: [ { $ref: "#/components/schemas/SendApprovalPending" }, { type: object, description: "Message (unverändert, siehe openapi.yaml)" } ] } } }
-        "409": { description: "zusätzlich `approval_pending` (details.approval_id) | `approval_closed` (details.approval_id, status)" }
-
   /api/collab/items/{kind}/{item_id}/status:
     parameters:
       - { name: kind, in: path, required: true, schema: { type: string } }

@@ -177,7 +177,7 @@ paths:
       responses:
         "200": { description: Erfolgsseite (auch bei verworfenen Einsendungen) oder Seite zur erneuten Bestätigung, content: { text/html: {} } }
         "403": { description: Herkunft nicht erlaubt }
-        "422": { description: Eingabefehler, Seite mit Fehlermeldungen }
+        "422": { description: "Eingabefehler, Seite mit Fehlermeldungen" }
         "429": { description: Zu viele Einsendungen (IP oder Tagesgrenze) }
   /f/{org}/{form_id}/token:
     parameters: [ { $ref: "#/components/parameters/AutomationPublicOrg" }, { $ref: "#/components/parameters/AutomationPublicFormId" } ]
