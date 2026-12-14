@@ -180,12 +180,22 @@ Bereits erledigt:
    - `docs/patches/legal-consent-evidence.patch` (alter Einwilligungs-Endpunkt nur noch mit Nachweis; brechend)
    - `docs/patches/legal-ai-restricted.patch` (KI für eingeschränkte Personen sperren; einspielen, bevor KI eingeschaltet wird)
 
-## U. Kostencontrolling und Preise (Betreiberkonsole; keine Eile)
+## U. Tarife, Preise, Kostencontrolling (Betreiberkonsole; keine Eile)
 
-1. Einkaufspreise eintragen: Speicher, Versand, KI je Modell, Übersetzung, Domains, Postfächer, Zahlungsabwicklung, Infrastruktur mit Verteilschlüssel.
-2. Wechselkurse eintragen und die Berichtswährung prüfen (Standard EUR).
-3. Verkaufspreise als Entwurf anlegen. Für Mandanten gelten sie erst nach ausdrücklicher Freigabe (`RELEASE <id>`). Öffentlich buchbar ist nichts.
-4. SheSlays: Die Preisvereinbarung über 0 EUR prüfen und gegebenenfalls freigeben. Entscheiden, ob die Organisation auf den Tarif `sheslays-pilot` umgestellt wird.
+Bereits hinterlegt (seit 2.9.0, alles **Entwurf**, nicht freigegeben, nicht buchbar, keine Zahlung):
+- Tarife Free, Essential, Business, Professional, Enterprise (jährlich 20 % Rabatt), Trial (14 Tage, Business-Funktionen, Versand 500/Monat und 50/Tag) und Founding Partner (individuell, 0 €)
+- 12 Zusatzleistungen
+- für SheSlays eine Vereinbarung Founding Partner 0 €; die 90 Tage sind als unverbindlicher Vorschlag vermerkt
+- Zielmarge 75 % als Warnschwelle im Controlling
+- Die Tarifzuordnung der Organisationen ist unverändert (SheSlays weiter auf `pilot`).
+
+Deine Schritte:
+1. Tarife prüfen und Preise freigeben (`RELEASE <id>`). Erst danach sehen Mandanten Preise.
+2. Einkaufspreise eintragen: Speicher, Versand, KI je Modell, Übersetzung, Domains, Postfächer, Infrastruktur. Erst dann ist die Marge aussagekräftig.
+3. Wechselkurse eintragen; regionale Preise und Währungen bei Bedarf als weitere Preisversion je Region und Währung anlegen.
+4. Einmalige Leistungen (Kollektion ab 99 €, Migration ab 49 €, Einrichtung ab 149 €) laufen vorerst als Angebot. Die Preisverwaltung kennt nur Monats- und Jahrespreise.
+5. Bestätigung der SheSlays-Pilotlaufzeit (90 Tage) und Entscheidung, ob SheSlays auf `founding-partner` umgestellt wird.
+6. Stripe erst auf deinen Auftrag. Vorbereitet ist nur die Zuordnung von Produkt-, Preis-, Kunden- und Abo-IDs (`/api/admin/billing/stripe-refs`). Keine Schlüssel, keine Anbindung.
 
 ## Was bereits läuft (zur Kontrolle)
 - `https://ccmail.beryh.com` mit Oberfläche (CCM1), API und Worker; Stufe 1–5 sowie Controlling, Recht/Verträge, Härtung und Betrieb deployt (488 automatisierte Tests, alle 641 API-Operationen abgedeckt,

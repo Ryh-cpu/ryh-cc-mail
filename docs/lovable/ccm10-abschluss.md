@@ -52,3 +52,8 @@ Zwei-Faktor-Anmeldung, Geräte und Passwort verwaltet die zentrale Ryh Identity.
 ## Kostencontrolling (ccm6-controlling.md)
 Nur Betreiber: `/api/admin/controlling/…`. Mandanten bekommen ausschließlich freigegebene Preise über `GET /api/org/plan` → `price`
 (bis zur Freigabe `null`). Keine Verkaufspreise im Frontend.
+
+## Tarife (ab 2.9.0)
+- `included_quotas` (mailboxes, domains, marketing_emails_month, trial_days) in `GET /api/admin/plans`, `PUT /api/admin/plans/{plan_id}`
+  und `GET /api/org/plan` → `plan`. Anzeigen ja, Preise nur aus `price` (bis zur Freigabe `null`).
+- Betreiber: `GET`/`PUT /api/admin/billing/stripe-refs` (optionale Stripe-IDs; `integration_active` immer false). Keine Bezahl- oder Buchungsoberfläche bauen.

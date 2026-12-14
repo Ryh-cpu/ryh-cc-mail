@@ -6,6 +6,14 @@ Brechende Änderungen nur nach Abstimmung mit der Oberfläche (Lovable) und nur 
 
     - BREAKING (abgestimmt): `<kennung>` – Begründung, mit wem/wann abgestimmt
 
+## 2.9.0 – 2026-12-15 (Tarifstruktur, Stripe-Zuordnung vorbereitet → MINOR)
+- Tarife `free`, `essential`, `business`, `professional`, `enterprise` und `founding-partner` (individuell) mit Preisen als **Entwurf**
+  (nicht freigegeben, nicht buchbar). `trial` erhält Business-Funktionen und 14 Tage Laufzeit. Zusatzleistungen hinterlegt.
+- Neues Feld `included_quotas` (Postfächer, Domains, Marketing-E-Mails, Trial-Tage) in AdminPlan, AdminPlanInput und
+  `GET /api/org/plan` → `plan`.
+- Neu (nur Betreiber): `GET`/`PUT /api/admin/billing/stripe-refs` – optionale Zuordnung zu Stripe-Produkt-, Preis-, Kunden- und
+  Abo-IDs. Keine Stripe-Anbindung (`integration_active: false`).
+
 ## 2.8.0 – 2026-12-15 (Recht und Vertragsmanagement: neue Operationen und Felder → MINOR)
 
 Additiv (keine brechende Änderung laut `node tools/apidiff.js`); Version setzt die Zusammenführung.

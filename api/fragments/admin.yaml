@@ -255,6 +255,46 @@ paths:
                 - { $ref: "#/components/schemas/AdminReason" }
                 - { type: object, required: [enabled], properties: { enabled: { type: [boolean, "null"] } } }
       responses: *adminActionResponses
+  /api/admin/billing/stripe-refs:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: "Optionale Zuordnungen zu Stripe-IDs (Produkt, Preis, Kunde, Abo). Nur Vorbereitung: integration_active ist false, es findet kein Stripe-Aufruf statt."
+      parameters:
+        - { in: query, name: local_kind, required: false, schema: { type: string, enum: [plan, addon, plan_price, addon_price, org] } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AdminStripeRefs" } } } }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+        "422": { $ref: "#/components/responses/AdminInvalid" }
+    put:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: "Zuordnung setzen (stripe_id) oder entfernen (null). plan/addon → product (prod_…), plan_price/addon_price → price (price_…, local_id = price_id), org → customer (cus_…) oder subscription (sub_…). Pflichtgrund, protokolliert."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/AdminReason" }
+                - type: object
+                  required: [local_kind, local_id, ref_type, stripe_id]
+                  properties:
+                    local_kind: { type: string, enum: [plan, addon, plan_price, addon_price, org] }
+                    local_id: { type: string, minLength: 1, maxLength: 64 }
+                    ref_type: { type: string, enum: [product, price, customer, subscription] }
+                    stripe_id: { type: [string, "null"], pattern: "^(prod|price|cus|sub)_[A-Za-z0-9]{6,64}$" }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AdminStripeRefs" } } } }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+        "409": { $ref: "#/components/responses/AdminConflict" }
+        "422": { $ref: "#/components/responses/AdminInvalid" }
   /api/admin/orgs/{org_id}/collections:
     parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
     get:
@@ -637,6 +677,32 @@ components:
       description: Aktion ausgeführt
       content: { application/json: { schema: { $ref: "#/components/schemas/AdminActionResult" } } }
   schemas:
+    PlanIncludedQuotas:
+      type: object
+      additionalProperties: false
+      description: "Weitere Kontingente des Tarifs (ab 2.9.0). null = unbegrenzt bzw. nicht gesetzt. mailboxes, domains und trial_days sind hinterlegt, werden aber erst mit Mailserver bzw. Registrierung erzwungen; Marketing-Versand begrenzt weiterhin monthly_cap."
+      properties:
+        mailboxes: { type: [integer, "null"], minimum: 0 }
+        domains: { type: [integer, "null"], minimum: 0 }
+        marketing_emails_month: { type: [integer, "null"], minimum: 0 }
+        trial_days: { type: [integer, "null"], minimum: 0 }
+    AdminStripeRefs:
+      type: object
+      properties:
+        provider: { type: string, const: stripe }
+        integration_active: { type: boolean, const: false }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              local_kind: { type: string, enum: [plan, addon, plan_price, addon_price, org] }
+              local_id: { type: string }
+              ref_type: { type: string, enum: [product, price, customer, subscription] }
+              stripe_id: { type: string }
+              set_by: { type: string }
+              reason: { type: string }
+              set_at: { type: string, format: date-time }
     AdminError:
       type: object
       required: [error]
@@ -906,6 +972,7 @@ components:
         orgs: { type: integer, description: "zugewiesene, nicht beendete Organisationen" }
         visibility: { type: string, enum: [public, private, individual], description: "ab 2.4.0, gesetzt über /api/admin/controlling/sales/plans/{plan_id}" }
         bookable: { type: boolean, const: false, description: "ab 2.4.0, immer false (keine Buchung)" }
+        included_quotas: { $ref: "#/components/schemas/PlanIncludedQuotas" }
     AdminPlanInput:
       type: object
       additionalProperties: false
@@ -919,6 +986,7 @@ components:
         storage_bytes: { type: [integer, "null"], minimum: 0 }
         features: { $ref: "#/components/schemas/AdminPlanFeatures" }
         price_ref: { type: [string, "null"], pattern: "^[A-Za-z0-9_.:/-]{1,100}$" }
+        included_quotas: { $ref: "#/components/schemas/PlanIncludedQuotas" }
     AdminUsage:
       type: object
       properties:

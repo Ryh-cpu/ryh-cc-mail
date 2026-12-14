@@ -527,6 +527,7 @@ components:
             max_contacts: { type: [integer, "null"] }
             storage_bytes: { type: [integer, "null"] }
             features: { type: object }
+            included_quotas: { $ref: "#/components/schemas/PlanIncludedQuotas" }
         quotas:
           type: object
           properties:

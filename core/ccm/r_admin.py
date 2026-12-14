@@ -354,7 +354,8 @@ def admin_change_request_decide(req: Request, request_id: uuid.UUID, raw: bytes 
                  (th, request_id, d["decision"], _reason(d), confirm, _ip(req)))
 
 
-PLAN_KEYS = ("name", "active", "monthly_cap", "daily_cap", "max_members", "max_contacts", "storage_bytes", "features", "price_ref")
+PLAN_KEYS = ("name", "active", "monthly_cap", "daily_cap", "max_members", "max_contacts", "storage_bytes", "features", "price_ref",
+             "included_quotas")
 
 
 @router.put("/api/admin/plans/{plan_id}")

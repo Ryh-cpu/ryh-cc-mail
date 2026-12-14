@@ -352,7 +352,8 @@ def plan_get(req: Request):
     c = ctx(req)
     need(c, "usage.read")
     with _tx(c["org_id"]) as cur:
-        cur.execute("""SELECT p.plan_id, p.name, p.monthly_cap, p.max_members, p.max_contacts, p.storage_bytes, p.features
+        cur.execute("""SELECT p.plan_id, p.name, p.monthly_cap, p.max_members, p.max_contacts, p.storage_bytes, p.features,
+                              p.included_quotas
                          FROM ccm.orgs o JOIN ccm.plans p USING (plan_id) WHERE o.org_id = %s""", (c["org_id"],))
         plan = cur.fetchone()
         quotas = {}
