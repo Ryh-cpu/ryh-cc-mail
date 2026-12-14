@@ -121,7 +121,7 @@ Platzhalter: `<D>` = Plattformdomain (z. B. die Domain von RyhCC Mail), Mail-Hos
    per Freigabe E3). Änderung jederzeit über die Betreiberkonsole.
 
 ## Was bereits läuft (zur Kontrolle)
-- `https://ccmail.beryh.com` mit Oberfläche (CCM1), API und Worker; Stufe 1–5 vollständig deployt (386 automatisierte Tests
+- `https://ccmail.beryh.com` mit Oberfläche (CCM1), API und Worker; Stufe 1–5 vollständig deployt (426 automatisierte Tests, alle 527 API-Operationen abgedeckt,
   inkl. Ende-zu-Ende-Abläufe und Vertragsprüfung bei jedem Deploy), Versand und Registrierung gesperrt. Externe Dienste sind
   in Tests simuliert – echt geprüft wird erst ab A–C bzw. G.
 - API-Vertrag wird nach jedem Deploy automatisch veröffentlicht (D0).

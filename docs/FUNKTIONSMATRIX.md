@@ -127,6 +127,7 @@ sind in Tests **gemockt**. Echt geprüft ist die Integration erst nach der Inbet
   Kontakte/Einwilligung, Kampagnen, Organisation, Betreiberkonsole, Felder/Segmente, Formulare/Automationen, Veranstaltungen,
   Öffnungen/Klicks (Opt-in), KI (aus), Domains/Postfächer-Steuerung, Webmail-Gateway, Zusammenarbeit, Kampagnen-Ausbau,
   Migrationscenter, Nachrichten-Extras, Schutzgrenzen für Automationen/Veranstaltungen, Organisation/SaaS,
-  Ende-zu-Ende-Abläufe und Vertragsprüfung. 386 Tests grün bei jedem Deploy.
+  Ende-zu-Ende-Abläufe und Vertragsprüfung. 426 Tests grün bei jedem Deploy; alle 527 Operationen des Vertrags (2.3.0)
+  werden mindestens einmal aufgerufen und streng gegen den Vertrag geprüft.
 - **Vorbereitet, nicht in Betrieb:** Mailserver-Betrieb (Installation, DNS, TLS, Sicherung, Monitoring – `docs/MAILSERVER-RUNBOOK.md`).
 - **Nach der Landung:** Mailserver (eigener Server, Port 25), Identity-Client, Resend-Schlüssel – siehe INBETRIEBNAHME.md.
