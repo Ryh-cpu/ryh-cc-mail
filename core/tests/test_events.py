@@ -389,7 +389,8 @@ def test_send_internal_only_and_idempotency(su, api):
     assert seen["key"] == f"ccm-{jobs[0]['job_id']}"
 
 
-def test_user_rate_limit_retries(su, api):
+def test_user_rate_limit_not_applied_to_event_mails(su, api):
+    """129: Vom System erzeugte Veranstaltungsmails zählen nicht gegen per_user_hourly_sends (Tagesgrenzen gelten weiter)."""
     o = mk(su)
     org = o["org"]
     su.execute("UPDATE ccm.org_limits SET per_user_hourly_sends = 1 WHERE org_id = %s", (org,))
@@ -397,13 +398,13 @@ def test_user_rate_limit_retries(su, api):
     ev = new_event(c)
     person(su, org, "r1@x.test")
     person(su, org, "r2@x.test")
+    person(su, org, "r3@x.test")
     invite(c, ev, tags=["club"])
     c.post(f"/api/events/{ev['event_id']}/publish")
-    assert send(c, ev, 2).status_code == 202
-    assert sorted(process(org)) == ["queued", "retry"]
-    rows = su.execute("SELECT * FROM ccm.event_mailings WHERE event_id = %s AND status = 'pending'", (ev["event_id"],)).fetchall()
-    assert len(rows) == 1 and rows[0]["last_error"] == "limit_reached:user_rate" and rows[0]["next_attempt_at"] > datetime.now(timezone.utc)
-    assert process(org) == []                                  # nicht vor dem nächsten Versuch
+    assert send(c, ev, 3).status_code == 202
+    assert sorted(process(org)) == ["queued", "queued", "queued"]
+    assert su.execute("SELECT count(*) AS n FROM ccm.event_mailings WHERE event_id = %s AND status = 'pending'",
+                      (ev["event_id"],)).fetchone()["n"] == 0
 
 
 def test_suppressed_and_removed_contacts(su, api):
