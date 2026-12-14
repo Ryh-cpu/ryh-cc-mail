@@ -1,0 +1,77 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment öffentliche Seiten und Webhooks
+  version: 1.0.0
+  description: |
+    Serverseitig erzeugte Seiten und Endpunkte **ohne Sitzung** (keine Cookies, kein `X-CCM-Request`, Begrenzung je
+    IP-Präfix, eigene strikte CSP mit Nonce, keine externen Quellen). Die Oberfläche (Lovable) ruft diese Adressen nie
+    selbst auf; sie entstehen nur als Links in E-Mails bzw. als Webhook des Versanddienstes. Antworten sind HTML in der
+    Sprache des Empfängers (en/de/vi), bei ungültigen oder abgelaufenen Tokens immer `404` ohne Hinweis auf die Ursache
+    (kein Rückschluss auf Adressen oder Organisationen).
+servers:
+  - url: https://ccmail.beryh.com
+paths:
+  /u/{org_id}/{scope}/{ref}/{tok}:
+    parameters: &unsub
+      - { name: org_id, in: path, required: true, schema: { type: string } }
+      - { name: scope, in: path, required: true, schema: { type: string }, description: "Abmeldebereich (z. B. marketing, all)" }
+      - { name: ref, in: path, required: true, schema: { type: string } }
+      - { name: tok, in: path, required: true, schema: { type: string }, description: "HMAC-Token (CCM_UNSUB_KEY)" }
+    get:
+      summary: Abmeldeseite (Bestätigung per Knopf; GET ändert nichts – Schutz vor Link-Scannern)
+      responses: { "200": { description: HTML }, "404": { description: Token ungültig } }
+    post:
+      summary: Abmeldung ausführen (auch RFC 8058 List-Unsubscribe-Post One-Click)
+      responses: { "200": { description: HTML-Bestätigung }, "404": { description: Token ungültig } }
+  /u/{org_id}/{scope}/{ref}/{tok}/no-tracking:
+    parameters: *unsub
+    get:
+      summary: Widerspruchsseite gegen Öffnungs-/Klickmessung (ändert nichts)
+      responses: { "200": { description: HTML }, "404": { description: Token ungültig oder Organisation misst nicht } }
+    post:
+      summary: Widerspruch gegen Messung speichern
+      responses: { "200": { description: HTML-Bestätigung }, "404": { description: Token ungültig } }
+  /c/{org_id}/{tok}:
+    parameters:
+      - { name: org_id, in: path, required: true, schema: { type: string } }
+      - { name: tok, in: path, required: true, schema: { type: string } }
+    get:
+      summary: Double-Opt-in-Bestätigungsseite (ändert nichts)
+      responses: { "200": { description: HTML }, "404": { description: Token ungültig/abgelaufen } }
+    post:
+      summary: Einwilligung bestätigen (Nachweis mit Zeitpunkt und Textversion)
+      responses: { "200": { description: HTML-Bestätigung }, "404": { description: Token ungültig/abgelaufen } }
+  /e/{org_id}/{tok}:
+    parameters: &rsvp
+      - { name: org_id, in: path, required: true, schema: { type: string } }
+      - { name: tok, in: path, required: true, schema: { type: string } }
+    get:
+      summary: Veranstaltungsseite mit Zu-/Absage (ändert nichts)
+      responses: { "200": { description: HTML }, "404": { description: Token ungültig, Veranstaltung abgesagt/gelöscht } }
+    post:
+      summary: Rückmeldung (Zusage/Absage/Begleitpersonen) speichern
+      responses: { "200": { description: HTML-Bestätigung }, "404": { description: Token ungültig }, "409": { description: Anmeldeschluss oder ausgebucht (HTML) } }
+  /e/{org_id}/{tok}/event.ics:
+    parameters: *rsvp
+    get:
+      summary: Kalenderdatei der Veranstaltung (text/calendar)
+      responses: { "200": { description: ICS }, "404": { description: Token ungültig } }
+  /t/{tok}:
+    parameters: [{ name: tok, in: path, required: true, schema: { type: string } }]
+    get:
+      summary: Klickweiterleitung (302 nur zur gespeicherten URL; nur bei aktivierter Messung)
+      responses: { "302": { description: Weiterleitung }, "404": { description: Token ungültig } }
+  /o/{tok}.gif:
+    parameters: [{ name: tok, in: path, required: true, schema: { type: string } }]
+    get:
+      summary: Öffnungspixel (1×1 GIF, no-store; nur bei aktivierter Messung)
+      responses: { "200": { description: GIF }, "404": { description: Token ungültig } }
+  /brand/{org_id}/logo.png:
+    parameters: [{ name: org_id, in: path, required: true, schema: { type: string } }]
+    get:
+      summary: Logo der Organisation für E-Mails und öffentliche Seiten (unveränderlich zwischengespeichert, nosniff)
+      responses: { "200": { description: PNG }, "404": { description: Kein Logo } }
+  /hooks/resend:
+    post:
+      summary: Zustellereignisse des Versanddienstes (Svix-Signatur mit RESEND_WEBHOOK_SECRET; nicht für die Oberfläche)
+      responses: { "200": { description: Verarbeitet }, "401": { description: Signatur ungültig (wird als Betriebsereignis gezählt) } }
