@@ -832,7 +832,7 @@ def _tpl_input(d: dict, partial: bool) -> dict:
             errs["body_html"] = "too_long"
         else:
             out["body_html"] = C.clean_html(raw or "")
-    unknown = sorted(C.placeholders_used(out.get("subject", ""), out.get("body_html", "")) - set(C.PLACEHOLDERS))
+    unknown = sorted(p for p in C.placeholders_used(out.get("subject", ""), out.get("body_html", "")) if not C.is_placeholder(p))
     if unknown:
         errs["body_html" if "body_html" in out else "subject"] = "unknown_placeholder"
     if errs:

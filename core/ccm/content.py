@@ -11,7 +11,9 @@ import nh3
 ALLOWED_TAGS = {"p", "br", "strong", "b", "em", "i", "u", "s", "h2", "h3", "ul", "ol", "li", "blockquote", "a", "hr", "span"}
 ALLOWED_ATTRS = {"a": {"href", "title"}}
 PLACEHOLDERS = ("first_name", "last_name", "full_name", "salutation", "email", "org_name")
-_PH = re.compile(r"\{\{\s*([a-z_]+)\s*\}\}")
+# {{custom.<key>}}: Werte der benutzerdefinierten Kontaktfelder (Strang Segmente, contacts.custom)
+CUSTOM_PREFIX = "custom."
+_PH = re.compile(r"\{\{\s*([a-z_]+|custom\.[a-z][a-z0-9_]{1,39})\s*\}\}")
 EMAIL = re.compile(r"^[^@\s<>\"',;()\[\]\\]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 PROMO = re.compile(r"(?i)\b(sale|discount|% off|buy now|limited offer|promo(code|tion)?|coupon|shop now|"
                    r"giảm giá|khuyến mãi|ưu đãi|mua ngay|đặt hàng ngay)\b")
@@ -37,15 +39,33 @@ def placeholders_used(*texts: str) -> set[str]:
     return {m.group(1) for t in texts for m in _PH.finditer(t or "")}
 
 
+def is_placeholder(name: str) -> bool:
+    """Bekannter Platzhalter: Standardfeld oder custom.<key> (ob das Feld existiert, prüft die Vorschau über missing_values)."""
+    return name in PLACEHOLDERS or name.startswith(CUSTOM_PREFIX)
+
+
+def _custom_text(v) -> str:
+    """Feldwert als einzeiliger Text: Liste mit Komma, Ja/Nein als yes/no, Zahlen ohne .0, Zeilenumbrüche entfernt."""
+    if isinstance(v, bool):
+        s = "yes" if v else "no"
+    elif isinstance(v, list):
+        s = ", ".join(str(x) for x in v)
+    elif isinstance(v, float) and v.is_integer():
+        s = str(int(v))
+    else:
+        s = "" if v is None else str(v)
+    return " ".join(s.split())
+
+
 def values_for(r: dict, org_name: str) -> dict[str, str]:
     first, last = (r.get("first_name") or "").strip(), (r.get("last_name") or "").strip()
     full = " ".join(x for x in (first, last) if x)
     return {"first_name": first, "last_name": last, "full_name": full, "email": r.get("email") or "",
             "salutation": (r.get("salutation") or "").strip() or ("Hello " + first if first else "Hello"),
-            "org_name": org_name}
+            "org_name": org_name, **{CUSTOM_PREFIX + k: _custom_text(v) for k, v in (r.get("custom") or {}).items()}}
 
 
-def fill(text: str, values: dict[str, str], escape: bool) -> str:
+def fill(text: str, values: dict[str, str], escape: bool = True) -> str:
     def rep(m):
         v = values.get(m.group(1), "")
         return html.escape(v) if escape else v
@@ -53,7 +73,7 @@ def fill(text: str, values: dict[str, str], escape: bool) -> str:
 
 
 def missing_values(text_fields: list[str], values: dict[str, str]) -> list[str]:
-    return sorted(k for k in placeholders_used(*text_fields) if k in PLACEHOLDERS and not values.get(k))
+    return sorted(k for k in placeholders_used(*text_fields) if is_placeholder(k) and not values.get(k))
 
 
 def html_to_text(h: str) -> str:

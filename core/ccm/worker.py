@@ -60,7 +60,7 @@ def build_payload(cur, job: dict) -> tuple[dict, str]:
         r = rcpts[0]
         k = {}
         if r["contact_id"]:
-            cur.execute("SELECT first_name, last_name, salutation FROM ccm.contacts WHERE contact_id = %s", (r["contact_id"],))
+            cur.execute("SELECT first_name, last_name, salutation, custom FROM ccm.contacts WHERE contact_id = %s", (r["contact_id"],))
             k = cur.fetchone() or {}
         vals = C.values_for({**k, "email": r["email"]}, o["display_name"])
         subject, body = C.fill(subject, vals, escape=False), C.fill(body, vals, escape=True)

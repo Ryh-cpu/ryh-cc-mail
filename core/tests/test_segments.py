@@ -398,7 +398,9 @@ def test_segments_crud_and_snapshot(su, orgs, api):
 
 def test_segments_campaign_audience_sql(su, orgs, api):
     # 060 ist wiederholbar; erneut einspielen, weil test_campaigns 030 neu einspielt (030 allein kennt keine Segmente)
-    su.execute((pathlib.Path(__file__).resolve().parent.parent / "sql" / "060_segments.sql").read_text(encoding="utf-8"))
+    for _f in sorted((pathlib.Path(__file__).resolve().parent.parent / "sql").glob("*.sql")):   # 060 und alle späteren (wie im Betrieb)
+        if _f.name >= "060_segments.sql":
+            su.execute(_f.read_text(encoding="utf-8"))
     a, _ = orgs
     cl = api(a)
     c1 = contact(su, a["org"], "one@example.org", tags=["vip"])
@@ -668,3 +670,12 @@ def test_segments_patch_campaign_audience(su, orgs, api):
     assert r.status_code == 422 and r.json()["details"]["fields"]["audience"] == "segment_not_found"
     assert cl.post("/api/campaigns/audience/preview", json={"segment_ids": [sb]}).status_code == 404
     assert cl.post("/api/campaigns/audience/preview", json={"segment_ids": ["x"]}).status_code == 422
+
+
+def test_empty_audience_is_nobody_and_segment_only_is_valid(su, orgs):
+    """Integration 050/060: leere Zielgruppe = niemand; nur Segment = gültige Zielgruppe (kein audience_required)."""
+    a, _ = orgs
+    n = su.execute("SELECT count(*) AS n FROM ccm.marketing_audience_v2(%s, '{}', '{}', '{}')", (a["org"],)).fetchone()["n"]
+    assert n == 0
+    src = su.execute("SELECT prosrc FROM pg_proc WHERE proname = 'campaign_blockers'").fetchone()["prosrc"]
+    assert "audience_segment_ids" in src

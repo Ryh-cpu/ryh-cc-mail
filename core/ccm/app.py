@@ -374,7 +374,7 @@ def switch_org(req: Request, raw: bytes = Depends(raw_body)):
 
 # ---------------------------------------------------------------- Kontakte
 CONTACT_COLS = ("contact_id, email, first_name, last_name, salutation, organisation, locale, tags, relationship, source, "
-                "created_at, updated_at, email_norm")
+                "custom, birthday, created_at, updated_at, email_norm")   # custom/birthday: Strang Segmente (060)
 RELATIONSHIPS = {"member", "volunteer", "partner", "participant", "supporter", "other"}
 
 
@@ -536,6 +536,44 @@ def contacts_delete(req: Request, contact_id: uuid.UUID):
 IMPORT_COLS = "import_id, status, filename, row_count, columns, suggested_mapping, sample, result"
 
 
+def _import_custom_aliases(cur) -> dict[str, str]:
+    """Spaltennamen -> "custom.<key>" (Schlüssel und Bezeichnungen aktiver Kontaktfelder, Strang Segmente)."""
+    cur.execute("SELECT key, label FROM ccm.contact_fields WHERE NOT archived")
+    out = {}
+    for f in cur.fetchall():
+        for name in [f["key"], *(f["label"] or {}).values()]:
+            out.setdefault(str(name).strip().lower(), "custom." + f["key"])
+    return out
+
+
+def _import_extras(cur, good: list[dict], errors: list[dict]) -> list[dict]:
+    """Geburtstag und Kontaktfelder (custom.<key>) typisiert übernehmen; ungültiger Wert -> Zeile übersprungen (value_invalid)."""
+    from .r_segments import coerce_import_value, load_fields, parse_date_text
+    fields = load_fields(cur, include_archived=False)
+    ok = []
+    for r in good:
+        custom, bday, bad = {}, None, None
+        for target, raw in (r.pop("extra", None) or {}).items():
+            try:
+                if target == "birthday":
+                    bday = parse_date_text(raw) if raw else None
+                elif target[7:] in fields:
+                    f = fields[target[7:]]
+                    v = coerce_import_value(f, csvimport._defuse(raw) if f["type"] == "text" else raw)
+                    if v is not None:
+                        custom[f["key"]] = v
+            except ValueError:
+                bad = target
+                break
+        if bad:
+            errors.append({"row": r["_row"], "code": "value_invalid", "field": bad})
+            continue
+        r["custom"], r["birthday"] = custom, bday
+        ok.append(r)
+    errors.sort(key=lambda e: e["row"])
+    return ok
+
+
 @app.post("/api/contacts/imports", status_code=201)
 def import_upload(req: Request, file: UploadFile = File(...)):
     c = ctx(req)
@@ -543,10 +581,10 @@ def import_upload(req: Request, file: UploadFile = File(...)):
     LIMIT.check(f"import:{c['org_id']}", 20, 3600)
     data = file.file.read(csvimport.MAX_BYTES + 1)
     cols, rows = csvimport.parse(data)
-    mapping = csvimport.suggest(cols)
     sample = [{k: (v or "")[:100] for k, v in r.items()} for r in rows[:5]]
     name = os.path.basename(file.filename or "contacts.csv")[:200].replace("\r", "").replace("\n", "") or "contacts.csv"
     with db.tenant(c["org_id"]) as cur:
+        mapping = csvimport.suggest(cols, _import_custom_aliases(cur))
         cur.execute(f"""INSERT INTO ccm.imports(org_id, created_by, filename, row_count, columns, sample, suggested_mapping, data)
                         VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {IMPORT_COLS}""",
                     (c["org_id"], c["user_id"], name, len(rows), json.dumps(cols), json.dumps(sample), json.dumps(mapping), data))
@@ -600,6 +638,7 @@ def import_commit(req: Request, import_id: uuid.UUID, raw: bytes = Depends(raw_b
         mapping = {k: v for k, v in d["mapping"].items() if k in imp["columns"]}
         _, rows = csvimport.parse(bytes(imp["data"]))
         good, errors = csvimport.records(rows, mapping)
+        good = _import_extras(cur, good, errors)
         # Kontingent: nur neu anzulegende Adressen zählen
         cur.execute("SELECT count(*) AS n FROM (SELECT DISTINCT unnest(%s::text[]) AS e) x "
                     "WHERE NOT EXISTS (SELECT 1 FROM ccm.contacts k WHERE k.email_norm = x.e)", ([r["email_norm"] for r in good],))
@@ -608,12 +647,12 @@ def import_commit(req: Request, import_id: uuid.UUID, raw: bytes = Depends(raw_b
         for r in good:
             r_tags = sorted(set(r["tags"]) | {t.strip() for t in tags if t.strip()})[:20]
             cur.execute("""INSERT INTO ccm.contacts(org_id, email, email_norm, first_name, last_name, salutation, organisation, locale,
-                                                    tags, relationship, source, source_note, import_id, created_by)
-                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'import',%s,%s,%s)
+                                                    tags, relationship, source, source_note, import_id, created_by, custom, birthday)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'import',%s,%s,%s,%s::jsonb,%s)
                            ON CONFLICT (org_id, email_norm) DO NOTHING RETURNING contact_id""",
                         (c["org_id"], r["email"], r["email_norm"], r.get("first_name") or None, r.get("last_name") or None,
                          r.get("salutation") or None, r.get("organisation") or None, r.get("locale") or None, r_tags, rel, note,
-                         import_id, c["user_id"]))
+                         import_id, c["user_id"], json.dumps(r.get("custom") or {}), r.get("birthday")))
             if cur.fetchone():
                 created += 1
                 continue
@@ -623,9 +662,10 @@ def import_commit(req: Request, import_id: uuid.UUID, raw: bytes = Depends(raw_b
                                  salutation = coalesce(salutation, %s), organisation = coalesce(organisation, %s),
                                  locale = coalesce(locale, %s), relationship = coalesce(relationship, %s),
                                  tags = coalesce((SELECT (array_agg(DISTINCT t ORDER BY t))[1:20] FROM unnest(tags || %s::text[]) t), '{}'),
+                                 custom = %s::jsonb || custom, birthday = coalesce(birthday, %s),
                                  updated_at = now() WHERE email_norm = %s""",
                             (r.get("first_name") or None, r.get("last_name") or None, r.get("salutation") or None,
-                             r.get("organisation") or None, r.get("locale") or None, rel, r_tags, r["email_norm"]))
+                             r.get("organisation") or None, r.get("locale") or None, rel, r_tags, json.dumps(r.get("custom") or {}), r.get("birthday"), r["email_norm"]))
                 updated += 1
             else:
                 unchanged += 1
@@ -915,6 +955,16 @@ def messages_delete(req: Request, message_id: uuid.UUID):
     return Response(status_code=204)
 
 
+def _with_custom(cur, rows: list[dict]) -> list[dict]:
+    """Werte der Kontaktfelder (contacts.custom) für Platzhalter {{custom.<key>}} ergänzen (Strang Segmente)."""
+    ids = [r["contact_id"] for r in rows if r.get("contact_id")]
+    if not ids:
+        return rows
+    cur.execute("SELECT contact_id, custom FROM ccm.contacts WHERE contact_id = ANY(%s::uuid[])", (ids,))
+    vals = {r["contact_id"]: r["custom"] for r in cur.fetchall()}
+    return [{**r, "custom": vals.get(r.get("contact_id")) or {}} for r in rows]
+
+
 def _check(cur, c: dict, m: dict) -> dict:
     """Vorabprüfung für die Oberfläche. Maßgeblich bleibt ccm.enqueue_message (prüft alles erneut, atomar)."""
     o = _org_row(cur, c["org_id"])
@@ -982,10 +1032,10 @@ def _check(cur, c: dict, m: dict) -> dict:
     if sup:
         w("suppressed_recipients_skipped", sup)
     if m["mode"] == "individual":
-        missing = [r for r in deliver if C.missing_values([m["subject"], m["body_html"]], C.values_for(r, o["display_name"]))]
+        missing = [r for r in _with_custom(cur, deliver) if C.missing_values([m["subject"], m["body_html"]], C.values_for(r, o["display_name"]))]
         if missing:
             w("placeholder_missing_values", missing)
-    elif C.placeholders_used(m["subject"], m["body_html"]) & set(C.PLACEHOLDERS):
+    elif any(C.is_placeholder(p) for p in C.placeholders_used(m["subject"], m["body_html"])):
         w("placeholder_missing_values", count=0)     # Unterhaltung: Platzhalter werden nicht ersetzt
     if m["classification"] == "regular" and C.PROMO.search(C.html_to_text(m["body_html"]) + " " + m["subject"]):
         w("promotional_wording")
@@ -1021,7 +1071,7 @@ def messages_preview(req: Request, message_id: uuid.UUID, raw: bytes = Depends(r
         rc = []
         if m["mode"] == "individual":
             cur.execute("SELECT * FROM ccm.resolve_recipients(%s,%s) WHERE NOT suppressed ORDER BY email_norm", (c["org_id"], message_id))
-            rc = cur.fetchall()
+            rc = _with_custom(cur, cur.fetchall())
     idx = max(0, int(d.get("recipient_index") or 0))
     r = rc[min(idx, len(rc) - 1)] if rc else {}
     vals = C.values_for(r, o["display_name"]) if m["mode"] == "individual" else {}

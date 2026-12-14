@@ -20,6 +20,12 @@ ALIASES = {
     "tags": {"tags", "tag", "groups", "gruppen", "nhóm"},
 }
 LIMITS = {"first_name": 80, "last_name": 80, "salutation": 80, "organisation": 120, "locale": 5}
+# Strang Segmente: Zusatzziele "birthday" und "custom.<key>" (Typprüfung beim Übernehmen über ccm.r_segments)
+BIRTHDAY_ALIASES = {"birthday", "date of birth", "dob", "geburtstag", "geburtsdatum", "ngày sinh", "sinh nhật"}
+
+
+def is_extra(field: str) -> bool:
+    return field == "birthday" or (field.startswith("custom.") and 8 <= len(field) <= 47)
 
 
 def _decode(data: bytes) -> str:
@@ -54,11 +60,13 @@ def parse(data: bytes) -> tuple[list[str], list[dict]]:
     return cols, rows
 
 
-def suggest(cols: list[str]) -> dict[str, str]:
+def suggest(cols: list[str], custom: dict[str, str] | None = None) -> dict[str, str]:
+    """custom: {Spaltenname klein (Schlüssel oder Bezeichnung eines Kontaktfelds): "custom.<key>"}"""
     m = {}
     for c in cols:
         key = c.strip().lower()
-        m[c] = next((f for f, names in ALIASES.items() if key in names), "ignore")
+        m[c] = next((f for f, names in ALIASES.items() if key in names), None) \
+            or ("birthday" if key in BIRTHDAY_ALIASES else None) or (custom or {}).get(key) or "ignore"
     if "email" not in m.values():
         raise Fail(422, "csv_no_email_column")
     return m
@@ -69,8 +77,11 @@ def records(rows: list[dict], mapping: dict[str, str]) -> tuple[list[dict], list
         raise Fail(422, "invalid", {"fields": {"mapping": "exactly_one_email"}})
     good, errors, seen = [], [], set()
     for n, row in enumerate(rows, start=2):   # Zeile 1 = Kopf
-        rec: dict = {}
+        rec: dict = {"_row": n, "extra": {}}
         for col, field in mapping.items():
+            if isinstance(field, str) and is_extra(field):
+                rec["extra"][field] = (row.get(col, "") or "").strip()     # Rohwert; Typprüfung beim Übernehmen
+                continue
             if field == "ignore" or field not in FIELDS:
                 continue
             rec[field] = _defuse(row.get(col, ""))

@@ -86,7 +86,7 @@ def build_campaign_payload(cur, job: dict) -> tuple[dict, str]:
     norm = sj["recipient_norm"]
     k = {}
     if sj["contact_id"]:
-        cur.execute("SELECT email, email_norm, first_name, last_name, salutation, locale FROM ccm.contacts WHERE contact_id = %s",
+        cur.execute("SELECT email, email_norm, first_name, last_name, salutation, locale, custom FROM ccm.contacts WHERE contact_id = %s",
                     (sj["contact_id"],))
         k = cur.fetchone() or {}
         # Adresse des Kontakts seit dem Einreihen geändert: Einwilligung und Sperrliste galten der alten Adresse -> nicht senden

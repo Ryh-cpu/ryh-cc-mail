@@ -14,7 +14,7 @@ from fastapi import Depends, APIRouter, Header, Request, Response
 from . import content as C
 from . import db, unsub
 from .app import raw_body, LIMIT, Fail, audit, body_json, client_ip, ctx, dec_cursor, enc_cursor, lim, need
-from .app import _check, _load_msg, _msg_out, _org_row, _logo_url   # gleiche Vorabprüfung/Ausgabe wie /send
+from .app import _check, _load_msg, _msg_out, _org_row, _logo_url, _with_custom   # gleiche Vorabprüfung/Ausgabe wie /send
 from .security import fingerprint, ip_prefix
 from .w_campaigns import LOCALES, pick_locale, render
 
@@ -25,9 +25,10 @@ STATUSES = ("draft", "scheduled", "sending", "sent", "cancelled", "paused")
 DEFAULT_TZ = "Asia/Ho_Chi_Minh"
 # Codes aus SQL, die db.STATUS nicht kennt (dort 400)
 EXTRA_STATUS = {"invalid": 422, "invalid_state": 409, "conflict": 409}
+MAX_SEGMENTS = 20
 CAMP_COLS = ("campaign_id, version, name, status, subject, preheader, body_html, locale_variants, sender_id, audience_group_ids, "
-             "audience_tags, template_id, scheduled_at, confirmed_count, started_at, finished_at, paused_reason, last_error, stats, "
-             "stats_at, created_by, created_at, updated_at")
+             "audience_tags, audience_segment_ids, template_id, scheduled_at, confirmed_count, started_at, finished_at, paused_reason, "
+             "last_error, stats, stats_at, created_by, created_at, updated_at")
 
 
 @contextmanager
@@ -120,6 +121,7 @@ def _campaign_input(cur, d: dict, partial: bool) -> dict:
     if "audience" in d:
         a = d["audience"] or {}
         gids, tags = a.get("group_ids") or [], a.get("tags") or []
+        sids = a.get("segment_ids") or [] if isinstance(a, dict) else []
         if not isinstance(a, dict) or not isinstance(gids, list) or len(gids) > 50 or not isinstance(tags, list) or len(tags) > 20 \
                 or any(not isinstance(t, str) or len(t) > 40 for t in tags):
             errs["audience"] = "invalid"
@@ -130,6 +132,14 @@ def _campaign_input(cur, d: dict, partial: bool) -> dict:
                 cur.execute("SELECT count(*) AS n FROM ccm.contact_groups WHERE group_id = ANY(%s::uuid[])", (out["audience_group_ids"],))
                 if cur.fetchone()["n"] != len(set(out["audience_group_ids"])):
                     errs["audience"] = "group_not_found"
+            if not isinstance(sids, list) or len(sids) > MAX_SEGMENTS:
+                errs["audience"] = "invalid"
+            else:
+                out["audience_segment_ids"] = list(dict.fromkeys(_uuid(s, "audience") for s in sids))
+                if out["audience_segment_ids"]:
+                    cur.execute("SELECT count(*) AS n FROM ccm.segments WHERE segment_id = ANY(%s::uuid[])", (out["audience_segment_ids"],))
+                    if cur.fetchone()["n"] != len(out["audience_segment_ids"]):
+                        errs["audience"] = "segment_not_found"
     if "sender_id" in d:
         if d["sender_id"] is None:
             out["sender_id"] = None
@@ -151,7 +161,8 @@ def _camp_out(cur, c: dict) -> dict:
     return {"campaign_id": c["campaign_id"], "version": c["version"], "name": c["name"], "status": c["status"],
             "subject": c["subject"], "preheader": c["preheader"], "body_html": c["body_html"],
             "locale_variants": c["locale_variants"], "sender_id": c["sender_id"],
-            "audience": {"group_ids": [str(x) for x in c["audience_group_ids"]], "tags": c["audience_tags"]},
+            "audience": {"group_ids": [str(x) for x in c["audience_group_ids"]], "tags": c["audience_tags"],
+                         "segment_ids": [str(x) for x in c["audience_segment_ids"]]},
             "template_id": c["template_id"], "scheduled_at": c["scheduled_at"], "confirmed_count": c["confirmed_count"],
             "started_at": c["started_at"], "finished_at": c["finished_at"], "paused_reason": c["paused_reason"],
             "last_error": c["last_error"], "stats": c["stats"] or {}, "stats_at": c["stats_at"],
@@ -311,9 +322,9 @@ def campaigns_duplicate(req: Request, campaign_id: uuid.UUID):
     with _tenant(c["org_id"]) as cur:
         _load(cur, campaign_id)
         cur.execute(f"""INSERT INTO ccm.campaigns(org_id, created_by, name, subject, preheader, body_html, locale_variants, sender_id,
-                                                  audience_group_ids, audience_tags, template_id)
+                                                  audience_group_ids, audience_tags, audience_segment_ids, template_id)
                         SELECT org_id, %s, left(name || ' (copy)', 120), subject, preheader, body_html, locale_variants, sender_id,
-                               audience_group_ids, audience_tags, template_id FROM ccm.campaigns WHERE campaign_id = %s
+                               audience_group_ids, audience_tags, audience_segment_ids, template_id FROM ccm.campaigns WHERE campaign_id = %s
                         RETURNING {CAMP_COLS}""", (c["user_id"], campaign_id))
         row = cur.fetchone()
         audit(cur, c, "campaign.created", "campaign", str(row["campaign_id"]), {"duplicate_of": str(campaign_id)}, req)
@@ -321,18 +332,35 @@ def campaigns_duplicate(req: Request, campaign_id: uuid.UUID):
 
 
 # ---------------------------------------------------------------- Zielgruppe, Prüfung, Vorschau
+def _refresh_segments(cur, org_id: str, segment_ids) -> None:
+    """Segment-Stände der Zielgruppe jetzt neu berechnen (ccm.segment_snapshots), damit Prüfung, bestätigte Zahl und Versand
+    denselben Stand sehen. Beim geplanten Start (Worker) gilt der Stand vom Zeitpunkt der Planung; Einwilligung und Sperrliste
+    werden dort wie immer neu geprüft."""
+    from .r_segments import refresh_snapshot      # Strang Segmente (060); spät importiert
+    for sid in segment_ids or []:
+        refresh_snapshot(cur, org_id, sid)
+
+
+def _refresh_for(cur, org_id: str, camp: dict) -> dict:
+    if camp["status"] == "draft":
+        _refresh_segments(cur, org_id, camp["audience_segment_ids"])
+    return camp
+
+
 @router.post("/api/campaigns/audience/preview")
 def audience_preview(req: Request, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     need(c, "campaigns.read")
     d = body_json(raw)
-    gids, tags = d.get("group_ids") or [], d.get("tags") or []
+    gids, tags, sids = d.get("group_ids") or [], d.get("tags") or [], d.get("segment_ids") or []
     if not isinstance(gids, list) or len(gids) > 50 or not isinstance(tags, list) or len(tags) > 20 \
-            or any(not isinstance(t, str) or len(t) > 40 for t in tags):
+            or any(not isinstance(t, str) or len(t) > 40 for t in tags) or not isinstance(sids, list) or len(sids) > MAX_SEGMENTS:
         raise Fail(422, "invalid", {"fields": {"audience": "invalid"}})
     gids = [_uuid(g, "group_ids") for g in gids]
+    sids = list(dict.fromkeys(_uuid(s, "segment_ids") for s in sids))
     with _tenant(c["org_id"]) as cur:
-        cur.execute("SELECT ccm.audience_summary(%s,%s::uuid[],%s::text[]) AS r", (c["org_id"], gids, tags))
+        _refresh_segments(cur, c["org_id"], sids)          # fremde/unbekannte Segmente: 404
+        cur.execute("SELECT ccm.audience_summary_v2(%s,%s::uuid[],%s::text[],%s::uuid[]) AS r", (c["org_id"], gids, tags, sids))
         return cur.fetchone()["r"]
 
 
@@ -341,6 +369,7 @@ def campaigns_check(req: Request, campaign_id: uuid.UUID):
     c = ctx(req)
     need(c, "campaigns.read")
     with _tenant(c["org_id"]) as cur:
+        _refresh_for(cur, c["org_id"], _load(cur, campaign_id))
         cur.execute("SELECT ccm.campaign_check(%s,%s,%s) AS r", (c["org_id"], c["user_id"], campaign_id))
         return cur.fetchone()["r"]
 
@@ -351,11 +380,13 @@ def campaigns_preview(req: Request, campaign_id: uuid.UUID, raw: bytes = Depends
     need(c, "campaigns.read")
     d = body_json(raw)
     with _tenant(c["org_id"]) as cur:
-        camp = _load(cur, campaign_id)
+        camp = _refresh_for(cur, c["org_id"], _load(cur, campaign_id))
         o = _org_row(cur, c["org_id"])
         idx = max(0, min(int(d.get("recipient_index") or 0), 10_000)) if isinstance(d.get("recipient_index", 0), int) else 0
         cur.execute("SELECT * FROM ccm.campaign_recipients(%s,%s) OFFSET %s LIMIT 1", (c["org_id"], campaign_id, idx))
         r = cur.fetchone() or {}
+        if r:
+            r = _with_custom(cur, [r])[0]          # {{custom.<key>}}
     loc = d.get("locale") if d.get("locale") in LOCALES else pick_locale(r.get("locale"), o["default_locale"])
     out = render(o, camp, r, loc, f"{unsub.PUBLIC_URL}/u/preview", _logo_url(o))
     return {**out, "locale": loc, "recipient": r.get("email"),
@@ -390,7 +421,7 @@ def campaigns_send(req: Request, campaign_id: uuid.UUID, idempotency_key: str = 
     _unsub_ready()
     fp = fingerprint("campaign-send", str(campaign_id), conf["version"], conf["recipient_count"])
     with _tenant(c["org_id"]) as cur:
-        _load(cur, campaign_id)
+        _refresh_for(cur, c["org_id"], _load(cur, campaign_id))
         cur.execute("SELECT ccm.enqueue_campaign(%s,%s,%s,%s,%s,%s,%s,%s) AS r",
                     (c["org_id"], c["user_id"], campaign_id, idem, conf["version"], conf["recipient_count"], fp,
                      ip_prefix(client_ip(req))))
@@ -409,7 +440,7 @@ def campaigns_schedule(req: Request, campaign_id: uuid.UUID, idempotency_key: st
     _unsub_ready()
     fp = fingerprint("campaign-schedule", str(campaign_id), conf["version"], conf["recipient_count"], when.isoformat())
     with _tenant(c["org_id"]) as cur:
-        _load(cur, campaign_id)
+        _refresh_for(cur, c["org_id"], _load(cur, campaign_id))
         cur.execute("SELECT ccm.schedule_campaign(%s,%s,%s,%s,%s,%s,%s,%s,%s) AS r",
                     (c["org_id"], c["user_id"], campaign_id, idem, conf["version"], conf["recipient_count"], fp, when,
                      ip_prefix(client_ip(req))))
