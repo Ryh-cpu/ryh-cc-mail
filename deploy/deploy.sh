@@ -8,6 +8,9 @@ C="docker compose -p ryh-ccmail --env-file $E -f $R/deploy/compose.yml"
 [ "${1:-}" = "--no-pull" ] || git -C "$R" pull -q --ff-only
 REV=$(git -C "$R" rev-parse --short=12 HEAD)
 echo "Stand: $(git -C "$R" log -1 --format='%h %s')"
+# Vorabprüfung: keine Konfliktmarker im Stand, Compose-Datei gültig (sonst nichts bauen, nichts migrieren)
+if git -C "$R" grep -nE "^(<<<<<<<|>>>>>>>) " -- . ":!*.patch" >/dev/null; then echo "FEHLER: Konfliktmarker im Stand"; exit 1; fi
+$C config -q
 $C build -q api
 docker tag ryh-ccmail/core:local "ryh-ccmail/core:$REV"
 IMAGE="ryh-ccmail/core:$REV" bash "$R/deploy/test.sh"
