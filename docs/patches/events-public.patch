@@ -1,0 +1,22 @@
+diff --git a/core/ccm/r_contacts.py b/core/ccm/r_contacts.py
+index ca892f5..7ffaf61 100644
+--- a/core/ccm/r_contacts.py
++++ b/core/ccm/r_contacts.py
+@@ -990,7 +990,7 @@ def _doi_render(req: Request, o: dict, state: str, contact_locale: str | None, t
+     return _page(o, lang, t["doi_expired_title"], [t["doi_expired"].format(**v)], status=410, path=path)
+ 
+ 
+-# ---------------------------------------------------------------- Middleware für /u und /c
++# ---------------------------------------------------------------- Middleware für /u, /c und /e
+ class _PublicPages:
+     """Öffentliche, tokengebundene Seiten: Mail-Programme (RFC 8058) und Formulare schicken weder X-CCM-Request noch eine passende
+     Origin (Referrer-Policy no-referrer -> Origin: null). Das Token in der URL ist die Berechtigung, Sitzungs-Cookies werden hier
+@@ -1001,7 +1001,7 @@ class _PublicPages:
+ 
+     async def __call__(self, scope, receive, send):
+         p = scope.get("path", "") if scope.get("type") == "http" else ""
+-        if not (p.startswith("/u/") or p.startswith("/c/")):
++        if not (p.startswith("/u/") or p.startswith("/c/") or p.startswith("/e/")):   # /e/: Veranstaltungs-Rückmeldung (r_events)
+             return await self.inner(scope, receive, send)
+         hdrs = [(k, v) for k, v in scope.get("headers", []) if k not in (b"origin", b"x-ccm-request", b"cookie")]
+         scope = dict(scope, headers=hdrs + [(b"x-ccm-request", b"1")])
