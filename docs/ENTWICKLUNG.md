@@ -57,4 +57,4 @@ Bestehende Migrationen 001–006 nie ändern; Änderungen an bestehenden Funktio
   Worker-Aufrufe über eigene SECURITY DEFINER-Wrapper in der eigenen Migration, die Rechte des verantwortlichen Benutzers prüfen.
 - Tarif-Funktionen: `ccm.org_feature(_org, _feature)` kommt aus dem Betreiber-Strang (090). Bis dahin in der eigenen Migration
   nur anlegen, wenn nicht vorhanden (DO-Block, pg_proc), Rückgabe true.
-- Integration in die Ryh-Welt: siehe docs/RYH-INTEGRATION.md (external_ref-Felder statt Parallelsystemen).
+- Eigenständiges Produkt: keine Abhängigkeit und keine Bezüge zu anderen Ryh-Produkten (außer Ryh Identity/RyhPay im Hintergrund).

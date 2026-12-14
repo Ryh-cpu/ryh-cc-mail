@@ -1,5 +1,9 @@
 # RyhCC Mail in der Ryh-Welt – Integrationsprüfung (Stand 2026-12-14)
 
+> **Entscheidung Lars (2026-12-14): zurückgestellt.** RyhCC Mail ist ein vollständig eigenständiges SaaS-Produkt; ein Unternehmen
+> nutzt es ohne andere Ryh-Produkte. Technische Grundlagen im Hintergrund bleiben nur Ryh Identity (Anmeldung) und die
+> vorbereitete RyhPay-Schnittstelle. Diese Prüfung dient nur als Referenz für später.
+
 Grundsatz: keine Parallelsysteme, wo ein zentraler Dienst existiert. RyhCC Mail besitzt nur, was mandantenbezogene
 Kommunikationsdaten sind (Verteiler, Einwilligungen, Versand, Postfach). Alles andere wird referenziert oder später angebunden.
 
