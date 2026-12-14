@@ -991,6 +991,10 @@ components:
                   org_id: { type: string }
                   display_name: { type: string }
                   delivery_rate: { $ref: "#/components/schemas/AdminRate" }
+        by_stream:
+          type: array
+          description: "Additiv (Strang Härtung): Summen je Strom (transactional = klassisch/transaktional, marketing = Kampagnen) für denselben Zeitraum, aus den Empfängerständen"
+          items: { $ref: "#/components/schemas/HardDeliveryCounts" }
         updated_at: { type: [string, "null"], format: date-time }
     AdminOpsEvent:
       type: object

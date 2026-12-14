@@ -184,7 +184,10 @@ def admin_usage(req: Request, days: int = 30):
 @router.get("/api/admin/quality")
 def admin_quality(req: Request, days: int = 30):
     th, _ = _op(req)
-    return _call("SELECT ccm.admin_quality(%s,%s,%s) AS r", (th, days, _ip(req)))
+    out = _call("SELECT ccm.admin_quality(%s,%s,%s) AS r", (th, days, _ip(req)))
+    # Strang Härtung (200): Summen je Strom (transaktional/klassisch vs. Marketing) für denselben Zeitraum, additiv
+    out["by_stream"] = _call("SELECT ccm.hard_admin_stream_totals(%s,%s) AS r", (th, out.get("days") or days))
+    return out
 
 
 @router.get("/api/admin/errors")

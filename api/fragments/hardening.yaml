@@ -1,0 +1,568 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment Härtung (Sicherheit und Mailfluss)
+  version: 1.0.0-hardening
+  description: |
+    Production Readiness: Betriebssicht auf den Mailfluss und Schutz vor Missbrauch (Migration 200, Bestand docs/SICHERHEIT-BESTAND.md).
+
+    Betreiber (`/api/admin/*`, Regeln wie Fragment Betreiber-Admin): kein Betreiber → 404 `not_found`, Anmeldung ohne zweiten
+    Faktor → 403 `mfa_required`, Schreiben nur `operator_admin` mit Pflichtgrund `reason` (5–500 Zeichen). Jede Handlung – auch
+    jedes Lesen – steht im Betreiberprotokoll (Hash-Kette `ccm.audit`).
+
+    Ströme
+    - `transactional` – klassische/transaktionale Nachrichten (Konversation, Einzelversand), Resend
+    - `marketing` – Kampagnenjobs, Resend (gleiches Konto/gleiche Absenderdomain wie transaktional; getrennte Subdomain ist ein
+      manueller Schritt, siehe Bestand)
+    - `system` – Systemmails (Einladungen, Bestätigungen), `events` – Veranstaltungsmails, `webmail` – Postfachversand über den
+      Mailserver, `inbound` – Abruf eingehender Mails beim Anbieter
+    - Mailserver (Mailcow/Postfix): eigene Warteschlange wird nicht ausgelesen; ohne Mailserver `status: not_configured`.
+
+    Inhaltsfrei: Zustellprotokolle und Ereignisse enthalten keine Betreffzeilen, Texte oder Anhänge. Betreiber sehen Empfänger nur
+    als Domain; Rückmeldungen der Empfangsserver werden gekürzt (200 Zeichen) und Adressen darin durch `[address]` ersetzt.
+
+    Reputationswächter (alle 5 Minuten): Bounce-/Beschwerdequote je Organisation und Strom über 24 h und 7 Tage. Überschreitung
+    im Strom `marketing` pausiert NUR Marketing (laufende Kampagnen `paused`, `paused_reason` `reputation`; neue Starts 403
+    `marketing_locked` mit `details.reason = reputation_pause`). Im Strom `transactional` nur Warnung – transaktionaler und
+    klassischer Versand wird vom Wächter nie blockiert. Die bestehende Notbremse (4 % / 0,08 %, Organisation pausiert) bleibt.
+
+    Kompromittierte Konten/Postfächer: Versandspitze (≥ 300 Empfänger/Stunde und ≥ 10× bisheriges Stundenmaximum), viele
+    Fehlzustellungen (24 h ≥ 20 und ≥ 30 %) und Anmeldung aus neuem Netz. Sperre bei vielen Fehlzustellungen oder Spitze plus neuem
+    Netz; sonst Warnung. Gesperrt: Einreihen von Nachrichten, Kampagnenstart und Webmail-Versand der Person bzw. des Postfachs
+    (403 `sending_locked`, `details.reason = account_blocked`); noch nicht vergebene Sendungen werden storniert. Aufheben nur
+    Betreiber (`operator_admin`) oder owner/admin der Organisation (`org.security`), nie die gesperrte Person selbst.
+
+    Marketing-Rechtsvorgaben (docs/legal/MARKETING-PRUEFUNG.md): Betreff-Präfix `[QC]`/`[AD]` (T2), Frequenzgrenze je Empfänger
+    und 24 h (T4; überzählige Empfänger werden mit `detail = frequency_limit` übersprungen), `legal_phone` für Vietnam (T5).
+
+    Fehlercodes dieses Strangs
+    | Code | Status | Bedeutung |
+    |---|---|---|
+    | `not_found` | 404 | kein Betreiber, oder Objekt unbekannt |
+    | `mfa_required` | 403 | Betreiber ohne MFA-Anmeldung |
+    | `forbidden` | 403 | Rolle darf nicht schreiben; Mandant: eigene Sperre (`details.reason = self_release`) |
+    | `invalid` | 422 | Eingabe ungültig, `details.fields.<feld>` |
+    | `conflict` | 409 | Zustand passt nicht: `details.reason` = `not_requeueable`, `not_failed`, `idempotency_window_expired`, `already_paused`, `not_paused`, `already_blocked`, `not_blocked` |
+paths:
+  /api/admin/queues:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Warteschlangen je Strom (Tiefe, fällig, zurückgestellt, ältester Eintrag, Fehler 24 h, Dead-Letter 30 Tage) und Mailserver-Status.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/HardQueue" } }
+                  mail_servers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        server: { type: string, enum: [resend, mailserver] }
+                        kind: { type: string, enum: [provider, mailcow] }
+                        status: { type: string, enum: [external, not_configured, queue_not_monitored] }
+                        detail: { type: [string, "null"] }
+                  next_cursor: { type: "null" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+  /api/admin/queues/dead-letter:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Endgültig fehlgeschlagene Einträge eines Stroms (30 Tage), neueste zuerst; `requeueable` zeigt, ob erneutes Einreihen möglich ist.
+      parameters:
+        - { in: query, name: stream, schema: { $ref: "#/components/schemas/HardStream" } }
+        - { in: query, name: org_id, schema: { type: string } }
+        - { $ref: "#/components/parameters/AdminLimit" }
+        - { $ref: "#/components/parameters/AdminCursor" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/HardDeadLetter" } }
+                  next_cursor: { type: [string, "null"] }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+  /api/admin/queues/dead-letter/{stream}/{item_id}/requeue:
+    parameters:
+      - { in: path, name: stream, required: true, schema: { $ref: "#/components/schemas/HardStream" } }
+      - { in: path, name: item_id, required: true, schema: { type: string, format: uuid } }
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: |
+        Erneut einreihen, nur wo keine Doppelsendung entstehen kann: `transactional` (Job `failed`, erster Versuch vor weniger als
+        23 h – Idempotenzschlüssel beim Anbieter – oder nie versucht; nie `unknown`), `events`, `inbound`. `marketing`, `system`,
+        `webmail` → 409 `conflict` (`not_requeueable`). Kontingent wird nicht erneut reserviert.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminReason" } } } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  stream: { $ref: "#/components/schemas/HardStream" }
+                  id: { type: string, format: uuid }
+                  org_id: { type: string }
+                  requeued: { type: boolean }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+        "409": { $ref: "#/components/responses/HardConflict" }
+        "422": { $ref: "#/components/responses/AdminInvalid" }
+  /api/admin/delivery/stats:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: |
+        Plattformweite Zustellstatistik (Empfänger, Versandtag UTC): delivered/bounced/complained/deferred/failed/suppressed und
+        Quoten; Tagesreihe lückenlos (`group_by=day`) oder je Organisation, Absenderdomain, Strom. Test-Sendungen zählen nicht.
+      parameters:
+        - { in: query, name: days, schema: { type: integer, minimum: 1, maximum: 90, default: 30 } }
+        - { in: query, name: stream, schema: { type: string, enum: [transactional, marketing] } }
+        - { in: query, name: org_id, schema: { type: string } }
+        - { in: query, name: group_by, schema: { type: string, enum: [day, org, domain, stream], default: day } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  days: { type: integer }
+                  stream: { type: [string, "null"] }
+                  org_id: { type: [string, "null"] }
+                  group_by: { type: string, enum: [day, org, domain, stream] }
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: "#/components/schemas/HardDeliveryCounts" }
+                        - { type: object, properties: { key: { type: string, description: "Tag (YYYY-MM-DD), org_id, Absenderdomain oder Strom" } } }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+  /api/admin/delivery/messages/{message_id}:
+    parameters: [ { in: path, name: message_id, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Inhaltsfreies Zustellprotokoll einer Nachricht (Message-ID, Versuche mit Zeitpunkt, Empfänger nur als Domain, gekürzte Server-Rückmeldung).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/HardDeliveryLog" } } } }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+  /api/admin/reputation:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Reputation je Organisation (Fenster 24 h/7 Tage je Strom, Marketingpause, Notbremse) mit Schwellen. Ohne org_id nur Organisationen mit Versand in 7 Tagen oder aktiver Pause.
+      parameters: [ { in: query, name: org_id, schema: { type: string } } ]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  thresholds: { type: object, additionalProperties: { type: number } }
+                  items: { type: array, items: { $ref: "#/components/schemas/HardReputation" } }
+                  next_cursor: { type: "null" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+  /api/admin/reputation/{org_id}/marketing/pause:
+    parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Marketing der Organisation pausieren (laufende Kampagnen → paused; transaktionaler Versand läuft weiter).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminReason" } } } }
+      responses: &hardMarketingResponses
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  org_id: { type: string }
+                  action: { type: string, enum: [pause, release] }
+                  pause_id: { type: string, format: uuid }
+                  note: { type: [string, "null"], enum: [paused_campaigns_stay_paused, null] }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+        "409": { $ref: "#/components/responses/HardConflict" }
+        "422": { $ref: "#/components/responses/AdminInvalid" }
+  /api/admin/reputation/{org_id}/marketing/release:
+    parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Marketingpause aufheben. Pausierte Kampagnen bleiben pausiert und werden von der Organisation fortgesetzt.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminReason" } } } }
+      responses: *hardMarketingResponses
+  /api/admin/security/blocks:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Versandsperren (kompromittierte Konten/Postfächer), aktive oder alle (höchstens 500).
+      parameters:
+        - { in: query, name: status, schema: { type: string, enum: [active, all], default: active } }
+        - { in: query, name: org_id, schema: { type: string } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/HardBlock" } }
+                  next_cursor: { type: "null" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Versand einer Person (user_id) oder eines Postfachs (mailbox_id) manuell sperren; offene, noch nicht vergebene Sendungen werden storniert.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [org_id, reason]
+              properties:
+                org_id: { type: string }
+                user_id: { type: [string, "null"], format: uuid }
+                mailbox_id: { type: [string, "null"], format: uuid }
+                reason: { type: string, minLength: 5, maxLength: 500 }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/HardBlock" } } } }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+        "409": { $ref: "#/components/responses/HardConflict" }
+        "422": { $ref: "#/components/responses/AdminInvalid" }
+  /api/admin/security/blocks/{block_id}/release:
+    parameters: [ { in: path, name: block_id, required: true, schema: { type: string, format: uuid } } ]
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Versandsperre aufheben (Pflichtgrund). Der Wächter zählt danach nur Aktivität ab der Aufhebung.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminReason" } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/HardBlock" } } } }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+        "409": { $ref: "#/components/responses/HardConflict" }
+        "422": { $ref: "#/components/responses/AdminInvalid" }
+  /api/admin/security/events:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Sicherheitsereignisse (Sperren, Anomalien, Marketingpausen, Qualitätswarnungen), neueste zuerst; nur Zählwerte und IDs.
+      parameters:
+        - { in: query, name: days, schema: { type: integer, minimum: 1, maximum: 400, default: 7 } }
+        - { in: query, name: kind, schema: { type: string, pattern: "^[a-z][a-z0-9_.]{1,59}$" } }
+        - { in: query, name: org_id, schema: { type: string } }
+        - { $ref: "#/components/parameters/AdminLimit" }
+        - { $ref: "#/components/parameters/AdminCursor" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/HardSecurityEvent" } }
+                  next_cursor: { type: [string, "null"] }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+
+  /api/org/security/sending:
+    get:
+      x-permission: org.security
+      x-feature: none
+      x-gates: []
+      tags: [org]
+      summary: Versandsperren (90 Tage), Marketingpause und Notbremse der eigenen Organisation.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  blocks: { type: array, items: { $ref: "#/components/schemas/HardBlock" } }
+                  marketing_pause:
+                    type: [object, "null"]
+                    properties:
+                      reason: { type: string, enum: [bounce_rate, complaint_rate, operator] }
+                      paused_at: { type: string, format: date-time }
+                      campaigns_paused: { type: integer }
+                  emergency_brake: { type: [string, "null"], enum: [bounce_rate, complaint_rate, null] }
+  /api/org/security/blocks/{block_id}/release:
+    parameters: [ { in: path, name: block_id, required: true, schema: { type: string, format: uuid } } ]
+    post:
+      x-permission: org.security
+      x-feature: none
+      x-gates: []
+      tags: [org]
+      summary: Versandsperre aufheben (owner/admin, Pflichtgrund). Die gesperrte Person selbst darf nicht (403 forbidden, details.reason self_release).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminReason" } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/HardBlock" } } } }
+        "409": { $ref: "#/components/responses/HardConflict" }
+  /api/org/marketing-rules:
+    get:
+      x-permission: campaigns.read
+      x-feature: none
+      x-gates: []
+      tags: [org]
+      summary: Wirksame Marketing-Rechtsvorgaben (Betreff-Präfix, Frequenzgrenze je Empfänger, Telefonpflicht).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/HardMarketingRules" } } } }
+    put:
+      x-permission: org.settings
+      x-feature: none
+      x-gates: []
+      tags: [org]
+      summary: Einstellen. Fehlende Felder → Standard (auto, [QC], Frequenz nach Land). frequency_limit null = Standard (VN 3/24 h), 0 = aus.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                subject_prefix_mode: { type: string, enum: [auto, "on", "off"], default: auto, description: "auto = an für Organisationen mit country VN" }
+                subject_prefix: { type: string, enum: ["[QC]", "[AD]"], default: "[QC]" }
+                frequency_limit: { type: [integer, "null"], minimum: 0, maximum: 50 }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/HardMarketingRules" } } } }
+  /api/messages/{message_id}/delivery-log:
+    parameters: [ { in: path, name: message_id, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      x-permission: messages.read
+      x-feature: none
+      x-gates: []
+      tags: [messages]
+      summary: Inhaltsfreies Zustellprotokoll einer eigenen Nachricht (mit vollständigen Empfängeradressen der eigenen Organisation).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/HardDeliveryLog" } } } }
+  /api/me/login-history:
+    get:
+      x-permission: session
+      x-feature: none
+      x-gates: []
+      tags: [me]
+      summary: |
+        Eigene Anmeldungen in RyhCC Mail (90 Tage, alle Organisationen): Zeitpunkt, Organisation, gekürzte IP (/24 bzw. /48).
+        Gerät wird nicht gespeichert (`device` immer null). Geräte, 2FA und Passkeys verwaltet Ryh Identity (`identity_account_url` in GET /api/me).
+      parameters: [ { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } } ]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        at: { type: string, format: date-time }
+                        org_id: { type: [string, "null"] }
+                        org_name: { type: [string, "null"] }
+                        ip_prefix: { type: [string, "null"] }
+                        via: { type: string }
+                        device: { type: "null" }
+                  next_cursor: { type: "null" }
+components:
+  responses:
+    HardConflict:
+      description: "`conflict`, `details.reason` (siehe Fehlertabelle des Fragments)"
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } }
+  schemas:
+    HardStream: { type: string, enum: [transactional, marketing, system, events, webmail, inbound] }
+    HardQueue:
+      type: object
+      properties:
+        stream: { $ref: "#/components/schemas/HardStream" }
+        server: { type: string, enum: [resend, mailserver] }
+        depth: { type: integer, description: "wartend + in Arbeit" }
+        due: { type: integer, description: "jetzt fällig" }
+        deferred: { type: integer, description: "nach Fehlversuch zurückgestellt" }
+        sending: { type: integer }
+        oldest_due_at: { type: [string, "null"], format: date-time }
+        oldest_age_seconds: { type: [integer, "null"] }
+        failed_24h: { type: integer }
+        dead_letter: { type: integer, description: "endgültig fehlgeschlagen (30 Tage)" }
+        requeue_supported: { type: boolean }
+    HardDeadLetter:
+      type: object
+      properties:
+        stream: { $ref: "#/components/schemas/HardStream" }
+        id: { type: string, format: uuid }
+        org_id: { type: string }
+        status: { type: string }
+        attempts: { type: integer }
+        last_error: { type: [string, "null"], description: "nur Fehlercodes; freie Texte als `other`" }
+        created_at: { type: string, format: date-time }
+        requeueable: { type: boolean }
+    HardDeliveryCounts:
+      type: object
+      properties:
+        stream: { type: string, enum: [transactional, marketing] }
+        sent: { type: integer }
+        delivered: { type: integer }
+        bounced: { type: integer }
+        complained: { type: integer }
+        deferred: { type: integer, description: "Zustellung verzögert (letzter Stand delayed)" }
+        failed: { type: integer }
+        suppressed: { type: integer }
+        delivery_rate: { $ref: "#/components/schemas/AdminRate" }
+        bounce_rate: { $ref: "#/components/schemas/AdminRate" }
+        complaint_rate: { $ref: "#/components/schemas/AdminRate" }
+    HardDeliveryLog:
+      type: object
+      properties:
+        message_id: { type: string, format: uuid }
+        org_id: { type: string, description: "nur Betreiber" }
+        state: { type: string }
+        mode: { type: string }
+        queued_at: { type: [string, "null"], format: date-time }
+        sender_domain: { type: [string, "null"] }
+        jobs:
+          type: array
+          items:
+            type: object
+            properties:
+              job_id: { type: string, format: uuid }
+              stream: { type: string, enum: [transactional, marketing] }
+              message_id_header: { type: [string, "null"], description: "Message-ID-Kopfzeile der versandten Mail" }
+              status: { type: string }
+              attempts: { type: integer }
+              created_at: { type: string, format: date-time }
+              first_attempt_at: { type: [string, "null"], format: date-time }
+              sent_at: { type: [string, "null"], format: date-time }
+              next_attempt_at: { type: [string, "null"], format: date-time }
+              last_error: { type: [string, "null"] }
+              attempt_log:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    attempt: { type: integer }
+                    event: { type: string, enum: [claimed, sent, retry, failed, unknown, cancelled, suppressed, requeued] }
+                    error: { type: [string, "null"] }
+                    at: { type: string, format: date-time }
+              recipients:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    recipient: { type: [string, "null"], description: "nur Mandant (eigene Nachricht); Betreiber: null" }
+                    domain: { type: string }
+                    role: { type: string }
+                    status: { type: string }
+                    detail: { type: [string, "null"], description: "SMTP-Code/Rückmeldung, gekürzt, Adressen ersetzt" }
+                    updated_at: { type: [string, "null"], format: date-time }
+              events:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    type: { type: string }
+                    occurred_at: { type: [string, "null"], format: date-time }
+                    received_at: { type: [string, "null"], format: date-time }
+                    detail: { type: [string, "null"] }
+                    recipient_domains: { type: array, items: { type: string } }
+    HardReputation:
+      type: object
+      properties:
+        org_id: { type: string }
+        display_name: { type: string }
+        sending_mode: { type: string }
+        warmup_stage: { type: [integer, "null"] }
+        emergency_brake: { type: [string, "null"] }
+        org_paused_reason: { type: [string, "null"] }
+        marketing_pause:
+          type: [object, "null"]
+          properties:
+            pause_id: { type: string, format: uuid }
+            reason: { type: string, enum: [bounce_rate, complaint_rate, operator] }
+            metrics: { type: object }
+            paused_at: { type: string, format: date-time }
+            paused_by: { type: string, enum: [system, operator] }
+            campaigns_paused: { type: integer }
+        windows:
+          type: array
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/HardDeliveryCounts" }
+              - { type: object, properties: { window: { type: string, enum: [24h, 7d] } } }
+    HardBlock:
+      type: object
+      properties:
+        block_id: { type: string, format: uuid }
+        org_id: { type: string, description: "nur Betreiber" }
+        user_id: { type: [string, "null"], format: uuid }
+        mailbox_id: { type: [string, "null"], format: uuid }
+        subject_type: { type: string, enum: [user, mailbox] }
+        display_name: { type: [string, "null"] }
+        mailbox_address: { type: [string, "null"] }
+        reason: { type: string, enum: [send_spike, bad_recipients, operator] }
+        metrics: { type: object, description: "Zählwerte (recipients_1h, max_hourly_14d, sent_24h, bad_24h, new_network, cancelled_jobs, cancelled_webmail)" }
+        note: { type: [string, "null"] }
+        blocked_at: { type: string, format: date-time }
+        blocked_by: { type: string, enum: [system, operator] }
+        active: { type: boolean }
+        released_at: { type: [string, "null"], format: date-time }
+        released_by: { type: [string, "null"], enum: [operator, org_admin, null] }
+        release_reason: { type: [string, "null"] }
+    HardSecurityEvent:
+      type: object
+      properties:
+        id: { type: integer }
+        at: { type: string, format: date-time }
+        org_id: { type: [string, "null"] }
+        kind: { type: string, description: "send_blocked, send_unblocked, send_anomaly, mailbox_send_anomaly, login_many_networks, marketing_paused, marketing_resumed, transactional_quality_warning" }
+        level: { type: string, enum: [info, warn, error] }
+        user_id: { type: [string, "null"], format: uuid }
+        mailbox_id: { type: [string, "null"], format: uuid }
+        details: { type: object }
+    HardMarketingRules:
+      type: object
+      properties:
+        country: { type: [string, "null"] }
+        subject_prefix_mode: { type: string, enum: [auto, "on", "off"] }
+        subject_prefix_value: { type: string, enum: ["[QC]", "[AD]"] }
+        subject_prefix: { type: [string, "null"], description: "wirksames Präfix am Betreffanfang von Kampagnenmails; null = keines" }
+        frequency_limit_setting: { type: [integer, "null"] }
+        frequency_limit: { type: [integer, "null"], description: "wirksame Grenze Werbe-E-Mails je Empfänger im Fenster; null = keine" }
+        frequency_window_hours: { type: integer }
+        legal_phone_required: { type: boolean }
+        legal_phone_set: { type: boolean }

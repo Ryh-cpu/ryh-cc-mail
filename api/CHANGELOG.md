@@ -6,6 +6,29 @@ Brechende Änderungen nur nach Abstimmung mit der Oberfläche (Lovable) und nur 
 
     - BREAKING (abgestimmt): `<kennung>` – Begründung, mit wem/wann abgestimmt
 
+## 2.6.0 – 2026-12-15 (Härtung: neue Operationen und Felder → MINOR)
+
+Additiv, keine brechende Änderung (`node tools/apidiff.js git:944522b`). Fragment `api/fragments/hardening.yaml`.
+
+- **Neu Betreiber:** `GET /api/admin/queues` (Warteschlangen je Strom, Mailserver-Status `not_configured`),
+  `GET /api/admin/queues/dead-letter`, `POST /api/admin/queues/dead-letter/{stream}/{item_id}/requeue`,
+  `GET /api/admin/delivery/stats` (Tagesreihe/Organisation/Domain/Strom inkl. `deferred`),
+  `GET /api/admin/delivery/messages/{message_id}` (inhaltsfreies Zustellprotokoll, Empfänger nur als Domain),
+  `GET /api/admin/reputation`, `POST /api/admin/reputation/{org_id}/marketing/pause|release`,
+  `GET|POST /api/admin/security/blocks`, `POST /api/admin/security/blocks/{block_id}/release`, `GET /api/admin/security/events`.
+- **Neu Mandant:** `GET /api/org/security/sending`, `POST /api/org/security/blocks/{block_id}/release`,
+  `GET|PUT /api/org/marketing-rules`, `GET /api/messages/{message_id}/delivery-log`, `GET /api/me/login-history`.
+- Additive Felder: `GET /api/me` → `session_mfa`, `identity_account_url`; `GET /api/admin/quality` → `by_stream`;
+  `OrgSettings`/`OrgSettingsPatch` → `legal_phone`; Weiterleiten-Entwurf `skipped_attachments[].reason` →
+  `file_type_blocked_by_policy`.
+- Verhalten (neu, ohne Vertragsänderung): Kampagnenstart/-planung/-fortsetzung bei Reputationspause 403 `marketing_locked`
+  (`details.reason = reputation_pause`); gesperrte Konten/Postfächer 403 `sending_locked` (`details.reason = account_blocked`)
+  beim Einreihen, Kampagnenstart und Webmail-Versand; Organisationen mit `country = VN` ohne `legal_phone` → 422
+  `send_blocked` (`legal_info_missing`); Kampagnenbetreff mit `[QC]`/`[AD]` und Frequenzgrenze je Empfänger nach
+  `/api/org/marketing-rules`; im Tracking-Modus `aggregate` kein Öffnungspixel mehr; `/auth/callback` und ungültige
+  Webhook-Signaturen werden begrenzt (429 `rate_limited`); mit `CCM_REQUIRE_MFA=1` Anmeldung ohne zweiten Faktor →
+  `/login?error=mfa_required`.
+
 ## 2.5.0 – 2026-12-15 (neue Operationen Controlling, neues Feld → MINOR)
 
 - **Neu: Controlling in der Betreiberkonsole** (`api/fragments/controlling.yaml`, 27 Operationen unter

@@ -585,6 +585,12 @@ def forward_body(header: list[tuple[str, str]], body_html: str | None, body_text
     return C.clean_html(f"{intro}<blockquote>{text}</blockquote>")
 
 
+def _policy_allows(cur, org_id: str, ext: str) -> bool:
+    """Anhangsrichtlinie der Organisation (block_risky, 170_saas) wie beim Hochladen – auch für Weiterleiten/Antworten."""
+    cur.execute("SELECT ccm.attachment_ext_allowed(%s,%s) AS ok", (org_id, ext))
+    return bool(cur.fetchone()["ok"])
+
+
 def _copy_inbound_attachments(cur, c: dict, inbound_id) -> tuple[list[str], list[dict]]:
     """Eingehende Anhänge als neue ausgehende Kopie (nur sauber geprüft, nur erlaubte Dateitypen wie beim Hochladen)."""
     cur.execute("""SELECT a.attachment_id, a.filename, a.scan_status, substring(a.data from 1 for 16) AS head
@@ -600,6 +606,8 @@ def _copy_inbound_attachments(cur, c: dict, inbound_id) -> tuple[list[str], list
         elif ext not in ALLOWED_EXT or (ext in MAGIC and not any(head.startswith(m) for m in MAGIC[ext])) \
                 or (ext == "webp" and head[8:12] != b"WEBP"):
             reason = "file_type_not_allowed"
+        elif not _policy_allows(cur, c["org_id"], ext):
+            reason = "file_type_blocked_by_policy"
         elif len(ids) >= 10:
             reason = "too_many_attachments"
         if reason:
@@ -631,9 +639,15 @@ def _forward(cur, c: dict, d: dict) -> tuple[dict, list[dict]]:
                   ("Cc", _addr_text(src["cc_addrs"]))]
         body = forward_body(header, src["body_html"], None)
         # Gesendete Anhänge sind schon ausgehend und sauber: gleiche Datei verknüpfen, keine Kopie
-        cur.execute("""SELECT a.attachment_id FROM ccm.message_attachments ma JOIN ccm.attachments a USING (attachment_id)
+        cur.execute("""SELECT a.attachment_id, a.filename FROM ccm.message_attachments ma JOIN ccm.attachments a USING (attachment_id)
                         WHERE ma.message_id = %s AND a.direction = 'out' AND a.scan_status = 'clean' ORDER BY ma.position LIMIT 10""", (mid,))
-        att_ids, skipped = [r["attachment_id"] for r in cur.fetchall()], []
+        att_ids, skipped = [], []
+        for r in cur.fetchall():    # Strang Härtung: Richtlinie block_risky gilt auch beim Weiterleiten gesendeter Anhänge
+            ext = r["filename"].rsplit(".", 1)[-1].lower() if "." in r["filename"] else ""
+            if _policy_allows(cur, c["org_id"], ext):
+                att_ids.append(r["attachment_id"])
+            else:
+                skipped.append({"attachment_id": r["attachment_id"], "filename": r["filename"], "reason": "file_type_blocked_by_policy"})
     else:
         if not d.get("inbound_id") and not d.get("conversation_id"):
             raise Fail(422, "invalid", {"fields": {"inbound_id": "required"}})
