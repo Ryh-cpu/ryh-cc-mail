@@ -67,3 +67,7 @@ Bestehende Migrationen 001–006 nie ändern; Änderungen an bestehenden Funktio
 - `ccm.org_feature(_org text, _feature text) -> boolean` (Org-Ausnahme, sonst Tarif-Features, sonst false); `ccm.org_features(_org) -> jsonb`.
   Schlüssel: campaigns, automation, events, tracking, custom_fields, forms, api_access, inbox, attachments, contacts_import, ai, mailboxes.
 - `db.ops_event(component, code, org=None, level)` in Python (gedrosselt, fehlertolerant) bzw. `ccm.ops_event(...)` in SQL – nie Inhalte/Adressen.
+
+Weitere Stränge (Stufe 4/5): Ende-zu-Ende-Abläufe `core/tests/test_e2e_flows.py` (+ `e2e_helpers.py`, Beschreibung `docs/E2E-TESTS.md`),
+Mailserver-Betrieb `deploy/mailcow/*` (Runbook `docs/MAILSERVER-RUNBOOK.md`, statische Prüfungen `test_mailserver_scripts.py`).
+Regel: Bereits produktiv eingespielte Migrationen werden nie geändert – Korrekturen kommen als neue Datei (z. B. 196).

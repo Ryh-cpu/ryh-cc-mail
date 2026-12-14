@@ -40,6 +40,10 @@ def new_org(su, prefix: str = "e2e", mode: str = "internal_only", test_recipient
     su.execute("UPDATE ccm.sender_identities SET api_key_enc = %s WHERE sender_id = %s", (seal("re_e2e_key", str(o["sender"])), o["sender"]))
     for e in test_recipients:
         add_test_recipient(su, o["org"], e)
+    # „Senden rückgängig“ (180) hält Mails standardmäßig 10 s zurück; die Abläufe prüfen den Versand ohne Warten.
+    # Das Rückruffenster selbst ist in test_msgextras.py abgedeckt.
+    su.execute("INSERT INTO ccm.sending_policies(org_id, undo_seconds) VALUES (%s, 0) "
+               "ON CONFLICT (org_id) DO UPDATE SET undo_seconds = 0", (o["org"],))
     o["test_recipients"] = {e.lower() for e in test_recipients}
     return o
 

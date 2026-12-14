@@ -40,6 +40,7 @@ services:
       CCM_MAIL_HOST: ${CCM_MAIL_HOST:-}
       CCM_MAIL_SPF_INCLUDE: ${CCM_MAIL_SPF_INCLUDE:-}
       CCM_DMARC_RUA: ${CCM_DMARC_RUA:-}
+      CCM_TLSRPT_RUA: ${CCM_TLSRPT_RUA:-}
       CCM_DNS_RESOLVERS: ${CCM_DNS_RESOLVERS:-1.1.1.1,9.9.9.9,8.8.8.8}
       # Webmail-Gateway (docs/WEBMAIL.md): leer = Mailserver fehlt → 503 mail_infrastructure_pending. Nur über Tailscale.
       CCM_IMAP_HOST: ${CCM_IMAP_HOST:-}
@@ -64,6 +65,10 @@ services:
       # Ziel-IMAP: dieselben CCM_IMAP_*-Werte wie das Webmail-Gateway (oben); die API liest Postfächer selbst und braucht daher
       # das Master-Passwort (Entscheidung Integration Webmail/Migration, docs/ENTSCHEIDUNGEN.md).
       CCM_MIGRATION_KEY: ${CCM_MIGRATION_KEY:-}
+    # Mailserver nur über Tailscale: CCM_MAIL_HOST zeigt in den Containern auf die Tailscale-IP des Mailservers
+    # (Mailcow-API, später IMAP/Submission des Webmail-Gateways; das Zertifikat passt zum Namen). docs/MAILSERVER-RUNBOOK.md
+    extra_hosts:
+      - "${CCM_MAIL_HOST:-mail.invalid}:${MAILOPS_TS_IP:-127.0.0.1}"
     depends_on:
       postgres: { condition: service_healthy }
     healthcheck:
@@ -104,6 +109,8 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       api: { condition: service_started }
+    extra_hosts:
+      - "${CCM_MAIL_HOST:-mail.invalid}:${MAILOPS_TS_IP:-127.0.0.1}"
 
   clamav:
     image: clamav/clamav:1.4.3

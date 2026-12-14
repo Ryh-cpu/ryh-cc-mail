@@ -635,8 +635,6 @@ def test_e2e_event_invitation(su, api, wk):
     assert_audit_clean(items)
 
 
-@pytest.mark.xfail(strict=True, reason="Fehler: Systemmails (Veranstaltung/Automation) bleiben am ausgeschöpften Stundenlimit der "
-                                       "Person hängen; Fix in docs/patches/e2e-system-mail-user-limit.patch (danach Marker entfernen)")
 def test_e2e_system_mails_ignore_exhausted_user_limit(su, api, wk):
     """Migration 129: Systemmails zählen nicht gegen per_user_hourly_sends – sie dürfen dann auch nicht daran scheitern."""
     o = new_org(su, "lim", test_recipients=["lim-a@example.org", "lim-b@example.org"])
