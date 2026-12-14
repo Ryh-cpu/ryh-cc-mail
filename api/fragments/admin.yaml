@@ -1,0 +1,919 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment Betreiber-Admin
+  version: 1.0.0-admin
+  description: |
+    Betreiberkonsole (Oberfläche unter `/admin` derselben Web-App): Organisationen, Absenderdomains, Tarife (ohne Preise),
+    Verbrauch, Zustellqualität, technische Fehler, Missbrauchsschutz, Änderungsanträge und Betreiberaktionen.
+
+    Ergänzt `api/openapi.yaml` (Cookie-Sitzung `__Host-ccm`, `X-CCM-Request: 1` bei jedem schreibenden Aufruf,
+    Fehler `{ error, details? }`, Listen `{ items, next_cursor }`).
+
+    Zugriff
+    - Nur Betreiber (Tabelle `ccm.operators`, angelegt ausschließlich mit `deploy/ops/operator.sh`). Die Betreiberrolle hängt an
+      der Identität (Issuer + Subject), nicht an der Organisation der Sitzung.
+    - **Kein Betreiber (auch ohne Sitzung) → 404 `not_found` auf jedem `/api/admin/*`**. Die Oberfläche zeigt `/admin` nur,
+      wenn `GET /api/admin/me` 200 liefert.
+    - Betreiber ohne MFA-Anmeldung → 403 `mfa_required` (Anmeldung in Ryh Identity mit zweitem Faktor/Passkey wiederholen).
+    - Rollen: `operator_admin` (lesen + alle Aktionen), `operator_support` (lesen inkl. Mitgliederlisten), `operator_readonly`
+      (lesen, Mitglieder nur als Anzahl). Schreiben ohne `operator_admin` → 403 `forbidden`.
+    - Jede Betreiberhandlung – auch jedes Lesen – wird protokolliert (Hash-Kette `ccm.audit`, mit Betreiber und Grund).
+      Schreibende Aktionen erscheinen zusätzlich im Protokoll der betroffenen Organisation als „operator“ (ohne Namen, ohne Grund).
+
+    Pflichtgrund und Bestätigungen
+    - Jede Aktion verlangt `reason` (5–500 Zeichen). Fehlt er: 422 `invalid`, `details.fields.reason = required`.
+    - Bestätigungsphrasen (Feld `confirm`, exakt): Versandmodus `live` → `LIVE <org_id>`; Marketing einschalten →
+      `MARKETING <org_id>`; alle Sitzungen beenden → `<org_id>`; Antrag `org_deletion` anwenden → `END <org_id>`.
+      Falsch/fehlend: 409 `confirm_mismatch`, `details.expected` = erwartete Phrase.
+    - `live` und Marketing an verlangen zusätzlich `approved_by` (Name der freigebenden Person, 2–120 Zeichen).
+
+    Fehlercodes dieses Strangs
+    | Code | Status | Bedeutung |
+    |---|---|---|
+    | `not_found` | 404 | kein Betreiber, oder Organisation/Absender/Antrag/Tarif unbekannt |
+    | `mfa_required` | 403 | Sitzung ohne MFA-Nachweis |
+    | `forbidden` | 403 | Rolle darf nicht schreiben |
+    | `invalid` | 422 | Eingabe ungültig, `details.fields.<feld>` = `invalid` \| `required` \| `unknown` |
+    | `confirm_mismatch` | 409 | Bestätigungsphrase fehlt/falsch, `details.expected` |
+    | `sender_unverified` | 409 | `live` ohne verifizierten Standardabsender |
+    | `org_ended` | 409 | Organisation beendet (nur noch `revoke-sessions`) |
+    | `request_closed` | 409 | Antrag nicht mehr offen |
+
+    Für andere Stränge (Datenbank, keine HTTP-Endpunkte)
+    - `ccm.org_feature(_org text, _feature text) -> boolean` – wirksamer Feature-Schalter: Override je Organisation
+      (`ccm.org_feature_overrides`), sonst `plans.features`, sonst `false`. Für `ccm_app` nur für den Mandanten der Transaktion
+      (sonst `ccm:forbidden`), für `ccm_worker` ohne Mandantenkontext.
+    - `ccm.org_features(_org text) -> jsonb` – alle wirksamen Schalter.
+      Bekannte Schlüssel: `campaigns`, `automation`, `events`, `tracking`, `custom_fields`, `forms`, `api_access`, `inbox`,
+      `attachments`, `contacts_import` (weitere: `^[a-z][a-z0-9_]{1,39}$`, Wert boolean).
+    - `ccm.ops_event(_component text, _code text, _org text DEFAULT NULL, _level text DEFAULT 'error') -> void` – technischen
+      Fehler/Warnung melden (ccm_app und ccm_worker). Dedupliziert je (Komponente, Code, Organisation, Tag UTC), zählt `count`,
+      höchste Stufe bleibt. `_component` `^[a-z][a-z0-9_.-]{0,39}$`, `_code` `^[a-z][a-z0-9_.:-]{0,79}$`, `_level`
+      `info|warn|error`. Nie Inhalte, Adressen, Schlüssel. Konventionen, die die Missbrauchsansicht auswertet:
+      `send_rejected:<code>` / `send_blocked:<code>` (abgewiesene Sendungen), `rate_limited:<schlüssel>` / `limit_reached:<art>`.
+    - `ccm.effective_limits(_org)` (gleiche Signatur wie bisher) berücksichtigt zusätzlich `plans.daily_cap` und
+      `org_limits.monthly_cap_override`.
+
+    Domainprüfung: Der Kern macht keine DNS-Abfragen (keine Bibliothek). SPF/DKIM/DMARC-Ergebnisse werden manuell, per Skript oder
+    später vom Provider über `POST /api/admin/domains/{sender_id}/checks` festgehalten; `domain_status` stammt aus Resend
+    bzw. aus „verify“.
+
+    Zahlen: Raten (`*_rate`) sind Anteile 0–1 (nicht Prozent), `null` ohne Stichprobe. Qualität aus `ccm.quality_daily`
+    (stündlich vom Worker aktualisiert, Tage in UTC); Verbrauch heute/Monat live aus dem Verbrauchsbuch.
+paths:
+  /api/admin/me:
+    get:
+      tags: [admin]
+      summary: Betreiber zur Sitzung. 200 → Konsole anzeigen; 404 → keine Konsole; 403 mfa_required → Hinweis „MFA nötig“.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AdminMe" } } } }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+
+  /api/admin/orgs:
+    get:
+      tags: [admin]
+      summary: Organisationen mit Kennzahlen, Filtern und Seiten (nach org_id).
+      parameters:
+        - { in: query, name: q, schema: { type: string, maxLength: 80 }, description: "Teil von org_id, Name oder Anzeigename" }
+        - { in: query, name: status, schema: { $ref: "#/components/schemas/AdminOrgStatus" } }
+        - { in: query, name: sending_mode, schema: { $ref: "#/components/schemas/AdminSendingMode" } }
+        - { in: query, name: paused, schema: { type: boolean } }
+        - { in: query, name: plan_id, schema: { type: string } }
+        - { in: query, name: marketing, schema: { type: boolean } }
+        - { $ref: "#/components/parameters/AdminLimit" }
+        - { $ref: "#/components/parameters/AdminCursor" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AdminOrgRow" } }
+                  next_cursor: { type: [string, "null"] }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+        "422": { $ref: "#/components/responses/AdminInvalid" }
+
+  /api/admin/orgs/{org_id}:
+    parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
+    get:
+      tags: [admin]
+      summary: Detail einer Organisation (wird protokolliert).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AdminOrgDetail" } } } }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+
+  /api/admin/orgs/{org_id}/pause:
+    parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
+    post:
+      tags: [admin]
+      summary: Versand der Organisation anhalten (status paused, paused_reason operator). Anmeldung bleibt möglich.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminReason" } } } }
+      responses: &adminActionResponses
+        "200": { $ref: "#/components/responses/AdminActionOk" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+        "409": { $ref: "#/components/responses/AdminConflict" }
+        "422": { $ref: "#/components/responses/AdminInvalid" }
+  /api/admin/orgs/{org_id}/resume:
+    parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
+    post:
+      tags: [admin]
+      summary: Versand fortsetzen (status active, hebt auch eine Notbremse auf – Grund vorher in der Qualität prüfen).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminReason" } } } }
+      responses: *adminActionResponses
+  /api/admin/orgs/{org_id}/sending-mode:
+    parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
+    post:
+      tags: [admin]
+      summary: Versandmodus. `live` nur mit `approved_by` und `confirm = "LIVE <org_id>"` und verifiziertem Standardabsender.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/AdminReason" }
+                - type: object
+                  required: [mode]
+                  properties:
+                    mode: { $ref: "#/components/schemas/AdminSendingMode" }
+                    approved_by: { type: string, minLength: 2, maxLength: 120 }
+                    confirm: { type: string }
+      responses: *adminActionResponses
+  /api/admin/orgs/{org_id}/warmup:
+    parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
+    post:
+      tags: [admin]
+      summary: Aufwärmstufe setzen (1–10, Tagesgrenzen siehe Resend-Empfehlung). Hebt „gehalten“ auf.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/AdminReason" }
+                - { type: object, required: [stage], properties: { stage: { type: integer, minimum: 1, maximum: 10 } } }
+      responses: *adminActionResponses
+  /api/admin/orgs/{org_id}/plan:
+    parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
+    post:
+      tags: [admin]
+      summary: Tarif zuweisen (nur aktive Tarife). `result.warnings` nennt überschrittene Grenzen (es wird nichts gelöscht).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/AdminReason" }
+                - { type: object, required: [plan_id], properties: { plan_id: { type: string } } }
+      responses: *adminActionResponses
+  /api/admin/orgs/{org_id}/limits:
+    parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
+    patch:
+      tags: [admin]
+      summary: Grenzen je Organisation überschreiben (nur genannte Felder; `null` bei den beiden Caps = Tarif/Aufwärmstufe).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/AdminReason" }
+                - { type: object, required: [limits], properties: { limits: { $ref: "#/components/schemas/AdminLimitOverrides" } } }
+      responses: *adminActionResponses
+  /api/admin/orgs/{org_id}/marketing:
+    parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
+    post:
+      tags: [admin]
+      summary: Marketing/Newsletter frei- oder abschalten. Einschalten mit `approved_by` und `confirm = "MARKETING <org_id>"`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/AdminReason" }
+                - type: object
+                  required: [enabled]
+                  properties:
+                    enabled: { type: boolean }
+                    approved_by: { type: string, minLength: 2, maxLength: 120 }
+                    confirm: { type: string }
+      responses: *adminActionResponses
+  /api/admin/orgs/{org_id}/features/{feature}:
+    parameters:
+      - { $ref: "#/components/parameters/AdminOrgId" }
+      - { in: path, name: feature, required: true, schema: { type: string, pattern: "^[a-z][a-z0-9_]{1,39}$" } }
+    put:
+      tags: [admin]
+      summary: Feature-Schalter je Organisation setzen (`true`/`false`) oder Override entfernen (`null` → Tarif gilt).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/AdminReason" }
+                - { type: object, required: [enabled], properties: { enabled: { type: [boolean, "null"] } } }
+      responses: *adminActionResponses
+  /api/admin/orgs/{org_id}/revoke-sessions:
+    parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
+    post:
+      tags: [admin]
+      summary: Alle Sitzungen der Organisation beenden (die eigene Betreibersitzung bleibt). `confirm = "<org_id>"`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/AdminReason" }
+                - { type: object, required: [confirm], properties: { confirm: { type: string } } }
+      responses: *adminActionResponses
+
+  /api/admin/domains:
+    get:
+      tags: [admin]
+      summary: Absenderdomains aller Organisationen mit letztem DNS-Prüfergebnis.
+      parameters: [ { in: query, name: status, schema: { type: string, enum: [verified, pending, failed] } } ]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AdminDomain" } }
+                  next_cursor: { type: "null" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+  /api/admin/domains/{sender_id}/verify:
+    parameters: [ { $ref: "#/components/parameters/AdminSenderId" } ]
+    post:
+      tags: [admin]
+      summary: Absenderdomain als verifiziert markieren (nach grüner Prüfung im Resend-Team).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminReason" } } } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sender_id: { type: string, format: uuid }
+                  org_id: { type: string }
+                  domain: { type: string }
+                  domain_status: { type: string, const: verified }
+                  previous: { type: string }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+        "422": { $ref: "#/components/responses/AdminInvalid" }
+  /api/admin/domains/{sender_id}/checks:
+    parameters: [ { $ref: "#/components/parameters/AdminSenderId" } ]
+    post:
+      tags: [admin]
+      summary: DNS-Prüfergebnis festhalten (manuell/Skript/Provider). Kein Pflichtgrund; wird protokolliert.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [spf, dkim, dmarc]
+              properties:
+                spf: { $ref: "#/components/schemas/AdminCheckValue" }
+                dkim: { $ref: "#/components/schemas/AdminCheckValue" }
+                dmarc: { $ref: "#/components/schemas/AdminCheckValue" }
+                source: { type: string, enum: [manual, ops, provider], default: manual }
+                note: { type: [string, "null"], maxLength: 300 }
+      responses:
+        "201": { description: "{ check_id, sender_id, domain, spf, dkim, dmarc }" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+        "422": { $ref: "#/components/responses/AdminInvalid" }
+
+  /api/admin/change-requests:
+    get:
+      tags: [admin]
+      summary: Änderungsanträge aller Organisationen (Standard nur offene; `status=all` für alle, höchstens 200).
+      parameters: [ { in: query, name: status, schema: { type: string, enum: [pending, applied, rejected, cancelled, all], default: pending } } ]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AdminChangeRequest" } }
+                  next_cursor: { type: "null" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+  /api/admin/change-requests/{request_id}/decide:
+    parameters: [ { in: path, name: request_id, required: true, schema: { type: string, format: uuid } } ]
+    post:
+      tags: [admin]
+      summary: |
+        Antrag anwenden oder ablehnen. sender_change → Standardabsender (Name/Reply-To); plan_change → Tarif;
+        org_deletion → Organisation beendet (Login und Versand gesperrt), verlangt `confirm = "END <org_id>"`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/AdminReason" }
+                - type: object
+                  required: [decision]
+                  properties:
+                    decision: { type: string, enum: [apply, reject] }
+                    confirm: { type: string }
+      responses:
+        "200": { description: "{ request_id, kind, org_id, status: applied|rejected }" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+        "409": { description: "`confirm_mismatch`, `request_closed`" }
+        "422": { $ref: "#/components/responses/AdminInvalid" }
+
+  /api/admin/plans:
+    get:
+      tags: [admin]
+      summary: Tarife (aktuelle Version) mit Zahl der Organisationen.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AdminPlan" } }
+                  next_cursor: { type: "null" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+  /api/admin/plans/{plan_id}:
+    parameters: [ { $ref: "#/components/parameters/AdminPlanId" } ]
+    put:
+      tags: [admin]
+      summary: |
+        Tarif anlegen (name und monthly_cap Pflicht) oder ändern (nur genannte Felder). Jede tatsächliche Änderung erzeugt eine
+        neue Version (`version` + 1, Eintrag in der Historie mit Grund); gleiche Werte ändern nichts (`changed: false`).
+        Keine Preise: `price_ref` ist nur die opake Produkt-/Preis-ID in RyhPay.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/AdminReason" }
+                - { type: object, required: [plan], properties: { plan: { $ref: "#/components/schemas/AdminPlanInput" } } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/AdminPlan" }
+                  - { type: object, properties: { created: { type: boolean }, changed: { type: boolean } } }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+        "422": { $ref: "#/components/responses/AdminInvalid" }
+  /api/admin/plans/{plan_id}/history:
+    parameters: [ { $ref: "#/components/parameters/AdminPlanId" } ]
+    get:
+      tags: [admin]
+      summary: Versionen eines Tarifs, neueste zuerst (auch Änderungen über deploy/ops/plan.sh).
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        version: { type: integer }
+                        snapshot: { $ref: "#/components/schemas/AdminPlan" }
+                        changed_by: { type: [string, "null"], description: "`operator:<Name>` oder `sql:<db-user>`" }
+                        reason: { type: [string, "null"] }
+                        changed_at: { type: string, format: date-time }
+                  next_cursor: { type: "null" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+
+  /api/admin/usage:
+    get:
+      tags: [admin]
+      summary: Verbrauch gesamt, je Tarif, Tagesreihe und stärkste Organisationen (Monat).
+      parameters: [ { in: query, name: days, schema: { type: integer, minimum: 1, maximum: 90, default: 30 } } ]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AdminUsage" } } } }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+  /api/admin/quality:
+    get:
+      tags: [admin]
+      summary: Zustellqualität aller Organisationen (Tagesreihe und je Organisation, Schwellen).
+      parameters: [ { in: query, name: days, schema: { type: integer, minimum: 1, maximum: 90, default: 30 } } ]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AdminQuality" } } } }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+  /api/admin/errors:
+    get:
+      tags: [admin]
+      summary: Technische Fehler und Warnungen (ops_events), neueste zuerst, mit Zusammenfassung je Komponente/Stufe.
+      parameters:
+        - { in: query, name: days, schema: { type: integer, minimum: 1, maximum: 90, default: 7 } }
+        - { in: query, name: level, schema: { type: string, enum: [info, warn, error] } }
+        - { in: query, name: component, schema: { type: string } }
+        - { in: query, name: org_id, schema: { type: string } }
+        - { $ref: "#/components/parameters/AdminLimit" }
+        - { $ref: "#/components/parameters/AdminCursor" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AdminOpsEvent" } }
+                  next_cursor: { type: [string, "null"] }
+                  summary:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        component: { type: string }
+                        level: { type: string }
+                        events: { type: integer }
+                        occurrences: { type: integer }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+        "422": { $ref: "#/components/responses/AdminInvalid" }
+  /api/admin/abuse:
+    get:
+      tags: [admin]
+      summary: Missbrauchsschutz – Auffälligkeiten der letzten Tage.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AdminAbuse" } } } }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+  /api/admin/audit:
+    get:
+      tags: [admin]
+      summary: Betreiberprotokoll (Konsole und Betreiberskripte), neueste zuerst. Leseaufrufe nur mit `views=true`.
+      parameters:
+        - { in: query, name: org_id, schema: { type: string } }
+        - { in: query, name: views, schema: { type: boolean, default: false } }
+        - { $ref: "#/components/parameters/AdminLimit" }
+        - { $ref: "#/components/parameters/AdminCursor" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AdminAuditEntry" } }
+                  next_cursor: { type: [string, "null"] }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+
+components:
+  parameters:
+    AdminOrgId: { in: path, name: org_id, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{1,39}$" } }
+    AdminSenderId: { in: path, name: sender_id, required: true, schema: { type: string, format: uuid } }
+    AdminPlanId: { in: path, name: plan_id, required: true, schema: { type: string, pattern: "^[a-z][a-z0-9_-]{1,39}$" } }
+    AdminLimit: { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+    AdminCursor: { in: query, name: cursor, schema: { type: string }, description: "`next_cursor` der vorigen Seite" }
+  responses:
+    AdminNotFound:
+      description: "`not_found` – kein Betreiber (Bereich existiert für diese Sitzung nicht) oder Objekt unbekannt"
+      content: { application/json: { schema: { $ref: "#/components/schemas/AdminError" } } }
+    AdminForbidden:
+      description: "`mfa_required` (Anmeldung ohne zweiten Faktor) oder `forbidden` (Rolle darf nicht schreiben)"
+      content: { application/json: { schema: { $ref: "#/components/schemas/AdminError" } } }
+    AdminInvalid:
+      description: "`invalid`, `details.fields`"
+      content: { application/json: { schema: { $ref: "#/components/schemas/AdminError" } } }
+    AdminConflict:
+      description: "`confirm_mismatch` (`details.expected`), `sender_unverified`, `org_ended`"
+      content: { application/json: { schema: { $ref: "#/components/schemas/AdminError" } } }
+    AdminActionOk:
+      description: Aktion ausgeführt
+      content: { application/json: { schema: { $ref: "#/components/schemas/AdminActionResult" } } }
+  schemas:
+    AdminError:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        details: { type: object }
+    AdminReason:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 5, maxLength: 500, description: "Pflichtgrund, nur im Betreiberprotokoll sichtbar" }
+    AdminOperatorRole: { type: string, enum: [operator_admin, operator_support, operator_readonly] }
+    AdminOrgStatus: { type: string, enum: [onboarding, active, paused, ended] }
+    AdminSendingMode: { type: string, enum: [locked, internal_only, live] }
+    AdminCheckValue: { type: string, enum: [pass, fail, missing, unknown] }
+    AdminRate: { type: [number, "null"], minimum: 0, maximum: 1 }
+    AdminMe:
+      type: object
+      required: [operator_id, display_name, role, mfa, can_write, can_see_members]
+      properties:
+        operator_id: { type: string, format: uuid }
+        display_name: { type: string }
+        role: { $ref: "#/components/schemas/AdminOperatorRole" }
+        mfa: { type: boolean }
+        can_write: { type: boolean }
+        can_see_members: { type: boolean }
+    AdminOrgRow:
+      type: object
+      properties:
+        org_id: { type: string }
+        name: { type: string }
+        display_name: { type: string }
+        status: { $ref: "#/components/schemas/AdminOrgStatus" }
+        plan_id: { type: string }
+        sending_mode: { $ref: "#/components/schemas/AdminSendingMode" }
+        marketing_enabled: { type: boolean }
+        inbox_enabled: { type: boolean }
+        warmup_stage: { type: [integer, "null"] }
+        warmup_held: { type: boolean }
+        warmup_reason: { type: [string, "null"] }
+        paused: { type: boolean, description: "status paused oder Notbremse aktiv" }
+        paused_reason: { type: [string, "null"], description: "`operator`, `bounce_rate`, `complaint_rate` (Notbremse) …" }
+        paused_at: { type: [string, "null"], format: date-time }
+        members: { type: integer }
+        contacts: { type: integer }
+        sends_today: { type: integer }
+        sends_month: { type: integer }
+        daily_cap: { type: [integer, "null"] }
+        monthly_cap: { type: [integer, "null"] }
+        quality:
+          type: object
+          properties:
+            sent_7d: { type: integer }
+            bounce_rate_7d: { $ref: "#/components/schemas/AdminRate" }
+            complaint_rate_7d: { $ref: "#/components/schemas/AdminRate" }
+            sent_30d: { type: integer }
+            bounce_rate_30d: { $ref: "#/components/schemas/AdminRate" }
+            complaint_rate_30d: { $ref: "#/components/schemas/AdminRate" }
+        last_activity: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+    AdminOrgDetail:
+      type: object
+      properties:
+        org: { $ref: "#/components/schemas/AdminOrgRow" }
+        settings:
+          type: object
+          properties:
+            default_locale: { type: string }
+            timezone: { type: string }
+            primary_color: { type: string }
+            legal_name: { type: [string, "null"] }
+            legal_address: { type: [string, "null"] }
+            legal_email: { type: [string, "null"] }
+            legal_website: { type: [string, "null"] }
+            legal_register: { type: [string, "null"] }
+            identity_org_id: { type: [string, "null"] }
+            billing_ref: { type: [string, "null"] }
+            live_approved_by: { type: [string, "null"] }
+            live_approved_at: { type: [string, "null"], format: date-time }
+            marketing_approved_by: { type: [string, "null"] }
+            marketing_approved_at: { type: [string, "null"], format: date-time }
+            has_logo: { type: boolean }
+        senders:
+          type: array
+          items:
+            type: object
+            properties:
+              sender_id: { type: string, format: uuid }
+              from_name: { type: string }
+              from_email: { type: string }
+              reply_to: { type: [string, "null"] }
+              domain: { type: string }
+              domain_status: { type: string, enum: [verified, pending, failed] }
+              is_default: { type: boolean }
+              has_api_key: { type: boolean }
+              last_check: { oneOf: [ { $ref: "#/components/schemas/AdminDomainCheck" }, { type: "null" } ] }
+        limits:
+          type: object
+          properties:
+            org: { $ref: "#/components/schemas/AdminOrgLimits" }
+            effective:
+              type: [object, "null"]
+              properties:
+                daily_cap: { type: integer }
+                hourly_cap: { type: [integer, "null"] }
+                monthly_cap: { type: integer }
+                used_today: { type: integer }
+                used_month: { type: integer }
+                resets_at: { type: string, format: date-time }
+            plan: { $ref: "#/components/schemas/AdminPlan" }
+        features:
+          type: object
+          properties:
+            effective: { type: object, additionalProperties: { type: boolean } }
+            overrides:
+              type: array
+              items:
+                type: object
+                properties:
+                  feature: { type: string }
+                  enabled: { type: boolean }
+                  set_by: { type: string }
+                  reason: { type: [string, "null"] }
+                  set_at: { type: string, format: date-time }
+        usage_series:
+          type: array
+          description: 30 Tage (UTC), älteste zuerst
+          items:
+            type: object
+            properties:
+              day: { type: string, format: date }
+              sent: { type: integer }
+              delivered: { type: integer }
+              bounced: { type: integer }
+              complained: { type: integer }
+              failed: { type: integer }
+              suppressed: { type: integer }
+              billed: { type: integer, description: "abgerechnete Mails (email_sent im Verbrauchsbuch)" }
+        members:
+          type: [array, "null"]
+          description: nur operator_admin/operator_support, sonst null
+          items:
+            type: object
+            properties:
+              display_name: { type: string }
+              email: { type: [string, "null"] }
+              role: { type: string }
+              status: { type: string }
+              last_login: { type: [string, "null"], format: date-time }
+        members_by_role: { type: object, additionalProperties: { type: integer } }
+        change_requests: { type: array, items: { $ref: "#/components/schemas/AdminChangeRequest" } }
+        operator_actions:
+          type: array
+          description: letzte 30 Betreiberhandlungen (ohne Leseaufrufe)
+          items: { $ref: "#/components/schemas/AdminAuditEntry" }
+        ops_events: { type: array, items: { $ref: "#/components/schemas/AdminOpsEvent" } }
+    AdminOrgLimits:
+      type: [object, "null"]
+      properties:
+        max_conversation_recipients: { type: integer }
+        max_individual_recipients: { type: integer }
+        owner_review_threshold: { type: integer }
+        contract_daily_cap: { type: [integer, "null"] }
+        monthly_cap_override: { type: [integer, "null"] }
+        per_user_hourly_sends: { type: integer }
+        max_attachment_bytes: { type: integer }
+        warmup_stage: { type: integer }
+        warmup_held: { type: boolean }
+        warmup_reason: { type: [string, "null"] }
+        paused_reason: { type: [string, "null"] }
+        paused_at: { type: [string, "null"], format: date-time }
+    AdminLimitOverrides:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        contract_daily_cap: { type: [integer, "null"], minimum: 1 }
+        monthly_cap_override: { type: [integer, "null"], minimum: 0 }
+        max_conversation_recipients: { type: integer, minimum: 1, maximum: 50 }
+        max_individual_recipients: { type: integer, minimum: 1, maximum: 50000 }
+        owner_review_threshold: { type: integer, minimum: 0 }
+        per_user_hourly_sends: { type: integer, minimum: 1 }
+        max_attachment_bytes: { type: integer, minimum: 0, maximum: 20971520 }
+    AdminActionResult:
+      type: object
+      properties:
+        action: { type: string, enum: [pause, resume, sending_mode, warmup_stage, plan, limits, marketing, feature, revoke_sessions] }
+        result: { type: object, description: "aktionsabhängig: previous/neu, warnings, sessions_revoked, effective …" }
+        org: { $ref: "#/components/schemas/AdminOrgRow" }
+    AdminDomainCheck:
+      type: object
+      properties:
+        spf: { $ref: "#/components/schemas/AdminCheckValue" }
+        dkim: { $ref: "#/components/schemas/AdminCheckValue" }
+        dmarc: { $ref: "#/components/schemas/AdminCheckValue" }
+        source: { type: string, enum: [manual, ops, provider] }
+        checked_at: { type: string, format: date-time }
+        checked_by: { type: string }
+        note: { type: [string, "null"] }
+    AdminDomain:
+      type: object
+      properties:
+        sender_id: { type: string, format: uuid }
+        org_id: { type: string }
+        org_display_name: { type: string }
+        org_status: { $ref: "#/components/schemas/AdminOrgStatus" }
+        domain: { type: string }
+        from_email: { type: string }
+        domain_status: { type: string, enum: [verified, pending, failed] }
+        is_default: { type: boolean }
+        provider: { type: string }
+        provider_team: { type: string }
+        created_at: { type: string, format: date-time }
+        last_check: { oneOf: [ { $ref: "#/components/schemas/AdminDomainCheck" }, { type: "null" } ] }
+    AdminChangeRequest:
+      type: object
+      properties:
+        request_id: { type: string, format: uuid }
+        org_id: { type: string }
+        org_display_name: { type: string }
+        kind: { type: string, enum: [sender_change, plan_change, org_deletion] }
+        status: { type: string, enum: [pending, applied, rejected, cancelled] }
+        payload: { type: object }
+        requested_at: { type: string, format: date-time }
+        decided_by: { type: [string, "null"] }
+        decided_at: { type: [string, "null"], format: date-time }
+        decision_note: { type: [string, "null"] }
+    AdminPlanFeatures:
+      type: object
+      description: "Feature-Schalter des Tarifs; bekannte Schlüssel campaigns, automation, events, tracking, custom_fields, forms, api_access, inbox, attachments, contacts_import"
+      propertyNames: { pattern: "^[a-z][a-z0-9_]{1,39}$" }
+      additionalProperties: { type: boolean }
+    AdminPlan:
+      type: object
+      properties:
+        plan_id: { type: string }
+        name: { type: string }
+        active: { type: boolean, description: "inaktiv: nicht neu zuweisbar; bestehende Zuweisungen bleiben" }
+        monthly_cap: { type: integer, description: "E-Mails je Monat" }
+        daily_cap: { type: [integer, "null"], description: "zusätzliche Tagesgrenze (Aufwärmstufe/Vertrag wirken weiter)" }
+        max_members: { type: [integer, "null"] }
+        max_contacts: { type: [integer, "null"] }
+        storage_bytes: { type: [integer, "null"] }
+        features: { $ref: "#/components/schemas/AdminPlanFeatures" }
+        price_ref: { type: [string, "null"], description: "RyhPay-Produkt/Preis-ID (opak, keine Preise in RyhCC Mail)" }
+        external_ref: { type: [string, "null"] }
+        version: { type: integer }
+        updated_at: { type: string, format: date-time }
+        updated_by: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        orgs: { type: integer, description: "zugewiesene, nicht beendete Organisationen" }
+    AdminPlanInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 2, maxLength: 80 }
+        active: { type: boolean }
+        monthly_cap: { type: integer, minimum: 0 }
+        daily_cap: { type: [integer, "null"], minimum: 1 }
+        max_members: { type: [integer, "null"], minimum: 1 }
+        max_contacts: { type: [integer, "null"], minimum: 0 }
+        storage_bytes: { type: [integer, "null"], minimum: 0 }
+        features: { $ref: "#/components/schemas/AdminPlanFeatures" }
+        price_ref: { type: [string, "null"], pattern: "^[A-Za-z0-9_.:/-]{1,100}$" }
+    AdminUsage:
+      type: object
+      properties:
+        totals:
+          type: object
+          properties:
+            orgs: { type: integer }
+            orgs_by_status: { type: object, additionalProperties: { type: integer } }
+            orgs_by_mode: { type: object, additionalProperties: { type: integer } }
+            members: { type: integer }
+            contacts: { type: integer }
+            reserved_today: { type: integer }
+            reserved_month: { type: integer }
+            sent_month: { type: integer }
+            received_month: { type: integer }
+        by_plan:
+          type: array
+          items: { type: object, properties: { plan_id: { type: string }, name: { type: string }, orgs: { type: integer }, sent_month: { type: integer } } }
+        series:
+          type: array
+          items: { type: object, properties: { day: { type: string, format: date }, sent: { type: integer }, received: { type: integer } } }
+        top_orgs:
+          type: array
+          items:
+            type: object
+            properties:
+              org_id: { type: string }
+              display_name: { type: string }
+              used_month: { type: integer }
+              monthly_cap: { type: integer }
+              used_today: { type: integer }
+              daily_cap: { type: integer }
+              month_ratio: { $ref: "#/components/schemas/AdminRate" }
+    AdminQualityRow:
+      type: object
+      properties:
+        sent: { type: integer }
+        delivered: { type: integer }
+        bounced: { type: integer }
+        complained: { type: integer }
+        failed: { type: integer }
+        suppressed: { type: integer }
+        bounce_rate: { $ref: "#/components/schemas/AdminRate" }
+        complaint_rate: { $ref: "#/components/schemas/AdminRate" }
+    AdminQuality:
+      type: object
+      properties:
+        days: { type: integer }
+        thresholds:
+          type: object
+          properties:
+            bounce_warn: { type: number, const: 0.02 }
+            bounce_brake: { type: number, const: 0.04 }
+            complaint_warn: { type: number, const: 0.0005 }
+            complaint_brake: { type: number, const: 0.0008 }
+            min_sample: { type: integer, const: 50 }
+        series:
+          type: array
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/AdminQualityRow" }
+              - { type: object, properties: { day: { type: string, format: date } } }
+        by_org:
+          type: array
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/AdminQualityRow" }
+              - type: object
+                properties:
+                  org_id: { type: string }
+                  display_name: { type: string }
+                  delivery_rate: { $ref: "#/components/schemas/AdminRate" }
+        updated_at: { type: [string, "null"], format: date-time }
+    AdminOpsEvent:
+      type: object
+      properties:
+        id: { type: integer }
+        day: { type: string, format: date }
+        level: { type: string, enum: [info, warn, error] }
+        component: { type: string }
+        code: { type: string }
+        org_id: { type: [string, "null"] }
+        count: { type: integer }
+        first_seen: { type: string, format: date-time }
+        last_seen: { type: string, format: date-time }
+    AdminAbuse:
+      type: object
+      properties:
+        over_thresholds:
+          type: array
+          items:
+            type: object
+            properties:
+              org_id: { type: string }
+              display_name: { type: string }
+              sent_7d: { type: number }
+              bounce_rate_7d: { $ref: "#/components/schemas/AdminRate" }
+              complaint_rate_7d: { $ref: "#/components/schemas/AdminRate" }
+              month_ratio: { $ref: "#/components/schemas/AdminRate" }
+              reasons: { type: array, items: { type: string, enum: [bounce_rate, complaint_rate, monthly_usage] } }
+        emergency_brakes:
+          type: array
+          items: { type: object, properties: { org_id: { type: string }, display_name: { type: string }, paused_reason: { type: string }, paused_at: { type: string, format: date-time } } }
+        rejected_sends:
+          type: array
+          description: gescheiterte/unterdrückte/abgebrochene Versandjobs 7 Tage; reason nur codeartig, sonst `other`
+          items: { type: object, properties: { status: { type: string }, reason: { type: string }, count: { type: integer } } }
+        rejected_by_api:
+          type: array
+          description: ops_events `send_rejected:*` / `send_blocked:*` 7 Tage
+          items: { type: object, properties: { code: { type: string }, org_id: { type: [string, "null"] }, count: { type: integer } } }
+        unsubscribe_spikes:
+          type: array
+          description: "≥ 20 Abmeldungen in 24 h und > 3 × Tagesschnitt der 30 Tage davor"
+          items: { type: object, properties: { org_id: { type: string }, last_24h: { type: integer }, avg_daily_30d: { type: number } } }
+        complaint_spikes:
+          type: array
+          description: "≥ 3 Beschwerden in 24 h und > 3 × Tagesschnitt"
+          items: { type: object, properties: { org_id: { type: string }, last_24h: { type: integer }, avg_daily_30d: { type: number } } }
+        large_imports:
+          type: array
+          description: "Importe 7 Tage ab 1000 Zeilen oder ab der Hälfte der Kontaktgrenze des Tarifs"
+          items:
+            type: object
+            properties:
+              org_id: { type: string }
+              import_id: { type: string, format: uuid }
+              row_count: { type: integer }
+              status: { type: string }
+              created_at: { type: string, format: date-time }
+              max_contacts: { type: [integer, "null"] }
+        rate_limit_hits:
+          type: array
+          description: ops_events `rate_limited:*` / `limit_reached:*` 7 Tage
+          items: { type: object, properties: { code: { type: string }, org_id: { type: [string, "null"] }, count: { type: integer } } }
+    AdminAuditEntry:
+      type: object
+      properties:
+        id: { type: integer }
+        at: { type: string, format: date-time }
+        actor: { type: string, description: "Name des Betreibers (Konsole) oder `operator` (Skripte)" }
+        org_id: { type: [string, "null"] }
+        action: { type: string, description: "z. B. admin.org.pause, admin.plan.updated, change_request.applied" }
+        target_type: { type: [string, "null"] }
+        target_id: { type: [string, "null"] }
+        reason: { type: [string, "null"] }
+        details: { type: object }
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: __Host-ccm }
+security:
+  - session: []
