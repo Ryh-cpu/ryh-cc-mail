@@ -200,7 +200,7 @@ def _set_cookie(resp: Response, name: str, val: str, max_age: int, samesite: str
 
 
 @app.get("/auth/login")
-def auth_login(req: Request, return_to: str = "/"):
+def auth_login(req: Request, return_to: str = "/", invite: str = ""):
     LIMIT.check(f"login:{ip_prefix(client_ip(req))}", 30, 300)
     if not os.environ.get("CCM_OIDC_CLIENT_ID"):
         from fastapi.responses import HTMLResponse
@@ -209,19 +209,34 @@ def auth_login(req: Request, return_to: str = "/"):
                             status_code=503)
     state, nonce = new_token(), new_token()
     verifier, challenge = oidc.pkce()
+    # Einladung (Strang Organisation): nur der Hash wird im Anmeldevorgang gemerkt; Rücksprung zur Landeseite der Einladung
+    invite_hash = None
+    if invite and 32 <= len(invite) <= 128 and all(ch.isalnum() or ch in "-_" for ch in invite):
+        invite_hash, return_to = token_hash(invite), f"/invite/{invite}"
     with db.system() as cur:
-        cur.execute("SELECT ccm.login_begin(%s,%s,%s,%s)", (token_hash(state), nonce, verifier, return_to))
+        cur.execute("SELECT ccm.login_begin_v2(%s,%s,%s,%s,%s)", (token_hash(state), nonce, verifier, return_to, invite_hash))
     r = RedirectResponse(oidc.authorize_url(state, nonce, challenge), status_code=302)
     # Lax: der Rücksprung von identity.beryh.com ist eine Top-Level-Navigation von fremder Seite
     _set_cookie(r, LOGIN_COOKIE, state, 600, samesite="lax")
     return r
 
 
+PENDING_COOKIE = "__Host-ccm-pending"
+LOGIN_ERRORS = ("no_membership", "account_disabled", "invite_invalid", "invite_used", "invite_expired", "invite_email_unverified",
+                "invite_email_mismatch", "invite_org_mismatch", "limit_reached")
+
+
 @app.get("/auth/callback")
 def auth_callback(req: Request, code: str = "", state: str = "", error: str = ""):
-    def fail(reason: str):
-        r = RedirectResponse(f"/login?error={reason}", status_code=302)
+    flow = None
+
+    def fail(reason: str, pending: str | None = None):
+        # Mit Einladung zurück auf deren Landeseite (/invite/<token>?error=…), sonst /login?error=…
+        inv = flow and flow.get("invite_hash") and (flow.get("return_to") or "").startswith("/invite/")
+        r = RedirectResponse(f"{flow['return_to'] if inv else '/login'}?error={reason}", status_code=302)
         r.delete_cookie(LOGIN_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+        if pending:
+            _set_cookie(r, PENDING_COOKIE, pending, 900)
         return r
     if error or not code or not state:
         return fail("login_failed")
@@ -229,7 +244,7 @@ def auth_callback(req: Request, code: str = "", state: str = "", error: str = ""
     if not req.cookies.get(LOGIN_COOKIE) or req.cookies.get(LOGIN_COOKIE) != state:
         return fail("login_failed")
     with db.system() as cur:
-        cur.execute("SELECT * FROM ccm.login_take(%s)", (token_hash(state),))
+        cur.execute("SELECT * FROM ccm.login_take_v2(%s)", (token_hash(state),))
         flow = cur.fetchone()
     if not flow:
         return fail("login_failed")
@@ -239,18 +254,28 @@ def auth_callback(req: Request, code: str = "", state: str = "", error: str = ""
     except (jwt.PyJWTError, KeyError, ValueError, Exception):  # noqa: BLE001 – nie Details an den Browser
         return fail("login_failed")
     if claims.get("email") and claims.get("email_verified") is False:
-        return fail("login_failed")
-    tok = new_token()
+        return fail("invite_email_unverified" if flow["invite_hash"] else "login_failed")
+    tok, pend = new_token(), new_token()
     try:
         with db.system() as cur:
-            cur.execute("SELECT ccm.login_complete(%s,%s,%s,%s,%s,%s,%s::interval,%s) AS r",
-                        (claims["iss"], claims["sub"], claims.get("email"), claims.get("name") or claims.get("preferred_username"),
-                         claims.get("urn:zitadel:iam:user:resourceowner:id"), token_hash(tok), f"{SESSION_TTL} seconds",
+            cur.execute("SELECT ccm.login_complete_v2(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::interval,%s) AS r",
+                        (claims["iss"], claims["sub"], claims.get("email"), claims.get("email_verified") is True,
+                         claims.get("name") or claims.get("preferred_username"), claims.get("urn:zitadel:iam:user:resourceowner:id"),
+                         flow["invite_hash"], token_hash(tok), token_hash(pend), f"{SESSION_TTL} seconds",
                          ip_prefix(client_ip(req))))
-    except Fail as e:
-        return fail(e.code if e.code in ("no_membership", "account_disabled") else "login_failed")
-    r = RedirectResponse(flow["return_to"] or "/", status_code=302)
+            res = cur.fetchone()["r"]
+    except Fail:
+        return fail("login_failed")
+    if "error" in res:
+        return fail(res["error"] if res["error"] in LOGIN_ERRORS else "login_failed", pend if res.get("pending") else None)
+    if flow["invite_hash"] and res.get("invite") not in (None, "accepted"):
+        # angemeldet (andere Mitgliedschaft), Einladung aber abgelehnt: Grund auf der Landeseite zeigen
+        dest = f"{flow['return_to']}?error={res['invite'] if res['invite'] in LOGIN_ERRORS else 'invite_invalid'}"
+    else:
+        dest = "/" if flow["invite_hash"] else (flow["return_to"] or "/")
+    r = RedirectResponse(dest, status_code=302)
     r.delete_cookie(LOGIN_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+    r.delete_cookie(PENDING_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
     _set_cookie(r, COOKIE, tok, SESSION_TTL)
     return r
 
@@ -313,7 +338,7 @@ def me(req: Request):
 def me_prefs(req: Request, raw: bytes = Depends(raw_body)):
     c = ctx(req)
     d = body_json(raw)
-    if d.get("locale") not in ("en", "vi"):
+    if d.get("locale") not in ("en", "de", "vi"):
         raise Fail(422, "invalid", {"fields": {"locale": "invalid"}})
     with db.system() as cur:
         cur.execute("SELECT ccm.set_my_locale(%s,%s)", (c["user_id"], d["locale"]))
@@ -1232,7 +1257,7 @@ def org_patch(req: Request, raw: bytes = Depends(raw_body)):
             errs["primary_color"] = "invalid"
         sets["primary_color"] = v
     if "default_locale" in d:
-        if d["default_locale"] not in ("en", "vi"):
+        if d["default_locale"] not in ("en", "de", "vi"):
             errs["default_locale"] = "invalid"
         sets["default_locale"] = d["default_locale"]
     if "footer_text" in d:
