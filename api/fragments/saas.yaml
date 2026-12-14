@@ -1,0 +1,769 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment SaaS-Organisationsebene
+  version: 1.0.0-saas
+  description: |
+    Funktionsübersicht (Tarif vs. Schranken), Registrierung (geschlossen), Onboarding, eigene Rollen, Sicherheits- und
+    Aufbewahrungsrichtlinien, Rechnungen und Zusatzpakete (ohne Preise), Support, Systemmeldungen und Betreiber-Übersichten.
+    Grundsätze: `docs/SAAS.md`. Migration `core/sql/170_saas.sql`, Code `core/ccm/r_saas.py`, `core/ccm/w_saas.py`.
+
+    Ergänzt `api/openapi.yaml` (Cookie-Sitzung `__Host-ccm`, `X-CCM-Request: 1` bei jedem schreibenden Aufruf,
+    Fehler `{ error, details? }`, Listen `{ items, next_cursor }`; hier immer `next_cursor: null`).
+
+    **Tarif ≠ freigeschaltet.** `entitled` = im Tarif enthalten. `enabled` = jetzt nutzbar. Was fehlt, steht in `blocked_by`
+    (Codes siehe `SaasBlockCode`). Sicherheits- und Einwilligungsschranken (Versandmodus, Marketing-Freigabe, KI-Betreiberschalter
+    + Schlüssel + Inhaber-Freigabe, Tracking-Opt-in + Rechtsgrundlage) bleiben unabhängig vom Tarif bestehen.
+
+    Neue Rechte (Systemrollen)
+    | Recht | owner | admin | sender | viewer |
+    |---|---|---|---|---|
+    | `org.roles` | ✓ | ✓ | | |
+    | `org.security` | ✓ | ✓ | | |
+    | `org.retention` (ändern) | ✓ | | | |
+    | `billing.read` | ✓ | ✓ | | |
+    | `billing.manage` | ✓ | | | |
+    | `support.write` | ✓ | ✓ | ✓ | ✓ |
+    | `support.read_org` (alle Tickets der Organisation) | ✓ | ✓ | | |
+    Aufbewahrung lesen: `org.settings`. Onboarding ändern: `org.settings`.
+
+    Eigene Rollen dürfen nie enthalten: `org.delete`, `org.export`, `org.members`, `org.roles`, `org.security`, `org.retention`,
+    `billing.read`, `billing.manage`, `support.read_org`, `ai.settings`, `suppressions.manage`, `contacts.consent`,
+    `contacts.export` sowie jedes Recht, das nur `owner` hat. Zuweisbar ist `catalogue` aus `GET /api/roles`.
+
+    Fehlercodes dieses Strangs
+    | Code | Status | Bedeutung |
+    |---|---|---|
+    | `registration_closed` | 403 | Registrierung geschlossen (`CCM_SIGNUP_OPEN` ≠ 1) |
+    | `signup_invalid` | 410 | Bestätigungstoken unbekannt, abgelaufen oder bereits benutzt |
+    | `slug_taken` | 409 | Kennung inzwischen vergeben (zwischen Registrierung und Bestätigung) |
+    | `invalid` | 422 | `details.fields.<feld>` = `required` \| `invalid` \| `unknown` \| `read_only` \| `not_assignable` \| `too_fast` \| `domain_not_allowed` \| `reserved` \| `taken` \| `invalid_format` \| `exceeds_trash_days` \| `not_allowed` |
+    | `forbidden` | 403 | fehlendes Recht; bei Rollen `details.reason` = `exceeds_own_permissions` (mit `details.permissions`) oder `owner_role_fixed` |
+    | `system_role_immutable` | 409 | owner/admin/sender/viewer können nicht geändert/gelöscht werden |
+    | `role_in_use` | 409 | Rolle hat noch Mitglieder (`details.members`) |
+    | `conflict` | 409 | Rollenname vergeben |
+    | `limit_reached` | 429 | mehr als 50 eigene Rollen |
+    | `request_exists` | 409 | Zusatzpaket bereits beantragt |
+    | `addon_active` | 409 | Zusatzpaket bereits aktiv |
+    | `request_closed` | 409 | Support-Ticket geschlossen |
+    | `link_expired` | 403 | Rechnungs-Link abgelaufen/ungültig – Liste neu laden |
+    | `file_type_not_allowed` | 415 | Logo kein PNG/JPEG/WebP (SVG nie) |
+    | `file_type_blocked_by_policy` | 415 | Anhang durch `attachment_policy = block_risky` gesperrt |
+    | `file_too_large` | 413 | Logo > 512 KB |
+    | `rate_limited` | 429 | zu viele Versuche |
+    | `legal_hold` | 409 | endgültiges Löschen während rechtlicher Aufbewahrung gesperrt |
+    | `mfa_required` | 403 | Betreiber ohne MFA |
+    | `not_found` | 404 | unbekannt, fremder Mandant, oder kein Betreiber auf `/api/admin/*` |
+paths:
+  /api/features:
+    get:
+      tags: [saas]
+      summary: Je Produktfunktion Tarif-Berechtigung und aktuelle Schranken (jedes Mitglied).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasFeatures" } } } }
+        "401": { $ref: "#/components/responses/SaasError" }
+
+  /api/signup/status:
+    get:
+      tags: [saas]
+      summary: Ist die Registrierung offen? (öffentlich)
+      security: []
+      responses:
+        "200": { content: { application/json: { schema: { type: object, required: [open], properties: { open: { type: boolean } } } } } }
+  /api/signup/form:
+    get:
+      tags: [saas]
+      summary: Formular-Token (Bot-Schutz) – vor dem Absenden holen; frühestens nach `min_seconds` absenden. Geschlossen → 403.
+      security: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [form_token, honeypot_field, min_seconds]
+                properties:
+                  form_token: { type: string }
+                  honeypot_field: { type: string, const: website, description: "unsichtbares Feld, muss leer bleiben" }
+                  min_seconds: { type: integer }
+        "403": { $ref: "#/components/responses/SaasError" }
+        "429": { $ref: "#/components/responses/SaasError" }
+  /api/signup/slug:
+    get:
+      tags: [saas]
+      summary: Kennung prüfen (auch bei geschlossener Registrierung, 60/min je IP-Netz).
+      security: []
+      parameters: [ { in: query, name: value, required: true, schema: { type: string, maxLength: 80 } } ]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [value, available, reason]
+                properties:
+                  value: { type: string, description: normalisiert (klein) }
+                  available: { type: boolean }
+                  reason: { type: [string, "null"], enum: [invalid_format, reserved, taken, null] }
+        "429": { $ref: "#/components/responses/SaasError" }
+  /api/signup:
+    post:
+      tags: [saas]
+      summary: Registrierung anlegen (nur wenn offen). 202 – Bestätigungsmail an `email`; erst die Bestätigung legt die Organisation an.
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaasSignup" } } } }
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  status: { type: string, const: pending_verification }
+                  expires_in: { type: integer, description: Sekunden }
+        "403": { $ref: "#/components/responses/SaasError" }
+        "422": { $ref: "#/components/responses/SaasError" }
+        "429": { $ref: "#/components/responses/SaasError" }
+  /api/signup/verify:
+    post:
+      tags: [saas]
+      summary: E-Mail bestätigen → Organisation (onboarding, Versand gesperrt, Marketing aus, Tarif trial) + Inhaber-Einladung.
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [token], properties: { token: { type: string } } } } }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  org_id: { type: string }
+                  display_name: { type: string }
+                  plan_id: { type: string }
+                  status: { type: string, const: onboarding }
+                  sending_mode: { type: string, const: locked }
+                  invite_url: { type: string, description: "sofort öffnen: Anmeldung bei Ryh Identity mit derselben E-Mail" }
+                  landing_url: { type: string }
+                  next: { type: string, const: login }
+        "403": { $ref: "#/components/responses/SaasError" }
+        "409": { $ref: "#/components/responses/SaasError" }
+        "410": { $ref: "#/components/responses/SaasError" }
+
+  /api/onboarding:
+    get:
+      tags: [saas]
+      summary: Checkliste mit berechneten Schritten (aus echten Daten) und manuellen Markierungen.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasOnboarding" } } } }
+    patch:
+      tags: [saas]
+      summary: Manuelle Markierungen (done/skipped/open) und „später erinnern“ setzen (org.settings).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                steps: { type: object, additionalProperties: { type: string, enum: [open, done, skipped] }, description: "Schlüssel aus SaasStepKey" }
+                later: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/SaasStepKey" } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasOnboarding" } } } }
+        "403": { $ref: "#/components/responses/SaasError" }
+        "422": { $ref: "#/components/responses/SaasError" }
+
+  /api/roles:
+    get:
+      tags: [saas]
+      summary: Systemrollen (unveränderlich) und eigene Rollen der Organisation, mit Mitgliederzahl und zuweisbarem Katalog.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, catalogue]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/SaasRole" } }
+                  catalogue: { type: array, items: { type: string } }
+                  my_role: { type: string }
+                  next_cursor: { type: "null" }
+    post:
+      tags: [saas]
+      summary: Eigene Rolle anlegen (org.roles). Rechte ⊆ catalogue und ⊆ eigene Rechte.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaasRoleInput" } } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasRole" } } } }
+        "403": { $ref: "#/components/responses/SaasError" }
+        "409": { $ref: "#/components/responses/SaasError" }
+        "422": { $ref: "#/components/responses/SaasError" }
+        "429": { $ref: "#/components/responses/SaasError" }
+  /api/roles/{role_id}:
+    parameters: [ { in: path, name: role_id, required: true, schema: { type: string }, description: "uuid; Systemrollen → 409" } ]
+    put:
+      tags: [saas]
+      summary: Eigene Rolle ändern (nur genannte Felder). Wirkt sofort für alle Mitglieder der Rolle.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaasRoleInput" } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasRole" } } } }
+        "403": { $ref: "#/components/responses/SaasError" }
+        "404": { $ref: "#/components/responses/SaasError" }
+        "409": { $ref: "#/components/responses/SaasError" }
+        "422": { $ref: "#/components/responses/SaasError" }
+    delete:
+      tags: [saas]
+      summary: Eigene Rolle löschen (nur ohne Mitglieder → sonst 409 role_in_use).
+      responses:
+        "204": { description: gelöscht }
+        "404": { $ref: "#/components/responses/SaasError" }
+        "409": { $ref: "#/components/responses/SaasError" }
+  /api/roles/{role_id}/members:
+    parameters: [ { in: path, name: role_id, required: true, schema: { type: string }, description: "uuid oder owner|admin|sender|viewer" } ]
+    post:
+      tags: [saas]
+      summary: Mitglied dieser Rolle zuordnen (org.members; eigene Rolle zusätzlich org.roles). Inhaber → 403 owner_role_fixed.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [user_id], properties: { user_id: { type: string, format: uuid } } } } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, properties: { user_id: { type: string }, role: { type: [string, "null"] }, old_role: { type: [string, "null"] } } }
+        "403": { $ref: "#/components/responses/SaasError" }
+        "404": { $ref: "#/components/responses/SaasError" }
+
+  /api/org/security:
+    get:
+      tags: [saas]
+      summary: Sicherheitsrichtlinie (org.security).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasSecurity" } } } }
+        "403": { $ref: "#/components/responses/SaasError" }
+    put:
+      tags: [saas]
+      summary: Ändern (nur genannte Felder). `require_mfa` ist immer true (false → 422 read_only).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaasSecurityInput" } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasSecurity" } } } }
+        "403": { $ref: "#/components/responses/SaasError" }
+        "422": { $ref: "#/components/responses/SaasError" }
+
+  /api/org/retention:
+    get:
+      tags: [saas]
+      summary: Aufbewahrungsrichtlinie (org.settings).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasRetention" } } } }
+    put:
+      tags: [saas]
+      summary: Ändern (org.retention, nur Inhaber). Worker wendet sie höchstens einmal je ~20 h an.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaasRetentionInput" } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasRetention" } } } }
+        "403": { $ref: "#/components/responses/SaasError" }
+        "422": { $ref: "#/components/responses/SaasError" }
+  /api/org/retention/preview:
+    get:
+      tags: [saas]
+      summary: Probelauf – was der nächste Lauf ändern würde (nichts wird geändert).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasRetentionReport" } } } }
+
+  /api/billing/invoices:
+    get:
+      tags: [saas]
+      summary: Rechnungen (aus RyhPay übernommen; billing.read). `download_url` 5 Minuten gültig, nur mit Sitzung.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/SaasInvoice" } }
+                  next_cursor: { type: "null" }
+  /api/billing/invoices/{invoice_id}/pdf:
+    get:
+      tags: [saas]
+      summary: PDF (application/pdf, Download). Nur über `download_url` (exp + sig); abgelaufen → 403 link_expired.
+      parameters:
+        - { in: path, name: invoice_id, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: exp, required: true, schema: { type: integer } }
+        - { in: query, name: sig, required: true, schema: { type: string } }
+      responses:
+        "200": { content: { application/pdf: { schema: { type: string, format: binary } } } }
+        "403": { $ref: "#/components/responses/SaasError" }
+        "404": { $ref: "#/components/responses/SaasError" }
+  /api/billing/addons:
+    get:
+      tags: [saas]
+      summary: Zusatzpakete (Betreiberkatalog, ohne Preise) mit Status für diese Organisation (billing.read).
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/SaasAddon" } }
+                  next_cursor: { type: "null" }
+  /api/billing/addons/{addon_id}/request:
+    post:
+      tags: [saas]
+      summary: Zusatzpaket beantragen (billing.manage) → Änderungsantrag `addon_request`; der Betreiber entscheidet.
+      parameters: [ { in: path, name: addon_id, required: true, schema: { type: string } } ]
+      responses:
+        "201":
+          content:
+            application/json:
+              schema: { type: object, properties: { request_id: { type: string }, addon_id: { type: string }, status: { type: string, const: pending } } }
+        "403": { $ref: "#/components/responses/SaasError" }
+        "404": { $ref: "#/components/responses/SaasError" }
+        "409": { $ref: "#/components/responses/SaasError" }
+
+  /api/support:
+    post:
+      tags: [saas]
+      summary: Support-Anfrage (support.write; 10/h je Person; keine Dateien, keine Mail-Inhalte).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaasSupportInput" } } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasTicket" } } } }
+        "422": { $ref: "#/components/responses/SaasError" }
+        "429": { $ref: "#/components/responses/SaasError" }
+    get:
+      tags: [saas]
+      summary: Eigene Tickets (mit support.read_org alle der Organisation).
+      parameters: [ { in: query, name: status, schema: { type: string, enum: [open, answered, closed] } } ]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/SaasTicket" } }, next_cursor: { type: "null" } } }
+  /api/support/{ticket_id}:
+    get:
+      tags: [saas]
+      summary: Ticket mit Antworten.
+      parameters: [ { in: path, name: ticket_id, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasTicket" } } } }
+        "404": { $ref: "#/components/responses/SaasError" }
+  /api/support/{ticket_id}/replies:
+    post:
+      tags: [saas]
+      summary: Antwort an den Betreiber (öffnet das Ticket wieder).
+      parameters: [ { in: path, name: ticket_id, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [message], properties: { message: { type: string, maxLength: 5000 } } } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasTicket" } } } }
+        "409": { $ref: "#/components/responses/SaasError" }
+  /api/support/{ticket_id}/close:
+    post:
+      tags: [saas]
+      summary: Ticket schließen.
+      parameters: [ { in: path, name: ticket_id, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasTicket" } } } }
+
+  /api/notices:
+    get:
+      tags: [saas]
+      summary: Aktive Systemmeldungen für diese Organisation (kritisch zuerst). Als Band oben anzeigen.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/SaasNotice" } }, next_cursor: { type: "null" } } }
+
+  /api/admin/quotas:
+    get:
+      tags: [admin]
+      summary: Betreiber – Verbrauch gegen Grenzen je Organisation (Mitglieder, Kontakte, Speicher, Mails Monat/Tag).
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/SaasQuotaRow" } } } } } } }
+        "403": { $ref: "#/components/responses/SaasError" }
+        "404": { $ref: "#/components/responses/SaasError" }
+  /api/admin/subscriptions:
+    get:
+      tags: [admin]
+      summary: Betreiber – Tarif, Zusatzpakete, offene Anträge, letzte Rechnung, renews_at (aus Rechnungszeiträumen) je Organisation.
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/SaasSubscriptionRow" } } } } } } }
+        "404": { $ref: "#/components/responses/SaasError" }
+  /api/admin/domains/overview:
+    get:
+      tags: [admin]
+      summary: Betreiber – Versand- (kind sending) und Postfach-Domains (kind mail) aller Organisationen.
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/SaasDomainRow" } } } } } } }
+        "404": { $ref: "#/components/responses/SaasError" }
+  /api/admin/health:
+    get:
+      tags: [admin]
+      summary: Betreiber – Zustand (Datenbank-Latenz, Warteschlangen, Worker-Lebenszeichen, Fehler 24 h, Mail-Infrastruktur, KI).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasHealth" } } } }
+        "404": { $ref: "#/components/responses/SaasError" }
+  /api/admin/notices:
+    get:
+      tags: [admin]
+      summary: Betreiber – alle Systemmeldungen.
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/SaasAdminNotice" } } } } } } }
+        "404": { $ref: "#/components/responses/SaasError" }
+    post:
+      tags: [admin]
+      summary: Systemmeldung anlegen (operator_admin).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaasNoticeInput" } } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasAdminNotice" } } } }
+        "403": { $ref: "#/components/responses/SaasError" }
+        "422": { $ref: "#/components/responses/SaasError" }
+  /api/admin/notices/{notice_id}:
+    parameters: [ { in: path, name: notice_id, required: true, schema: { type: string, format: uuid } } ]
+    put:
+      tags: [admin]
+      summary: Systemmeldung ändern (nur genannte Felder; operator_admin).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaasNoticeInput" } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SaasAdminNotice" } } } }
+        "404": { $ref: "#/components/responses/SaasError" }
+    delete:
+      tags: [admin]
+      summary: Systemmeldung löschen (operator_admin).
+      responses:
+        "204": { description: gelöscht }
+        "404": { $ref: "#/components/responses/SaasError" }
+  /api/admin/support:
+    get:
+      tags: [admin]
+      summary: Betreiber – Support-Tickets aller Organisationen (höchstens 500, neueste zuerst).
+      parameters: [ { in: query, name: status, schema: { type: string, enum: [open, answered, closed] } } ]
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object } } } } } } }
+        "404": { $ref: "#/components/responses/SaasError" }
+  /api/admin/support/{ticket_id}:
+    get:
+      tags: [admin]
+      summary: Betreiber – Ticket mit Antworten.
+      parameters: [ { in: path, name: ticket_id, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "200": { content: { application/json: { schema: { type: object } } } }
+  /api/admin/support/{ticket_id}/reply:
+    post:
+      tags: [admin]
+      summary: Antworten (operator_admin, operator_support); `close: true` schließt zugleich.
+      parameters: [ { in: path, name: ticket_id, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [message], properties: { message: { type: string, maxLength: 5000 }, close: { type: boolean } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { type: object } } } }
+        "403": { $ref: "#/components/responses/SaasError" }
+        "409": { $ref: "#/components/responses/SaasError" }
+  /api/admin/support/{ticket_id}/close:
+    post:
+      tags: [admin]
+      summary: Ticket schließen (operator_admin, operator_support).
+      parameters: [ { in: path, name: ticket_id, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "200": { content: { application/json: { schema: { type: object } } } }
+
+components:
+  responses:
+    SaasError:
+      description: Fehler `{ error, details? }`
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties: { error: { type: string }, details: { type: object } }
+  schemas:
+    SaasBlockCode:
+      type: string
+      enum: [plan, org_paused, sending_locked, internal_only, marketing_not_approved, mail_infrastructure_pending, inbox_not_enabled,
+             attachments_unavailable, ai_global_off, ai_provider_missing, ai_org_consent_missing, tracking_org_off,
+             tracking_legal_basis_missing]
+    SaasFeature:
+      type: object
+      required: [entitled, enabled, blocked_by, notes]
+      properties:
+        entitled: { type: boolean, description: im Tarif enthalten }
+        enabled: { type: boolean, description: "jetzt nutzbar (= blocked_by leer)" }
+        blocked_by: { type: array, items: { $ref: "#/components/schemas/SaasBlockCode" } }
+        notes:
+          type: array
+          description: "zusätzliche Bedingungen, die nicht blockieren (ai_per_feature_switches, tracking_per_campaign_opt_in, tracking_legal_basis_missing bei aggregate, consent_required_per_recipient)"
+          items: { type: string }
+    SaasFeatures:
+      type: object
+      required: [plan_id, features]
+      properties:
+        plan_id: { type: string }
+        features:
+          type: object
+          description: "Schlüssel: campaigns, automation, events, forms, segments, custom_fields, tracking, ai, inbox, attachments, contacts_import, mailboxes, webmail, delegation, collab, ab_tests, polls, preference_center, archive, migration, retention, support, api_access, external_sending, marketing (+ weitere Tarif-Schlüssel)"
+          additionalProperties: { $ref: "#/components/schemas/SaasFeature" }
+    SaasSignup:
+      type: object
+      required: [display_name, email, org, form_token]
+      properties:
+        display_name: { type: string, maxLength: 120 }
+        email: { type: string, format: email }
+        org:
+          type: object
+          required: [display_name, slug, kind]
+          properties:
+            display_name: { type: string, minLength: 2, maxLength: 80 }
+            slug: { type: string, description: "3–40 Zeichen a-z 0-9 -, nicht am Rand, kein --" }
+            kind: { type: string, enum: [business, freelancer, organisation, clubs, networks] }
+            legal_name: { type: string, maxLength: 200 }
+            country: { type: string, pattern: "^[A-Z]{2}$" }
+            address: { type: string, maxLength: 500 }
+            default_locale: { type: string, enum: [en, de, vi] }
+            timezone: { type: string, description: "IANA, z. B. Europe/Berlin" }
+            primary_color: { type: string, pattern: "^#[0-9a-fA-F]{6}$" }
+            secondary_color: { type: string, pattern: "^#[0-9a-fA-F]{6}$" }
+            sender:
+              type: object
+              description: Wunsch für den Absender – wird erst nach Domainprüfung durch den Betreiber eingerichtet
+              properties:
+                from_name: { type: string, maxLength: 80 }
+                from_email: { type: string, format: email }
+                reply_to: { type: string, format: email }
+            domain: { type: string }
+        migration: { type: object, properties: { provider: { type: string, enum: [zoho, google, microsoft, imap] } } }
+        invites:
+          type: array
+          maxItems: 20
+          description: "E-Mail (Rolle sender) oder {email, role: admin|sender|viewer}; werden im Onboarding als Vorschlag angezeigt, nicht automatisch versendet"
+          items: { oneOf: [ { type: string, format: email }, { type: object, properties: { email: { type: string }, role: { type: string } } } ] }
+        later: { type: array, items: { $ref: "#/components/schemas/SaasStepKey" } }
+        form_token: { type: string, description: aus GET /api/signup/form }
+        website: { type: string, description: "Honeypot – unsichtbar, leer lassen" }
+    SaasStepKey:
+      type: string
+      enum: [profile, branding, sender, domain, team, contacts, migration, consent_texts, test_mail]
+    SaasOnboarding:
+      type: object
+      properties:
+        steps:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { $ref: "#/components/schemas/SaasStepKey" }
+              status: { type: string, enum: [open, done, skipped] }
+              computed: { type: [boolean, "null"], description: "aus Daten erkannt (null = nur manuell: migration, consent_texts)" }
+              manual: { type: [string, "null"] }
+              later: { type: boolean }
+        later: { type: array, items: { $ref: "#/components/schemas/SaasStepKey" } }
+        completeness: { type: integer, minimum: 0, maximum: 100 }
+        data: { type: object, description: "nur mit org.settings: Angaben aus der Registrierung (sender, domain, migration, invites)" }
+        updated_at: { type: [string, "null"], format: date-time }
+    SaasRole:
+      type: object
+      required: [id, name, system, members, permissions]
+      properties:
+        id: { type: string, description: "owner|admin|sender|viewer oder uuid" }
+        name: { type: string }
+        system: { type: boolean }
+        members: { type: integer }
+        permissions: { type: array, items: { type: string } }
+        description: { type: [string, "null"] }
+        role_key: { type: string, description: "nur eigene Rollen: Wert in memberships.role / Mitgliederliste (c_<32 hex>)" }
+    SaasRoleInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        permissions: { type: array, minItems: 1, maxItems: 100, items: { type: string } }
+        description: { type: [string, "null"], maxLength: 300 }
+    SaasSecurity:
+      type: object
+      properties:
+        require_mfa: { type: boolean, const: true }
+        require_mfa_read_only: { type: boolean, const: true }
+        session_hours: { type: integer, minimum: 1, maximum: 720 }
+        session_hours_effective: { type: integer, description: "min(session_hours, Sitzungsdauer der Plattform 12 h)" }
+        allowed_domains: { type: array, items: { type: string } }
+        external_approval: { type: boolean }
+        block_forwarding: { type: boolean }
+        attachment_policy: { type: string, enum: [allow, scan, block_risky] }
+        attachment_scan: { type: string, const: always }
+        audit_retention_days: { type: integer, minimum: 365, maximum: 3650 }
+        updated_at: { type: [string, "null"], format: date-time }
+    SaasSecurityInput:
+      type: object
+      properties:
+        require_mfa: { type: boolean, const: true }
+        session_hours: { type: integer, minimum: 1, maximum: 720 }
+        allowed_domains: { type: array, maxItems: 20, items: { type: string } }
+        external_approval: { type: boolean }
+        block_forwarding: { type: boolean }
+        attachment_policy: { type: string, enum: [allow, scan, block_risky] }
+        audit_retention_days: { type: integer, minimum: 365, maximum: 3650 }
+    SaasRetention:
+      type: object
+      properties:
+        trash_days: { type: integer, minimum: 1, maximum: 90 }
+        restore_days: { type: integer, minimum: 1, maximum: 90 }
+        mail_years: { type: [integer, "null"], minimum: 1, maximum: 30 }
+        campaign_years: { type: [integer, "null"], minimum: 1, maximum: 30 }
+        legal_hold: { type: boolean }
+        legal_hold_reason: { type: [string, "null"], maxLength: 200 }
+        delete_after: { type: string, enum: [never, archive, delete] }
+        last_run_at: { type: [string, "null"], format: date-time }
+        last_result: { oneOf: [ { $ref: "#/components/schemas/SaasRetentionReport" }, { type: "null" } ] }
+        updated_at: { type: [string, "null"], format: date-time }
+    SaasRetentionInput:
+      type: object
+      properties:
+        trash_days: { type: integer, minimum: 1, maximum: 90 }
+        restore_days: { type: integer, minimum: 1, maximum: 90, description: "≤ trash_days" }
+        mail_years: { type: [integer, "null"], minimum: 1, maximum: 30 }
+        campaign_years: { type: [integer, "null"], minimum: 1, maximum: 30 }
+        legal_hold: { type: boolean }
+        legal_hold_reason: { type: [string, "null"], maxLength: 200 }
+        delete_after: { type: string, enum: [never, archive, delete] }
+    SaasRetentionReport:
+      type: object
+      properties:
+        mode: { type: string }
+        legal_hold: { type: boolean }
+        skipped: { type: boolean }
+        conversations: { type: integer }
+        messages: { type: integer }
+        campaigns: { type: integer }
+        trash_due: { type: integer, description: Papierkorb-Einträge, die endgültig gelöscht würden }
+        dry_run: { type: boolean }
+    SaasInvoice:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        number: { type: [string, "null"] }
+        status: { type: string, enum: [draft, open, paid, void, uncollectible] }
+        period_start: { type: [string, "null"], format: date }
+        period_end: { type: [string, "null"], format: date }
+        issued_at: { type: [string, "null"], format: date-time }
+        due_at: { type: [string, "null"], format: date-time }
+        updated_at: { type: string, format: date-time }
+        download_url: { type: [string, "null"] }
+    SaasAddon:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string, description: in der Sprache des Benutzers (Fallback en) }
+        description: { type: [string, "null"] }
+        active: { type: boolean }
+        requested: { type: boolean }
+    SaasSupportInput:
+      type: object
+      required: [subject, message]
+      properties:
+        subject: { type: string, maxLength: 200 }
+        message: { type: string, maxLength: 5000 }
+        context: { type: object, maxProperties: 20, description: "Schlüssel ^[a-z][a-z0-9_]{0,39}$, Werte Zahl/Boolean/Text ≤ 200" }
+        page: { type: string, maxLength: 300, description: "Pfad der Oberfläche, beginnt mit /" }
+    SaasTicket:
+      type: object
+      properties:
+        id: { type: string }
+        subject: { type: string }
+        status: { type: string, enum: [open, answered, closed] }
+        page: { type: [string, "null"] }
+        mine: { type: boolean }
+        message: { type: string }
+        context: { type: object }
+        replies:
+          type: array
+          items: { type: object, properties: { id: { type: string }, author: { type: string, enum: [user, operator] }, body: { type: string }, created_at: { type: string } } }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    SaasNotice:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        body: { type: string }
+        severity: { type: string, enum: [info, warning, critical] }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: [string, "null"], format: date-time }
+    SaasNoticeInput:
+      type: object
+      properties:
+        title: { type: string, maxLength: 120 }
+        body: { type: string, maxLength: 2000 }
+        severity: { type: string, enum: [info, warning, critical] }
+        org_ids: { type: [array, "null"], items: { type: string }, description: "null = alle Organisationen" }
+        starts_at: { type: [string, "null"], format: date-time }
+        ends_at: { type: [string, "null"], format: date-time }
+        active: { type: boolean }
+    SaasAdminNotice:
+      allOf:
+        - { $ref: "#/components/schemas/SaasNoticeInput" }
+        - { type: object, properties: { notice_id: { type: string }, created_by: { type: string }, created_at: { type: string }, updated_at: { type: string } } }
+    SaasUsedCap:
+      type: object
+      properties: { used: { type: integer }, cap: { type: [integer, "null"] } }
+    SaasQuotaRow:
+      type: object
+      properties:
+        org_id: { type: string }
+        display_name: { type: string }
+        status: { type: string }
+        plan_id: { type: string }
+        members: { $ref: "#/components/schemas/SaasUsedCap" }
+        contacts: { $ref: "#/components/schemas/SaasUsedCap" }
+        storage_bytes: { $ref: "#/components/schemas/SaasUsedCap" }
+        emails_month: { $ref: "#/components/schemas/SaasUsedCap" }
+        emails_today: { $ref: "#/components/schemas/SaasUsedCap" }
+    SaasSubscriptionRow:
+      type: object
+      properties:
+        org_id: { type: string }
+        display_name: { type: string }
+        status: { type: string }
+        plan_id: { type: string }
+        plan_name: { type: string }
+        billing_ref: { type: [string, "null"] }
+        addons: { type: array, items: { type: string } }
+        pending_requests: { type: integer }
+        last_invoice: { type: [object, "null"] }
+        renews_at: { type: [string, "null"], format: date }
+        created_at: { type: string }
+    SaasDomainRow:
+      type: object
+      properties:
+        kind: { type: string, enum: [sending, mail] }
+        id: { type: string }
+        org_id: { type: string }
+        org_display_name: { type: string }
+        domain: { type: string }
+        status: { type: string }
+        purpose: { type: string }
+        sync_state: { type: [string, "null"] }
+        last_check: { type: [string, "null"] }
+        created_at: { type: string }
+    SaasHealth:
+      type: object
+      properties:
+        status: { type: string, enum: [ok, degraded] }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              component: { type: string, description: "database, send_queue, system_mails, worker:<name>, mail_infrastructure, ai, events:<komponente>" }
+              status: { type: string, enum: [ok, warn, error, stale, unknown, pending, "off"] }
+              latency_ms: { type: [number, "null"] }
+              at: { type: string, format: date-time }
+              detail: { type: object }
+        paused_orgs: { type: integer }
+        mail_sync_errors: { type: integer }
+        support_open: { type: integer }
