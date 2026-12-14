@@ -1,13 +1,14 @@
 #!/bin/bash
 # Lovable-Oberfläche aus GitHub bauen und als Container ryh-ccmail/web:local bereitstellen (wie web-deploy.sh im CC).
-# Baut auf dem Server, ohne Mock (VITE_CCM_MOCK leer), Node-Version fest.
+# Baut auf dem Server mit vite.static.config.ts (Mock dort fest aus), bun-Version fest.
 #   bash /opt/ryh-ccmail/repo/deploy/web-deploy.sh
 set -euo pipefail
 W=/opt/ryh-ccmail/web
 [ -d "$W/.git" ] || git clone -q gh-ccm-web:RyhGroup/pixel-perfect-screenshot.git "$W"
 git -C "$W" pull -q --ff-only
 echo "Web-Stand: $(git -C "$W" log -1 --format='%h %s')"
-docker run --rm -v "$W":/src -w /src -e VITE_CCM_MOCK= node:22.22-alpine sh -c "npm ci --no-audit --no-fund && npm run build"
+# Lovable nutzt bun (bun.lock); fester Stand, keine Änderung des Lockfiles
+docker run --rm -v "$W":/src -w /src -e VITE_CCM_MOCK= oven/bun:1.3.5-alpine sh -c "bun install --frozen-lockfile && bun run build"
 grep -rqs "MOCK DATA" "$W/dist" && echo "WARNUNG: Mock-Hinweis im Build gefunden"
 cat > "$W/Dockerfile.ccm" <<'DF'
 FROM caddy:2.10.2-alpine

@@ -12,7 +12,14 @@
 		-Server
 	}
 
-	@api path /api/* /auth/* /hooks/* /brand/* /healthz
+	# /brand/<org>/logo.png kommt aus der API (Mandantenlogo); /brand/<datei> sind statische Dateien der Oberfläche
+	@api {
+		path /api/* /auth/* /hooks/* /healthz
+	}
+	@orglogo path_regexp ^/brand/[a-z0-9][a-z0-9-]{1,39}/logo\.png$
+	handle @orglogo {
+		reverse_proxy api:8000
+	}
 	handle @api {
 		reverse_proxy api:8000 {
 			header_up X-Forwarded-For {remote_host}
