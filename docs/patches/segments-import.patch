@@ -1,0 +1,149 @@
+diff --git a/core/ccm/app.py b/core/ccm/app.py
+index 351110d..95bb24b 100644
+--- a/core/ccm/app.py
++++ b/core/ccm/app.py
+@@ -356,7 +356,7 @@ def switch_org(req: Request, raw: bytes = Depends(raw_body)):
+ 
+ # ---------------------------------------------------------------- Kontakte
+ CONTACT_COLS = ("contact_id, email, first_name, last_name, salutation, organisation, locale, tags, relationship, source, "
+-                "created_at, updated_at, email_norm")
++                "custom, birthday, created_at, updated_at, email_norm")   # custom/birthday: Strang Segmente (060)
+ RELATIONSHIPS = {"member", "volunteer", "partner", "participant", "supporter", "other"}
+ 
+ 
+@@ -517,6 +517,44 @@ def contacts_delete(req: Request, contact_id: uuid.UUID):
+ IMPORT_COLS = "import_id, status, filename, row_count, columns, suggested_mapping, sample, result"
+ 
+ 
++def _import_custom_aliases(cur) -> dict[str, str]:
++    """Spaltennamen -> "custom.<key>" (Schlüssel und Bezeichnungen aktiver Kontaktfelder, Strang Segmente)."""
++    cur.execute("SELECT key, label FROM ccm.contact_fields WHERE NOT archived")
++    out = {}
++    for f in cur.fetchall():
++        for name in [f["key"], *(f["label"] or {}).values()]:
++            out.setdefault(str(name).strip().lower(), "custom." + f["key"])
++    return out
++
++
++def _import_extras(cur, good: list[dict], errors: list[dict]) -> list[dict]:
++    """Geburtstag und Kontaktfelder (custom.<key>) typisiert übernehmen; ungültiger Wert -> Zeile übersprungen (value_invalid)."""
++    from .r_segments import coerce_import_value, load_fields, parse_date_text
++    fields = load_fields(cur, include_archived=False)
++    ok = []
++    for r in good:
++        custom, bday, bad = {}, None, None
++        for target, raw in (r.pop("extra", None) or {}).items():
++            try:
++                if target == "birthday":
++                    bday = parse_date_text(raw) if raw else None
++                elif target[7:] in fields:
++                    f = fields[target[7:]]
++                    v = coerce_import_value(f, csvimport._defuse(raw) if f["type"] == "text" else raw)
++                    if v is not None:
++                        custom[f["key"]] = v
++            except ValueError:
++                bad = target
++                break
++        if bad:
++            errors.append({"row": r["_row"], "code": "value_invalid", "field": bad})
++            continue
++        r["custom"], r["birthday"] = custom, bday
++        ok.append(r)
++    errors.sort(key=lambda e: e["row"])
++    return ok
++
++
+ @app.post("/api/contacts/imports", status_code=201)
+ def import_upload(req: Request, file: UploadFile = File(...)):
+     c = ctx(req)
+@@ -524,10 +562,10 @@ def import_upload(req: Request, file: UploadFile = File(...)):
+     LIMIT.check(f"import:{c['org_id']}", 20, 3600)
+     data = file.file.read(csvimport.MAX_BYTES + 1)
+     cols, rows = csvimport.parse(data)
+-    mapping = csvimport.suggest(cols)
+     sample = [{k: (v or "")[:100] for k, v in r.items()} for r in rows[:5]]
+     name = os.path.basename(file.filename or "contacts.csv")[:200].replace("\r", "").replace("\n", "") or "contacts.csv"
+     with db.tenant(c["org_id"]) as cur:
++        mapping = csvimport.suggest(cols, _import_custom_aliases(cur))
+         cur.execute(f"""INSERT INTO ccm.imports(org_id, created_by, filename, row_count, columns, sample, suggested_mapping, data)
+                         VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {IMPORT_COLS}""",
+                     (c["org_id"], c["user_id"], name, len(rows), json.dumps(cols), json.dumps(sample), json.dumps(mapping), data))
+@@ -581,16 +619,17 @@ def import_commit(req: Request, import_id: uuid.UUID, raw: bytes = Depends(raw_b
+         mapping = {k: v for k, v in d["mapping"].items() if k in imp["columns"]}
+         _, rows = csvimport.parse(bytes(imp["data"]))
+         good, errors = csvimport.records(rows, mapping)
++        good = _import_extras(cur, good, errors)
+         created = updated = unchanged = 0
+         for r in good:
+             r_tags = sorted(set(r["tags"]) | {t.strip() for t in tags if t.strip()})[:20]
+             cur.execute("""INSERT INTO ccm.contacts(org_id, email, email_norm, first_name, last_name, salutation, organisation, locale,
+-                                                    tags, relationship, source, source_note, import_id, created_by)
+-                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'import',%s,%s,%s)
++                                                    tags, relationship, source, source_note, import_id, created_by, custom, birthday)
++                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'import',%s,%s,%s,%s::jsonb,%s)
+                            ON CONFLICT (org_id, email_norm) DO NOTHING RETURNING contact_id""",
+                         (c["org_id"], r["email"], r["email_norm"], r.get("first_name") or None, r.get("last_name") or None,
+                          r.get("salutation") or None, r.get("organisation") or None, r.get("locale") or None, r_tags, rel, note,
+-                         import_id, c["user_id"]))
++                         import_id, c["user_id"], json.dumps(r.get("custom") or {}), r.get("birthday")))
+             if cur.fetchone():
+                 created += 1
+                 continue
+@@ -600,9 +639,10 @@ def import_commit(req: Request, import_id: uuid.UUID, raw: bytes = Depends(raw_b
+                                  salutation = coalesce(salutation, %s), organisation = coalesce(organisation, %s),
+                                  locale = coalesce(locale, %s), relationship = coalesce(relationship, %s),
+                                  tags = coalesce((SELECT (array_agg(DISTINCT t ORDER BY t))[1:20] FROM unnest(tags || %s::text[]) t), '{}'),
++                                 custom = %s::jsonb || custom, birthday = coalesce(birthday, %s),
+                                  updated_at = now() WHERE email_norm = %s""",
+                             (r.get("first_name") or None, r.get("last_name") or None, r.get("salutation") or None,
+-                             r.get("organisation") or None, r.get("locale") or None, rel, r_tags, r["email_norm"]))
++                             r.get("organisation") or None, r.get("locale") or None, rel, r_tags, json.dumps(r.get("custom") or {}), r.get("birthday"), r["email_norm"]))
+                 updated += 1
+             else:
+                 unchanged += 1
+diff --git a/core/ccm/csvimport.py b/core/ccm/csvimport.py
+index bb21f91..0aafd06 100644
+--- a/core/ccm/csvimport.py
++++ b/core/ccm/csvimport.py
+@@ -20,6 +20,12 @@ ALIASES = {
+     "tags": {"tags", "tag", "groups", "gruppen", "nhóm"},
+ }
+ LIMITS = {"first_name": 80, "last_name": 80, "salutation": 80, "organisation": 120, "locale": 5}
++# Strang Segmente: Zusatzziele "birthday" und "custom.<key>" (Typprüfung beim Übernehmen über ccm.r_segments)
++BIRTHDAY_ALIASES = {"birthday", "date of birth", "dob", "geburtstag", "geburtsdatum", "ngày sinh", "sinh nhật"}
++
++
++def is_extra(field: str) -> bool:
++    return field == "birthday" or (field.startswith("custom.") and 8 <= len(field) <= 47)
+ 
+ 
+ def _decode(data: bytes) -> str:
+@@ -54,11 +60,13 @@ def parse(data: bytes) -> tuple[list[str], list[dict]]:
+     return cols, rows
+ 
+ 
+-def suggest(cols: list[str]) -> dict[str, str]:
++def suggest(cols: list[str], custom: dict[str, str] | None = None) -> dict[str, str]:
++    """custom: {Spaltenname klein (Schlüssel oder Bezeichnung eines Kontaktfelds): "custom.<key>"}"""
+     m = {}
+     for c in cols:
+         key = c.strip().lower()
+-        m[c] = next((f for f, names in ALIASES.items() if key in names), "ignore")
++        m[c] = next((f for f, names in ALIASES.items() if key in names), None) \
++            or ("birthday" if key in BIRTHDAY_ALIASES else None) or (custom or {}).get(key) or "ignore"
+     if "email" not in m.values():
+         raise Fail(422, "csv_no_email_column")
+     return m
+@@ -69,8 +77,11 @@ def records(rows: list[dict], mapping: dict[str, str]) -> tuple[list[dict], list
+         raise Fail(422, "invalid", {"fields": {"mapping": "exactly_one_email"}})
+     good, errors, seen = [], [], set()
+     for n, row in enumerate(rows, start=2):   # Zeile 1 = Kopf
+-        rec: dict = {}
++        rec: dict = {"_row": n, "extra": {}}
+         for col, field in mapping.items():
++            if isinstance(field, str) and is_extra(field):
++                rec["extra"][field] = (row.get(col, "") or "").strip()     # Rohwert; Typprüfung beim Übernehmen
++                continue
+             if field == "ignore" or field not in FIELDS:
+                 continue
+             rec[field] = _defuse(row.get(col, ""))

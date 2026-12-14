@@ -1,0 +1,395 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment Kontaktfelder und Segmente
+  version: 1.0.0-pilot
+  description: |
+    Fragment des Strangs „Kontaktfelder und Segmente“ (Migration `core/sql/060_segments.sql`, Modul `core/ccm/r_segments.py`);
+    wird in `api/openapi.yaml` eingefügt (paths + components.schemas). Verweise ohne Präfix `Segments` (Contact, Relationship,
+    parameters, responses) beziehen sich auf `api/openapi.yaml`.
+
+    Neue Rechte (`me.permissions`; Enum in `Me.permissions` beim Einfügen ergänzen):
+    - `contacts.fields` (owner, admin): Kontaktfelder anlegen, ändern, archivieren, löschen
+    - `segments.read` (alle Rollen): Segmente lesen, Vorschau
+    - `segments.write` (owner, admin, sender): Segmente anlegen, ändern, löschen, Stand neu berechnen
+    Werte je Kontakt ändern: `contacts.write`; lesen: `contacts.read`.
+    Tarif: `ccm.org_feature(org, 'custom_fields' | 'segments')`; gesperrt → 403 `feature_unavailable` (details.feature).
+
+    Kontaktfelder
+    - Höchstens 50 je Organisation (archivierte zählen mit) → 409 `field_limit_reached` (details.max).
+    - `key` (`^[a-z][a-z0-9_]{1,39}$`) und `type` sind nach dem Anlegen unveränderlich.
+    - Werte liegen in `contact.custom` (Objekt `{key: Wert}`, höchstens 16 KB). Die Datenbank prüft jeden geänderten Wert gegen
+      die Definition (Trigger) – auch beim Import. Fehlercodes je Feld: `unknown_field`, `field_archived`, `invalid_type`,
+      `invalid_value`, `not_an_option`, `too_long`, `required`.
+      Typen: `text` (1–500 Zeichen), `number` (|x| ≤ 1e15), `date` (`YYYY-MM-DD`, 1900–2100), `boolean`, `select`
+      (ein Wert aus `options[].value`), `multiselect` (1–50 verschiedene Werte aus `options[].value`).
+    - `required`: ein gesetzter Wert kann nicht entfernt werden (solange das Feld nicht archiviert ist). Neue Kontakte und Importe
+      ohne Wert sind erlaubt; die Oberfläche fragt Pflichtfelder im Formular ab.
+    - Standardfeld `birthday` (Datum, optional) am Kontakt; Grundlage für Geburtstagsmails (Strang Automationen).
+    - Platzhalter in Inhalten: `{{custom.<key>}}` (HTML-escaped; Listen mit Komma, Ja/Nein als `yes`/`no`).
+      Aktiv mit `docs/patches/segments-placeholders.patch`.
+    - CSV-Import: Zuordnungsziele zusätzlich `birthday` und `custom.<key>` (Vorschlag über Schlüssel bzw. Bezeichnung);
+      ungültige Werte → Zeile übersprungen mit `{"row", "code": "value_invalid", "field"}`. Aktiv mit
+      `docs/patches/segments-import.patch` (dort auch `custom`/`birthday` in der Kontaktausgabe).
+
+    Segmente
+    - Definition = Gruppe `{"op": "all"|"any", "rules": [Bedingung | Gruppe, …]}`; Verschachtelung höchstens 3 Ebenen,
+      höchstens 30 Bedingungen, jede Gruppe 1–30 Einträge. Unbekannte Operatoren, Felder oder zusätzliche Schlüssel → 422
+      `invalid` mit `details.fields.definition` = `unknown_operator` | `unknown_field` | `invalid_value` | `not_an_option` |
+      `invalid_condition` | `invalid_group` | `too_deep` | `too_many_conditions` | `too_large` | `group_not_found` |
+      `campaign_not_found` und `details.path` (z. B. `$.rules[1].rules[0].operator`).
+    - Bedingungen siehe Schema `SegmentsCondition`. Der Server übersetzt in parametrisiertes SQL (keine Werte im SQL-Text).
+    - Stand (Snapshot): Mitgliederliste zum Zeitpunkt `snapshot.computed_at`; neu berechnet beim Anlegen, bei geänderter
+      Definition, mit `POST /api/segments/{id}/refresh` und (mit Patch) vor Prüfung/Versand einer Kampagne.
+      `snapshot.stale` = Definition seit dem Stand geändert.
+    - Kampagnen: `audience.segment_ids` (höchstens 20) zusätzlich zu Gruppen/Tags (Vereinigung); Einwilligung, Sperrliste und
+      Marketing-Freigabe gelten unverändert. Aktiv mit `docs/patches/segments-campaign-audience.patch`.
+paths:
+  # ------------------------------------------------------------------ Kontaktfelder
+  /api/contact-fields:
+    get:
+      tags: [segments]
+      summary: Kontaktfelder der Organisation (sortiert nach position, key). Recht `contacts.read`.
+      parameters:
+        - { in: query, name: include_archived, schema: { type: boolean, default: false } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsFieldList" } } } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+    post:
+      tags: [segments]
+      summary: Kontaktfeld anlegen. Recht `contacts.fields`.
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsFieldInput" } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsField" } } } }
+        "403": { description: "`forbidden` | `feature_unavailable`" }
+        "409": { description: "`field_exists` (details.field_id) | `field_limit_reached` (details.max = 50)" }
+        "422": { $ref: "#/components/responses/Invalid" }
+  /api/contact-fields/{field_id}:
+    parameters: [ { $ref: "#/components/parameters/SegmentsFieldId" } ]
+    patch:
+      tags: [segments]
+      summary: Bezeichnung, Optionen, Pflicht, Position, archiviert ändern (`key`/`type` → 422 `immutable`). Recht `contacts.fields`.
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsFieldPatch" } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsField" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`option_in_use`: entfernte Option ist bei Kontakten gesetzt (details.values, details.contacts)" }
+        "422": { $ref: "#/components/responses/Invalid" }
+    delete:
+      tags: [segments]
+      summary: Feld löschen. Recht `contacts.fields`. Empfehlung in der Oberfläche – Archivieren statt Löschen.
+      parameters:
+        - { in: query, name: purge, schema: { type: boolean, default: false }, description: "true = Werte bei allen Kontakten entfernen" }
+      responses:
+        "204": { description: gelöscht }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`field_in_use` (details.contacts; mit purge=true löschbar) | `field_in_use_by_segments` (details.segment_ids; nie löschbar)" }
+  /api/contacts/{contact_id}/custom:
+    parameters: [ { $ref: "#/components/parameters/contact_id" } ]
+    get:
+      tags: [segments]
+      summary: Feldwerte und Geburtstag eines Kontakts. Recht `contacts.read`.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsCustomValues" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [segments]
+      summary: |
+        Feldwerte zusammenführen (nur genannte Schlüssel; `null`, `""` oder `[]` entfernen den Wert) und/oder Geburtstag setzen.
+        Recht `contacts.write`. Fehler je Feld in `details.fields.custom.<key>`.
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsCustomPatch" } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsCustomValues" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+  # ------------------------------------------------------------------ Segmente
+  /api/segments:
+    get:
+      tags: [segments]
+      summary: Segmente (neueste Änderung zuerst). Recht `segments.read`.
+      parameters:
+        - { in: query, name: q, schema: { type: string, maxLength: 80 }, description: Suche im Namen }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsSegmentPage" } } } }
+    post:
+      tags: [segments]
+      summary: Segment anlegen; der Stand wird sofort berechnet. Recht `segments.write`.
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsSegmentInput" } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsSegment" } } } }
+        "403": { description: "`forbidden` | `feature_unavailable`" }
+        "409": { description: "`segment_exists` (Name, ohne Groß-/Kleinschreibung; details.segment_id)" }
+        "422": { description: "`invalid` (siehe Beschreibung) | `segment_timeout`" }
+        "429": { description: "`rate_limited`" }
+  /api/segments/preview:
+    post:
+      tags: [segments]
+      summary: |
+        Definition auswerten, ohne zu speichern: Anzahl, davon newsletterfähig (Einwilligung granted, keine Sperre), bis zu 5 Beispiele.
+        Rechte `segments.read` und `contacts.read`. Höchstens 30 Aufrufe je Minute und Benutzer (429 `rate_limited`),
+        Zeitlimit 5 s (422 `segment_timeout`). Für die Live-Zahl im Segment-Editor (Aufrufe entprellen, z. B. 600 ms).
+      requestBody:
+        content: { application/json: { schema: { type: object, required: [definition], properties: { definition: { $ref: "#/components/schemas/SegmentsGroup" } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsPreview" } } } }
+        "422": { $ref: "#/components/responses/Invalid" }
+        "429": { description: "`rate_limited`" }
+  /api/segments/{segment_id}:
+    parameters: [ { $ref: "#/components/parameters/SegmentsSegmentId" } ]
+    get:
+      tags: [segments]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsSegment" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [segments]
+      summary: Name, Beschreibung, Definition ändern. Neue Definition → version + 1 und neuer Stand. Recht `segments.write`.
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsSegmentPatch" } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsSegment" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`version_conflict` | `segment_exists`" }
+        "422": { $ref: "#/components/responses/Invalid" }
+    delete:
+      tags: [segments]
+      summary: Segment löschen. Recht `segments.write`.
+      responses:
+        "204": { description: gelöscht }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`segment_in_use`: von Kampagnen im Entwurf/geplant/im Versand/pausiert verwendet (details.campaign_ids)" }
+  /api/segments/{segment_id}/refresh:
+    parameters: [ { $ref: "#/components/parameters/SegmentsSegmentId" } ]
+    post:
+      tags: [segments]
+      summary: Stand jetzt neu berechnen. Recht `segments.write`. Höchstens 60 je 10 Minuten und Organisation.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsSegment" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { description: "`invalid` (z. B. Feld oder Gruppe inzwischen gelöscht) | `segment_timeout`" }
+  /api/segments/{segment_id}/contacts:
+    parameters: [ { $ref: "#/components/parameters/SegmentsSegmentId" } ]
+    get:
+      tags: [segments]
+      summary: Mitglieder (Kontakte wie in `/api/contacts`). Rechte `segments.read` und `contacts.read`.
+      parameters:
+        - { in: query, name: source, schema: { type: string, enum: [snapshot, live], default: snapshot }, description: "snapshot = gespeicherter Stand, live = jetzt auswerten (5 s)" }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SegmentsContactPage" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+components:
+  parameters:
+    SegmentsFieldId: { in: path, name: field_id, required: true, schema: { type: string, format: uuid } }
+    SegmentsSegmentId: { in: path, name: segment_id, required: true, schema: { type: string, format: uuid } }
+  schemas:
+    SegmentsFieldType: { type: string, enum: [text, number, date, boolean, select, multiselect] }
+    SegmentsLabel:
+      type: object
+      description: Bezeichnung je Sprache (mindestens eine; je höchstens 80 Zeichen). Anzeige – aktive Sprache, sonst en, de, vi, sonst key.
+      properties: { en: { type: string, maxLength: 80 }, de: { type: string, maxLength: 80 }, vi: { type: string, maxLength: 80 } }
+      additionalProperties: false
+    SegmentsOption:
+      type: object
+      required: [value]
+      properties:
+        value: { type: string, minLength: 1, maxLength: 80, description: Gespeicherter Wert (eindeutig je Feld) }
+        label: { $ref: "#/components/schemas/SegmentsLabel" }
+    SegmentsField:
+      type: object
+      properties:
+        field_id: { type: string, format: uuid }
+        key: { type: string, pattern: "^[a-z][a-z0-9_]{1,39}$" }
+        label: { $ref: "#/components/schemas/SegmentsLabel" }
+        type: { $ref: "#/components/schemas/SegmentsFieldType" }
+        options: { type: array, items: { $ref: "#/components/schemas/SegmentsOption" } }
+        required: { type: boolean }
+        position: { type: integer, minimum: 0, maximum: 1000 }
+        archived: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    SegmentsFieldList:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/SegmentsField" } }
+        max: { type: integer, const: 50 }
+        next_cursor: { type: "null" }
+    SegmentsFieldInput:
+      type: object
+      required: [key, type, label]
+      properties:
+        key: { type: string, pattern: "^[a-z][a-z0-9_]{1,39}$" }
+        type: { $ref: "#/components/schemas/SegmentsFieldType" }
+        label: { $ref: "#/components/schemas/SegmentsLabel" }
+        options:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: Nur und Pflicht bei select/multiselect. Einträge als Objekt oder als einfacher String (= value).
+          items: { oneOf: [ { $ref: "#/components/schemas/SegmentsOption" }, { type: string, maxLength: 80 } ] }
+        required: { type: boolean, default: false }
+        position: { type: integer, minimum: 0, maximum: 1000, default: 0 }
+    SegmentsFieldPatch:
+      type: object
+      properties:
+        label: { $ref: "#/components/schemas/SegmentsLabel" }
+        options: { type: array, maxItems: 100, items: { oneOf: [ { $ref: "#/components/schemas/SegmentsOption" }, { type: string } ] } }
+        required: { type: boolean }
+        position: { type: integer, minimum: 0, maximum: 1000 }
+        archived: { type: boolean }
+    SegmentsCustomValue:
+      description: Wert je Feldtyp – text/select → string, number → number, date → "YYYY-MM-DD", boolean → boolean, multiselect → string[]
+      oneOf:
+        - { type: string }
+        - { type: number }
+        - { type: boolean }
+        - { type: array, items: { type: string }, minItems: 1, maxItems: 50 }
+    SegmentsCustomValues:
+      type: object
+      properties:
+        contact_id: { type: string, format: uuid }
+        custom: { type: object, additionalProperties: { $ref: "#/components/schemas/SegmentsCustomValue" } }
+        birthday: { type: [string, "null"], format: date }
+        updated_at: { type: string, format: date-time }
+    SegmentsCustomPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        values:
+          type: object
+          maxProperties: 50
+          additionalProperties: { oneOf: [ { $ref: "#/components/schemas/SegmentsCustomValue" }, { type: "null" } ] }
+        birthday: { type: [string, "null"], format: date }
+    SegmentsGroup:
+      type: object
+      required: [op, rules]
+      additionalProperties: false
+      properties:
+        op: { type: string, enum: [all, any], description: "all = UND, any = ODER" }
+        rules:
+          type: array
+          minItems: 1
+          maxItems: 30
+          items: { oneOf: [ { $ref: "#/components/schemas/SegmentsCondition" }, { $ref: "#/components/schemas/SegmentsGroup" } ] }
+    SegmentsCondition:
+      type: object
+      required: [field, operator]
+      additionalProperties: false
+      description: |
+        Erlaubte Kombinationen (alles andere → 422):
+        - `email_domain`: eq, neq (value Domain) · in, not_in (value Domain[] ≤ 50); ohne Groß-/Kleinschreibung
+        - `tags`: has_any, has_all, has_none (value string[] 1–20)
+        - `relationship`: eq, neq (value Relationship) · in (Relationship[]) · is_set, is_empty (ohne value). neq schließt „leer“ ein.
+        - `locale`: eq, neq (zweistelliger Code, z. B. "de"; verglichen mit den ersten zwei Zeichen) · in · is_set, is_empty
+        - `group`: in_any, in_none (value Gruppen-ID[] 1–50; fremde/unbekannte → 422 group_not_found)
+        - `custom` (mit `key`): je Feldtyp
+          text: eq, neq, contains (ohne Groß-/Kleinschreibung), is_set, is_empty ·
+          number: eq, neq, gt, gte, lt, lte (value number), is_set, is_empty ·
+          date: eq, neq, gt, gte, lt, lte (value "YYYY-MM-DD"), is_set, is_empty ·
+          boolean: eq (true/false), is_set, is_empty ·
+          select: eq, neq (Option), in (Option[]), is_set, is_empty ·
+          multiselect: contains (Option), in (mindestens eine aus Option[]), has_all (alle aus Option[]), is_set, is_empty.
+          neq trifft auch Kontakte ohne Wert.
+        - `birthday`: month_eq (value 1–12) · month_day_eq (value {"month", "day"}) · is_set, is_empty
+        - `created_at`: within_last_days, older_than_days (value 1–3650)
+        - `consent_marketing`: eq, neq (none | pending | granted | withdrawn) · in (Liste). Maßgeblich: jüngster Eintrag.
+        - `campaign`: received, not_received (value Kampagnen-ID; zählt Zustellstatus sent/delivered/delayed, ohne Testversand)
+        - `delivered`: within_last_days, not_within_last_days (value 1–3650; irgendeine zugestellte Mail, ohne Testversand)
+      properties:
+        field: { type: string, enum: [email_domain, tags, relationship, locale, group, custom, birthday, created_at, consent_marketing, campaign, delivered] }
+        key: { type: string, description: "nur bei field = custom: Schlüssel des Kontaktfelds" }
+        operator:
+          type: string
+          enum: [eq, neq, in, not_in, contains, gt, gte, lt, lte, is_set, is_empty, has_any, has_all, has_none, in_any, in_none,
+                 month_eq, month_day_eq, within_last_days, older_than_days, not_within_last_days, received, not_received]
+        value: { description: "je nach field/operator (siehe oben); bei is_set/is_empty weglassen" }
+      examples:
+        - { field: tags, operator: has_any, value: [vip] }
+        - { field: custom, key: plan, operator: in, value: [gold, silver] }
+        - { field: birthday, operator: month_day_eq, value: { month: 12, day: 24 } }
+    SegmentsSnapshot:
+      type: object
+      properties:
+        count: { type: [integer, "null"] }
+        computed_at: { type: [string, "null"], format: date-time }
+        stale: { type: boolean, description: Definition seit dem Stand geändert }
+    SegmentsSegment:
+      type: object
+      properties:
+        segment_id: { type: string, format: uuid }
+        name: { type: string, maxLength: 80 }
+        description: { type: [string, "null"], maxLength: 300 }
+        definition: { $ref: "#/components/schemas/SegmentsGroup" }
+        version: { type: integer }
+        snapshot: { $ref: "#/components/schemas/SegmentsSnapshot" }
+        created_by: { type: [string, "null"], format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    SegmentsSegmentInput:
+      type: object
+      required: [name, definition]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        description: { type: [string, "null"], maxLength: 300 }
+        definition: { $ref: "#/components/schemas/SegmentsGroup" }
+    SegmentsSegmentPatch:
+      type: object
+      properties:
+        version: { type: integer, description: "optional; abweichend → 409 version_conflict" }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        description: { type: [string, "null"], maxLength: 300 }
+        definition: { $ref: "#/components/schemas/SegmentsGroup" }
+    SegmentsSegmentPage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/SegmentsSegment" } }
+        next_cursor: { type: [string, "null"] }
+    SegmentsPreview:
+      type: object
+      properties:
+        count: { type: integer }
+        marketing_eligible: { type: integer, description: "davon mit Einwilligung granted und ohne Sperre" }
+        sample:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            properties:
+              contact_id: { type: string, format: uuid }
+              email: { type: string }
+              first_name: { type: [string, "null"] }
+              last_name: { type: [string, "null"] }
+    SegmentsContactPage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Contact" } }
+        source: { type: string, enum: [snapshot, live] }
+        total: { type: [integer, "null"] }
+        computed_at: { type: [string, "null"], format: date-time, description: "nur bei snapshot" }
+        next_cursor: { type: [string, "null"] }
+    SegmentsContactExtension:
+      description: "Ergänzung zu `Contact` (mit segments-import.patch): custom und birthday in jeder Kontaktausgabe."
+      type: object
+      properties:
+        custom: { type: object, additionalProperties: { $ref: "#/components/schemas/SegmentsCustomValue" } }
+        birthday: { type: [string, "null"], format: date }
+    SegmentsCampaignAudience:
+      description: |
+        Ergänzung zu Kampagnen (mit segments-campaign-audience.patch): `audience.segment_ids` in POST/PATCH /api/campaigns und in
+        der Kampagnenausgabe; `segment_ids` zusätzlich in POST /api/campaigns/audience/preview (fremde/unbekannte → 404).
+        Unbekanntes Segment in der Kampagne → 422 details.fields.audience = `segment_not_found`.
+        Prüfung (/check), Vorschau, Versand und Planen berechnen die Stände der Segmente eines Entwurfs neu; beim geplanten
+        Start gilt der Stand vom Zeitpunkt der Planung (Einwilligung, Sperrliste, Limits werden dann erneut geprüft;
+        mehr Empfänger als bestätigt → Kampagne zurück in den Entwurf).
+      type: object
+      properties:
+        group_ids: { type: array, items: { type: string, format: uuid }, maxItems: 50 }
+        tags: { type: array, items: { type: string, maxLength: 40 }, maxItems: 20 }
+        segment_ids: { type: array, items: { type: string, format: uuid }, maxItems: 20 }

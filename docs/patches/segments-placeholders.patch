@@ -1,0 +1,164 @@
+diff --git a/core/ccm/app.py b/core/ccm/app.py
+index 351110d..354fc7a 100644
+--- a/core/ccm/app.py
++++ b/core/ccm/app.py
+@@ -889,6 +889,16 @@ def messages_delete(req: Request, message_id: uuid.UUID):
+     return Response(status_code=204)
+ 
+ 
++def _with_custom(cur, rows: list[dict]) -> list[dict]:
++    """Werte der Kontaktfelder (contacts.custom) für Platzhalter {{custom.<key>}} ergänzen (Strang Segmente)."""
++    ids = [r["contact_id"] for r in rows if r.get("contact_id")]
++    if not ids:
++        return rows
++    cur.execute("SELECT contact_id, custom FROM ccm.contacts WHERE contact_id = ANY(%s::uuid[])", (ids,))
++    vals = {r["contact_id"]: r["custom"] for r in cur.fetchall()}
++    return [{**r, "custom": vals.get(r.get("contact_id")) or {}} for r in rows]
++
++
+ def _check(cur, c: dict, m: dict) -> dict:
+     """Vorabprüfung für die Oberfläche. Maßgeblich bleibt ccm.enqueue_message (prüft alles erneut, atomar)."""
+     o = _org_row(cur, c["org_id"])
+@@ -956,10 +966,10 @@ def _check(cur, c: dict, m: dict) -> dict:
+     if sup:
+         w("suppressed_recipients_skipped", sup)
+     if m["mode"] == "individual":
+-        missing = [r for r in deliver if C.missing_values([m["subject"], m["body_html"]], C.values_for(r, o["display_name"]))]
++        missing = [r for r in _with_custom(cur, deliver) if C.missing_values([m["subject"], m["body_html"]], C.values_for(r, o["display_name"]))]
+         if missing:
+             w("placeholder_missing_values", missing)
+-    elif C.placeholders_used(m["subject"], m["body_html"]) & set(C.PLACEHOLDERS):
++    elif any(C.is_placeholder(p) for p in C.placeholders_used(m["subject"], m["body_html"])):
+         w("placeholder_missing_values", count=0)     # Unterhaltung: Platzhalter werden nicht ersetzt
+     if m["classification"] == "regular" and C.PROMO.search(C.html_to_text(m["body_html"]) + " " + m["subject"]):
+         w("promotional_wording")
+@@ -995,7 +1005,7 @@ def messages_preview(req: Request, message_id: uuid.UUID, raw: bytes = Depends(r
+         rc = []
+         if m["mode"] == "individual":
+             cur.execute("SELECT * FROM ccm.resolve_recipients(%s,%s) WHERE NOT suppressed ORDER BY email_norm", (c["org_id"], message_id))
+-            rc = cur.fetchall()
++            rc = _with_custom(cur, cur.fetchall())
+     idx = max(0, int(d.get("recipient_index") or 0))
+     r = rc[min(idx, len(rc) - 1)] if rc else {}
+     vals = C.values_for(r, o["display_name"]) if m["mode"] == "individual" else {}
+diff --git a/core/ccm/content.py b/core/ccm/content.py
+index a1399c5..b51c68d 100644
+--- a/core/ccm/content.py
++++ b/core/ccm/content.py
+@@ -11,7 +11,9 @@ import nh3
+ ALLOWED_TAGS = {"p", "br", "strong", "b", "em", "i", "u", "s", "h2", "h3", "ul", "ol", "li", "blockquote", "a", "hr", "span"}
+ ALLOWED_ATTRS = {"a": {"href", "title"}}
+ PLACEHOLDERS = ("first_name", "last_name", "full_name", "salutation", "email", "org_name")
+-_PH = re.compile(r"\{\{\s*([a-z_]+)\s*\}\}")
++# {{custom.<key>}}: Werte der benutzerdefinierten Kontaktfelder (Strang Segmente, contacts.custom)
++CUSTOM_PREFIX = "custom."
++_PH = re.compile(r"\{\{\s*([a-z_]+|custom\.[a-z][a-z0-9_]{1,39})\s*\}\}")
+ EMAIL = re.compile(r"^[^@\s<>\"',;()\[\]\\]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+ PROMO = re.compile(r"(?i)\b(sale|discount|% off|buy now|limited offer|promo(code|tion)?|coupon|shop now|"
+                    r"giảm giá|khuyến mãi|ưu đãi|mua ngay|đặt hàng ngay)\b")
+@@ -37,15 +39,33 @@ def placeholders_used(*texts: str) -> set[str]:
+     return {m.group(1) for t in texts for m in _PH.finditer(t or "")}
+ 
+ 
++def is_placeholder(name: str) -> bool:
++    """Bekannter Platzhalter: Standardfeld oder custom.<key> (ob das Feld existiert, prüft die Vorschau über missing_values)."""
++    return name in PLACEHOLDERS or name.startswith(CUSTOM_PREFIX)
++
++
++def _custom_text(v) -> str:
++    """Feldwert als einzeiliger Text: Liste mit Komma, Ja/Nein als yes/no, Zahlen ohne .0, Zeilenumbrüche entfernt."""
++    if isinstance(v, bool):
++        s = "yes" if v else "no"
++    elif isinstance(v, list):
++        s = ", ".join(str(x) for x in v)
++    elif isinstance(v, float) and v.is_integer():
++        s = str(int(v))
++    else:
++        s = "" if v is None else str(v)
++    return " ".join(s.split())
++
++
+ def values_for(r: dict, org_name: str) -> dict[str, str]:
+     first, last = (r.get("first_name") or "").strip(), (r.get("last_name") or "").strip()
+     full = " ".join(x for x in (first, last) if x)
+     return {"first_name": first, "last_name": last, "full_name": full, "email": r.get("email") or "",
+             "salutation": (r.get("salutation") or "").strip() or ("Hello " + first if first else "Hello"),
+-            "org_name": org_name}
++            "org_name": org_name, **{CUSTOM_PREFIX + k: _custom_text(v) for k, v in (r.get("custom") or {}).items()}}
+ 
+ 
+-def fill(text: str, values: dict[str, str], escape: bool) -> str:
++def fill(text: str, values: dict[str, str], escape: bool = True) -> str:
+     def rep(m):
+         v = values.get(m.group(1), "")
+         return html.escape(v) if escape else v
+@@ -53,7 +73,7 @@ def fill(text: str, values: dict[str, str], escape: bool) -> str:
+ 
+ 
+ def missing_values(text_fields: list[str], values: dict[str, str]) -> list[str]:
+-    return sorted(k for k in placeholders_used(*text_fields) if k in PLACEHOLDERS and not values.get(k))
++    return sorted(k for k in placeholders_used(*text_fields) if is_placeholder(k) and not values.get(k))
+ 
+ 
+ def html_to_text(h: str) -> str:
+diff --git a/core/ccm/r_campaigns.py b/core/ccm/r_campaigns.py
+index 5a3cecd..f388d05 100644
+--- a/core/ccm/r_campaigns.py
++++ b/core/ccm/r_campaigns.py
+@@ -14,7 +14,7 @@ from fastapi import Depends, APIRouter, Header, Request, Response
+ from . import content as C
+ from . import db, unsub
+ from .app import raw_body, LIMIT, Fail, audit, body_json, client_ip, ctx, dec_cursor, enc_cursor, lim, need
+-from .app import _check, _load_msg, _msg_out, _org_row, _logo_url   # gleiche Vorabprüfung/Ausgabe wie /send
++from .app import _check, _load_msg, _msg_out, _org_row, _logo_url, _with_custom   # gleiche Vorabprüfung/Ausgabe wie /send
+ from .security import fingerprint, ip_prefix
+ from .w_campaigns import LOCALES, pick_locale, render
+ 
+@@ -356,6 +356,8 @@ def campaigns_preview(req: Request, campaign_id: uuid.UUID, raw: bytes = Depends
+         idx = max(0, min(int(d.get("recipient_index") or 0), 10_000)) if isinstance(d.get("recipient_index", 0), int) else 0
+         cur.execute("SELECT * FROM ccm.campaign_recipients(%s,%s) OFFSET %s LIMIT 1", (c["org_id"], campaign_id, idx))
+         r = cur.fetchone() or {}
++        if r:
++            r = _with_custom(cur, [r])[0]          # {{custom.<key>}}
+     loc = d.get("locale") if d.get("locale") in LOCALES else pick_locale(r.get("locale"), o["default_locale"])
+     out = render(o, camp, r, loc, f"{unsub.PUBLIC_URL}/u/preview", _logo_url(o))
+     return {**out, "locale": loc, "recipient": r.get("email"),
+diff --git a/core/ccm/r_mailbox.py b/core/ccm/r_mailbox.py
+index 90e0438..cc2e2ff 100644
+--- a/core/ccm/r_mailbox.py
++++ b/core/ccm/r_mailbox.py
+@@ -820,7 +820,7 @@ def _tpl_input(d: dict, partial: bool) -> dict:
+             errs["body_html"] = "too_long"
+         else:
+             out["body_html"] = C.clean_html(raw or "")
+-    unknown = sorted(C.placeholders_used(out.get("subject", ""), out.get("body_html", "")) - set(C.PLACEHOLDERS))
++    unknown = sorted(p for p in C.placeholders_used(out.get("subject", ""), out.get("body_html", "")) if not C.is_placeholder(p))
+     if unknown:
+         errs["body_html" if "body_html" in out else "subject"] = "unknown_placeholder"
+     if errs:
+diff --git a/core/ccm/w_campaigns.py b/core/ccm/w_campaigns.py
+index 76aa81c..62b6d26 100644
+--- a/core/ccm/w_campaigns.py
++++ b/core/ccm/w_campaigns.py
+@@ -86,7 +86,7 @@ def build_campaign_payload(cur, job: dict) -> tuple[dict, str]:
+     norm = sj["recipient_norm"]
+     k = {}
+     if sj["contact_id"]:
+-        cur.execute("SELECT email, first_name, last_name, salutation, locale FROM ccm.contacts WHERE contact_id = %s", (sj["contact_id"],))
++        cur.execute("SELECT email, first_name, last_name, salutation, locale, custom FROM ccm.contacts WHERE contact_id = %s", (sj["contact_id"],))
+         k = cur.fetchone() or {}
+     email = k.get("email") or norm
+     # Unmittelbar vor dem Versand erneut: Sperrliste und (außer Testversand) Einwilligung
+diff --git a/core/ccm/worker.py b/core/ccm/worker.py
+index 260f9be..9243d3a 100644
+--- a/core/ccm/worker.py
++++ b/core/ccm/worker.py
+@@ -56,7 +56,7 @@ def build_payload(cur, job: dict) -> tuple[dict, str]:
+         r = rcpts[0]
+         k = {}
+         if r["contact_id"]:
+-            cur.execute("SELECT first_name, last_name, salutation FROM ccm.contacts WHERE contact_id = %s", (r["contact_id"],))
++            cur.execute("SELECT first_name, last_name, salutation, custom FROM ccm.contacts WHERE contact_id = %s", (r["contact_id"],))
+             k = cur.fetchone() or {}
+         vals = C.values_for({**k, "email": r["email"]}, o["display_name"])
+         subject, body = C.fill(subject, vals, escape=False), C.fill(body, vals, escape=True)
