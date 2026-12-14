@@ -825,10 +825,23 @@ components:
         starts_at: { type: [string, "null"], format: date-time }
         ends_at: { type: [string, "null"], format: date-time }
         active: { type: boolean }
+        kind: { type: string, enum: [notice, incident, maintenance], description: "Art (ops, 201): notice = Hinweis (Standard), incident = technische Störung, maintenance = Wartung; nach dem Anlegen unveränderlich" }
+        status: { type: [string, "null"], enum: [investigating, identified, monitoring, resolved, scheduled, in_progress, completed, cancelled, null], description: "Störung: investigating/identified/monitoring/resolved; Wartung: scheduled/in_progress/completed/cancelled; Hinweis: null. Abschluss setzt resolved_at und active=false" }
+        components: { type: array, items: { type: string, enum: [sending, mailboxes, webmail, api] }, description: Betroffene Bereiche (Statusseite) }
+        public: { type: boolean, description: "Auf der öffentlichen Statusseite zeigen (nur ohne org_ids)" }
+        internal_notes: { type: [string, "null"], maxLength: 5000, description: Nur Betreiber – nie öffentlich oder für Mandanten }
+        window_starts_at: { type: [string, "null"], format: date-time, description: Wartungsfenster Beginn (nur maintenance) }
+        window_ends_at: { type: [string, "null"], format: date-time }
+        security_incident_id: { type: [string, "null"], format: uuid, description: Optionaler Verweis auf einen Sicherheitsvorfall (Rechtsstrang) }
+        update_message: { type: string, maxLength: 2000, description: "Nur Eingabe: legt zugleich einen Verlaufseintrag mit dieser öffentlichen Mitteilung an" }
     SaasAdminNotice:
       allOf:
         - { $ref: "#/components/schemas/SaasNoticeInput" }
         - { type: object, properties: { notice_id: { type: string }, created_by: { type: string }, created_at: { type: string }, updated_at: { type: string } } }
+        - type: object
+          properties:
+            resolved_at: { type: [string, "null"] }
+            updates: { type: array, description: "Verlauf (ops.yaml OpsNoticeUpdate)", items: { type: object } }
     SaasUsedCap:
       type: object
       properties: { used: { type: integer }, cap: { type: [integer, "null"] } }
@@ -871,6 +884,16 @@ components:
         sync_state: { type: [string, "null"] }
         last_check: { type: [string, "null"] }
         created_at: { type: string }
+        dns:
+          type: object
+          description: "Letzter DNS-Prüfstand (ops, 201). sending: pass|fail|missing|unknown aus der Absenderprüfung (mx null); mail: ok|warning|missing|error… aus der Domainprüfung; ohne Prüfung alle null"
+          properties:
+            spf: { type: [string, "null"] }
+            dkim: { type: [string, "null"] }
+            dmarc: { type: [string, "null"] }
+            mx: { type: [string, "null"] }
+            checked_at: { type: [string, "null"] }
+            source: { type: [string, "null"] }
     SaasHealth:
       type: object
       properties:

@@ -1,0 +1,503 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment Betrieb (ops)
+  version: 1.0.0-ops
+  description: |
+    Betrieb für die Betreiberkonsole (Operations Center) und die öffentliche Statusseite. Ergänzt `api/openapi.yaml`
+    (Cookie-Sitzung, `X-CCM-Request: 1` bei schreibenden Aufrufen, Fehler `{ error, details? }`). SQL: `core/sql/201_ops.sql`.
+
+    Zugriff `/api/admin/ops/*` und `POST /api/admin/notices/{id}/updates` wie `admin.yaml`: Nicht-Betreiber (auch ohne Sitzung)
+    → 404 `not_found`; Betreiber ohne MFA → 403 `mfa_required`; Schreiben nur `operator_admin` (sonst 403 `forbidden`) mit
+    Pflichtgrund `reason` (5–500 Zeichen). Jede Handlung – auch Lesen – wird protokolliert.
+
+    Datenquellen
+    - Hostzustand (Dienste, Platte, Last, Zertifikat, Version, DB-Größe, Sicherungsgrößen, Mailserver je Host) meldet der Host alle
+      5 Minuten (`deploy/ops/ops-collect.sh`). Fehlt der Bericht: `status: unknown`, `problems: [host_report_missing]`; älter als
+      15 Minuten: `host_report_stale`. Felder, die eine Quelle nicht liefert, sind `null` – es werden keine Werte erfunden.
+    - Sicherungen (`deploy/backup.sh`) und Wiederherstellungstests (`deploy/ops/restore-test.sh`) melden jedes Ergebnis.
+      Ziel nur als Art (`local`, `external` mit `kind` s3|sftp|rest|b2|azure|gs|rsync|other|none) – nie Hostnamen.
+    - Ohne Mailserver: `GET /api/admin/ops/mailservers` → `status: not_configured`, `items: []`.
+
+    Bestehendes, erweitert (nicht doppelt)
+    - Störungen und Wartungen sind Systemmeldungen (`/api/admin/notices`, saas.yaml) mit `kind` incident|maintenance, `status`,
+      `components`, `public`, `internal_notes`, Wartungsfenster und optionalem Verweis `security_incident_id` auf einen
+      Sicherheitsvorfall des Rechtsstrangs (Datenschutzvorfälle werden dort geführt, nicht hier). Fortschritt: unten.
+    - DNS-Prüfstand je Domain (SPF/DKIM/DMARC/MX): Feld `dns` in `GET /api/admin/domains/overview` (saas.yaml).
+    - Warteschlangen, Worker, Fehler 24 h: weiterhin `GET /api/admin/health` (unverändert).
+    Nicht hier: Versandwarteschlangen je Mailserver, plattformweite Zustellstatistik, Zustellprotokoll je Nachricht (Strang Mailfluss).
+
+    Öffentlich: `GET /api/public/status` (ohne Anmeldung, `Cache-Control: public, max-age=30`, 60 Abrufe/Minute je IP, sonst 429
+    `rate_limited`). Bereiche exakt `sending`, `mailboxes`, `webmail`, `api`. Zustände: `operational`, `degraded`,
+    `partial_outage`, `major_outage`, `maintenance`, `not_available` (Bereich nicht angeboten, z. B. ohne Mailserver).
+    Ableitung: automatisch (Worker-Lebenszeichen/Versandrückstand → `sending`; Mailserver → `mailboxes`/`webmail`), überschrieben
+    durch öffentliche Störungen (Schwere critical → major_outage, warning → partial_outage, info bzw. Status monitoring → degraded)
+    und laufende Wartungen (→ maintenance); der schlechteste Zustand gewinnt. Enthält nur öffentliche Titel/Texte öffentlicher
+    Meldungen (`public: true`, nicht gezielt) – keine Organisationen, Hostnamen, Versionen, IPs, internen Notizen. Dieselbe JSON
+    speist die unabhängige statische Statusseite (`deploy/status/`, docs/STATUSSEITE.md).
+paths:
+  /api/admin/ops/system:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Systemzustand – Dienste, Platte, Last, Speicher, Zertifikatslaufzeit, Version/Commit, Datenbank, Worker-Alter.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/OpsSystem" } } } }
+        "403": { $ref: "#/components/responses/OpsError" }
+        "404": { $ref: "#/components/responses/OpsError" }
+  /api/admin/ops/mailservers:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Mailserver je Host (Zustand, Version, Zertifikat, Last, Befunde) – ohne Mailserver status not_configured.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/OpsMailservers" } } } }
+        "403": { $ref: "#/components/responses/OpsError" }
+        "404": { $ref: "#/components/responses/OpsError" }
+  /api/admin/ops/storage:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Speicherverbrauch – Datenbank (größte Tabellen), Sicherungen, je Organisation (Anhänge, Medien, Postfächer).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/OpsStorage" } } } }
+        "403": { $ref: "#/components/responses/OpsError" }
+        "404": { $ref: "#/components/responses/OpsError" }
+  /api/admin/ops/storage/orgs/{org_id}:
+    parameters: [ { in: path, name: org_id, required: true, schema: { type: string } } ]
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Speicher einer Organisation je Postfach (Adresse nur für operator_admin/operator_support, sonst null).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/OpsOrgStorageDetail" } } } }
+        "403": { $ref: "#/components/responses/OpsError" }
+        "404": { $ref: "#/components/responses/OpsError" }
+  /api/admin/ops/mailboxes/{mailbox_id}:
+    parameters: [ { in: path, name: mailbox_id, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: |
+        Postfachdiagnose – Abgleich mit dem Mailserver, Quota, Domainprüfung, letzte Zustellfehler (nur Zeit, Empfängerdomain,
+        SMTP-Code; Quelle platform_sending = über die Plattform gesendete Nachrichten des Postfachinhabers; gemeinsame Postfächer
+        not_attributable). Zustellprotokolle des Mailservers selbst: Strang Mailfluss.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/OpsMailboxDiagnosis" } } } }
+        "403": { $ref: "#/components/responses/OpsError" }
+        "404": { $ref: "#/components/responses/OpsError" }
+  /api/admin/ops/backups:
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Sicherungen (letzter Erfolg, Dauer, Ziele nach Art, Liste) und Wiederherstellungsprüfung (letzter Test, RTO/RPO).
+      parameters:
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 200, default: 30 } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/OpsBackups" } } } }
+        "403": { $ref: "#/components/responses/OpsError" }
+        "404": { $ref: "#/components/responses/OpsError" }
+        "422": { $ref: "#/components/responses/OpsError" }
+  /api/admin/notices/{notice_id}/updates:
+    parameters: [ { in: path, name: notice_id, required: true, schema: { type: string, format: uuid } } ]
+    post:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: |
+        Fortschritt einer Störung/Wartung: neuer Status und/oder öffentliche Mitteilung (`message`, erscheint auf der Statusseite,
+        wenn die Meldung `public` ist) und/oder interne Notiz. Pflichtgrund. Abschluss (resolved/completed/cancelled) setzt
+        `resolved_at` und blendet die Meldung für Mandanten aus. Für `kind: notice` → 422.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/OpsNoticeUpdateInput" } } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/OpsNotice" } } } }
+        "403": { $ref: "#/components/responses/OpsError" }
+        "404": { $ref: "#/components/responses/OpsError" }
+        "422": { $ref: "#/components/responses/OpsError" }
+  /api/public/status:
+    get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
+      security: []
+      tags: [public]
+      summary: Öffentliche Statusdaten (Gesamtzustand, Bereiche sending/mailboxes/webmail/api, aktive Störungen, Wartungen).
+      responses:
+        "200":
+          description: Statusdaten (Cache-Control public, max-age=30)
+          content: { application/json: { schema: { $ref: "#/components/schemas/OpsPublicStatus" } } }
+        "429": { $ref: "#/components/responses/OpsError" }
+components:
+  responses:
+    OpsError:
+      description: Fehler `{ error, details? }`
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties: { error: { type: string }, details: { type: object } }
+  schemas:
+    OpsProblems:
+      type: array
+      items: { type: string }
+      description: |
+        Befundcodes. System: host_report_missing, host_report_stale, service_down:<dienst>, service_unhealthy:<dienst>, disk_high (≥ 85 %),
+        cert_expiring (< 21 Tage), worker_stale (> 5 min). Sicherung: no_successful_backup, backup_stale (> 26 h), last_backup_failed,
+        external_not_configured, external_failed, no_restore_test, restore_test_failed, restore_test_stale (> 8 Tage).
+    OpsService:
+      type: object
+      properties:
+        name: { type: string, description: "Compose-Dienst (api, worker, postgres, caddy, web, clamav)" }
+        state: { type: string, description: "running, exited, restarting …" }
+        health: { type: [string, "null"], description: "healthy, unhealthy, starting oder null (kein Healthcheck)" }
+        started_at: { type: string }
+        restarts: { type: integer }
+    OpsSystem:
+      type: object
+      required: [now, status, problems, host, database, worker]
+      properties:
+        now: { type: string, format: date-time }
+        status: { type: string, enum: [ok, degraded, unknown] }
+        problems: { $ref: "#/components/schemas/OpsProblems" }
+        host:
+          type: [object, "null"]
+          properties:
+            reported_at: { type: string, format: date-time }
+            age_s: { type: integer }
+            services: { type: array, items: { $ref: "#/components/schemas/OpsService" } }
+            disk:
+              type: [object, "null"]
+              description: "root (/) und docker (/var/lib/docker): total_bytes, used_bytes, avail_bytes, used_pct"
+              additionalProperties: { type: object }
+            load: { type: [object, "null"], properties: { 1m: { type: number }, 5m: { type: number }, 15m: { type: number }, cpus: { type: [integer, "null"] } } }
+            memory: { type: [object, "null"], properties: { total_bytes: { type: [integer, "null"] }, available_bytes: { type: [integer, "null"] } } }
+            uptime_s: { type: [integer, "null"] }
+            cert: { type: [object, "null"], properties: { not_after: { type: [string, "null"] }, days_left: { type: [integer, "null"] } } }
+            version:
+              type: [object, "null"]
+              properties:
+                commit: { type: [string, "null"] }
+                deployed_at: { type: [string, "null"] }
+                contract: { type: [string, "null"], description: API-Vertragsversion }
+        database:
+          type: object
+          properties:
+            schema_bytes: { type: integer, description: "Schema ccm (live berechnet)" }
+            size_bytes: { type: [integer, "null"], description: "ganze Datenbank (Hostbericht)" }
+            connections: { type: [integer, "null"] }
+            migrations: { type: [integer, "null"] }
+            last_migration: { type: [string, "null"] }
+            server_version: { type: integer, description: Hauptversion PostgreSQL }
+        worker:
+          type: object
+          properties:
+            last_seen: { type: [string, "null"], format: date-time }
+            age_s: { type: [integer, "null"], description: "Alter der letzten Worker-Runde (Lebenszeichen) in Sekunden" }
+    OpsMailserver:
+      type: object
+      properties:
+        label: { type: string, description: "Bezeichnung ohne Hostnamen (z. B. mailserver-1)" }
+        status: { type: string, enum: [ok, degraded, stale, down, unknown] }
+        reachable: { type: [boolean, "null"] }
+        generated_at: { type: [integer, "null"], description: "Zeitpunkt des Zustandsberichts des Mailservers (Unix-Zeit)" }
+        age_s: { type: [integer, "null"] }
+        overall: { type: [string, "null"] }
+        findings: { type: [object, "null"], properties: { error: { type: integer }, warn: { type: integer } } }
+        codes: { type: [array, "null"], items: { type: object, properties: { level: { type: string }, code: { type: string } } } }
+        version: { type: [string, "null"] }
+        cert_days_left: { type: [number, "null"] }
+        load_1m: { type: [number, "null"] }
+        disk_used_pct: { type: [number, "null"] }
+    OpsMailservers:
+      type: object
+      required: [status, items]
+      properties:
+        status: { type: string, enum: [not_configured, ok, degraded, down, unknown] }
+        items: { type: array, items: { $ref: "#/components/schemas/OpsMailserver" } }
+        reported_at: { type: [string, "null"], format: date-time }
+        recent_events:
+          type: array
+          description: "Meldungen der Komponente mailserver der letzten 24 h (ops_events)"
+          items: { type: object, properties: { code: { type: string }, level: { type: string }, count: { type: integer }, last_seen: { type: string } } }
+    OpsOrgStorage:
+      type: object
+      properties:
+        org_id: { type: string }
+        display_name: { type: string }
+        status: { type: string }
+        plan_id: { type: string }
+        storage_cap_bytes: { type: [integer, "null"] }
+        attachments_bytes: { type: integer }
+        attachments: { type: integer }
+        media_bytes: { type: integer }
+        mailboxes: { type: integer }
+        mailbox_quota_bytes: { type: integer }
+        mailbox_used_bytes: { type: [integer, "null"], description: "vom Mailserver gemeldet; null = noch keine Angabe" }
+        mailbox_usage_at: { type: [string, "null"] }
+    OpsStorage:
+      type: object
+      required: [database, backups, items, next_cursor]
+      properties:
+        database:
+          type: object
+          properties:
+            size_bytes: { type: [integer, "null"] }
+            schema_bytes: { type: integer }
+            largest_tables: { type: array, items: { type: object, properties: { table: { type: string }, bytes: { type: integer } } } }
+        backups:
+          type: object
+          properties:
+            dir_bytes: { type: [integer, "null"] }
+            encrypted_bytes: { type: [integer, "null"] }
+            plain_files: { type: [integer, "null"] }
+        reported_at: { type: [string, "null"] }
+        items: { type: array, items: { $ref: "#/components/schemas/OpsOrgStorage" } }
+        next_cursor: { type: "null" }
+    OpsMailboxStorage:
+      type: object
+      properties:
+        mailbox_id: { type: string, format: uuid }
+        address: { type: [string, "null"] }
+        domain: { type: string }
+        kind: { type: string, enum: [personal, shared] }
+        status: { type: string }
+        quota_bytes: { type: integer }
+        used_bytes: { type: [integer, "null"] }
+        usage_at: { type: [string, "null"] }
+        used_ratio: { type: [number, "null"], description: "0–1" }
+        sync_state: { type: string }
+    OpsOrgStorageDetail:
+      allOf:
+        - { $ref: "#/components/schemas/OpsOrgStorage" }
+        - type: object
+          properties:
+            mailbox_items: { type: array, items: { $ref: "#/components/schemas/OpsMailboxStorage" } }
+    OpsMailboxDiagnosis:
+      type: object
+      properties:
+        mailbox_id: { type: string, format: uuid }
+        org_id: { type: string }
+        address: { type: [string, "null"] }
+        domain: { type: string }
+        kind: { type: string }
+        status: { type: string }
+        quota:
+          type: object
+          properties:
+            quota_bytes: { type: integer }
+            used_bytes: { type: [integer, "null"] }
+            usage_at: { type: [string, "null"] }
+            used_ratio: { type: [number, "null"] }
+        sync:
+          type: object
+          properties:
+            state: { type: string, enum: [not_required, pending_infrastructure, pending, synced, error, unsupported] }
+            attempts: { type: integer }
+            next_attempt_at: { type: [string, "null"] }
+            last_error: { type: [string, "null"], description: Fehlercode des Abgleichs (ohne Inhalte) }
+            synced_at: { type: [string, "null"] }
+        domain_state:
+          type: object
+          properties:
+            status: { type: string }
+            sync_state: { type: string }
+            last_check_at: { type: [string, "null"] }
+            last_check_overall: { type: [string, "null"] }
+        forwarding: { type: boolean }
+        delivery_failures:
+          type: object
+          properties:
+            source: { type: string, enum: [platform_sending, not_attributable] }
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  at: { type: string }
+                  recipient_domain: { type: string }
+                  status: { type: string, enum: [bounced, failed, complained, delayed] }
+                  smtp_code: { type: [string, "null"], description: "z. B. 5.1.1 oder 421; nie der Text" }
+        mailserver: { type: string, enum: [not_configured, ok, degraded, down, unknown] }
+    OpsBackupItem:
+      type: object
+      properties:
+        id: { type: integer }
+        at: { type: string }
+        kind: { type: string, enum: [daily, pre-deploy, pre-restore, manual] }
+        ok: { type: boolean }
+        started_at: { type: [string, "null"] }
+        duration_s: { type: [integer, "null"] }
+        size_bytes: { type: [integer, "null"] }
+        file: { type: [string, "null"] }
+        sha256: { type: [string, "null"] }
+        dump_entries: { type: [integer, "null"] }
+        local: { type: object, properties: { status: { type: string }, encrypted: { type: boolean }, check: { type: [string, "null"] } } }
+        external: { type: object, properties: { status: { type: string }, kind: { type: string }, check: { type: [string, "null"] } } }
+    OpsBackups:
+      type: object
+      required: [status, problems, targets, schedule, items, restore_tests]
+      properties:
+        status: { type: string, enum: [ok, warning, error] }
+        problems: { $ref: "#/components/schemas/OpsProblems" }
+        last_success:
+          type: [object, "null"]
+          properties:
+            at: { type: string }
+            kind: { type: string }
+            duration_s: { type: [integer, "null"] }
+            size_bytes: { type: [integer, "null"] }
+            age_s: { type: integer }
+        targets:
+          type: array
+          items:
+            type: object
+            properties:
+              type: { type: string, enum: [local, external] }
+              kind: { type: string, description: "nur external: s3, sftp, rest, b2, azure, gs, rsync, other, none" }
+              configured: { type: boolean }
+              encrypted: { type: boolean }
+              status: { type: string, description: "ok, fail, failed, retention_failed, not_configured, unknown" }
+              last_success_at: { type: [string, "null"] }
+        schedule:
+          type: object
+          properties:
+            interval_s: { type: integer }
+            cron_utc: { type: string }
+            restore_test_cron_utc: { type: string }
+            retention: { type: object }
+        storage: { type: object, properties: { dir_bytes: { type: [integer, "null"] }, encrypted_bytes: { type: [integer, "null"] } } }
+        restore_test:
+          type: [object, "null"]
+          description: |
+            Letzter Wiederherstellungstest. rto_s = Dauer vom Start bis geprüft (mode all: inkl. Anwendung), db_rto_s = nur Datenbank;
+            backup_age_s = Alter der eingespielten Sicherung beim Test; rpo_s = größter möglicher Datenverlust (Sicherungsintervall
+            bzw. Alter, falls größer).
+          properties:
+            at: { type: string }
+            mode: { type: string, enum: [db, app, all] }
+            source: { type: string, enum: [plain, restic] }
+            ok: { type: boolean }
+            error: { type: [string, "null"] }
+            rto_s: { type: [number, "null"] }
+            db_rto_s: { type: [number, "null"] }
+            backup_age_s: { type: [integer, "null"] }
+            rpo_s: { type: integer }
+            checks: { type: [object, "null"] }
+            steps_s: { type: [object, "null"] }
+        last_app_restore: { type: [object, "null"], properties: { at: { type: string }, rto_s: { type: [number, "null"] } } }
+        restore_tests:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              at: { type: string }
+              mode: { type: string }
+              source: { type: string }
+              ok: { type: boolean }
+              rto_s: { type: [number, "null"] }
+              backup_age_s: { type: [integer, "null"] }
+              error: { type: [string, "null"] }
+        items: { type: array, items: { $ref: "#/components/schemas/OpsBackupItem" } }
+    OpsNoticeUpdateInput:
+      type: object
+      required: [reason]
+      properties:
+        status: { type: string, enum: [investigating, identified, monitoring, resolved, scheduled, in_progress, completed, cancelled] }
+        message: { type: string, maxLength: 2000, description: Öffentliche Mitteilung }
+        internal_note: { type: string, maxLength: 5000, description: Nur Betreiber }
+        reason: { type: string, minLength: 5, maxLength: 500 }
+    OpsNoticeUpdate:
+      type: object
+      properties:
+        id: { type: integer }
+        at: { type: string }
+        status: { type: [string, "null"] }
+        public_message: { type: [string, "null"] }
+        internal_note: { type: [string, "null"] }
+        operator_id: { type: [string, "null"] }
+    OpsNotice:
+      type: object
+      description: Systemmeldung wie SaasAdminNotice (saas.yaml) inkl. Störungs-/Wartungsfeldern und Verlauf.
+      properties:
+        notice_id: { type: string }
+        title: { type: string }
+        body: { type: string }
+        severity: { type: string, enum: [info, warning, critical] }
+        org_ids: { type: [array, "null"], items: { type: string } }
+        starts_at: { type: string }
+        ends_at: { type: [string, "null"] }
+        active: { type: boolean }
+        kind: { type: string, enum: [notice, incident, maintenance] }
+        status: { type: [string, "null"] }
+        components: { type: array, items: { type: string, enum: [sending, mailboxes, webmail, api] } }
+        public: { type: boolean }
+        internal_notes: { type: [string, "null"] }
+        window_starts_at: { type: [string, "null"] }
+        window_ends_at: { type: [string, "null"] }
+        resolved_at: { type: [string, "null"] }
+        security_incident_id: { type: [string, "null"] }
+        created_by: { type: string }
+        created_at: { type: string }
+        updated_at: { type: string }
+        updates: { type: array, items: { $ref: "#/components/schemas/OpsNoticeUpdate" } }
+    OpsComponentStatus:
+      type: string
+      enum: [operational, degraded, partial_outage, major_outage, maintenance, not_available]
+    OpsPublicStatus:
+      type: object
+      required: [schema, generated_at, status, components, incidents, maintenance]
+      properties:
+        schema: { type: integer, const: 1 }
+        generated_at: { type: string, format: date-time }
+        status: { $ref: "#/components/schemas/OpsComponentStatus" }
+        components:
+          type: object
+          required: [sending, mailboxes, webmail, api]
+          properties:
+            sending: { $ref: "#/components/schemas/OpsComponentStatus" }
+            mailboxes: { $ref: "#/components/schemas/OpsComponentStatus" }
+            webmail: { $ref: "#/components/schemas/OpsComponentStatus" }
+            api: { $ref: "#/components/schemas/OpsComponentStatus" }
+        incidents:
+          type: array
+          description: Öffentliche Störungen (offen oder in den letzten 24 h behoben)
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              title: { type: string }
+              message: { type: string }
+              status: { type: string, enum: [investigating, identified, monitoring, resolved] }
+              severity: { type: string, enum: [info, warning, critical] }
+              components: { type: array, items: { type: string } }
+              started_at: { type: string }
+              updated_at: { type: string }
+              resolved_at: { type: [string, "null"] }
+              updates: { type: array, items: { type: object, properties: { at: { type: string }, status: { type: [string, "null"] }, message: { type: string } } } }
+        maintenance:
+          type: array
+          description: Öffentliche Wartungen (geplant, laufend oder in den letzten 24 h abgeschlossen)
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              title: { type: string }
+              message: { type: string }
+              status: { type: string, enum: [scheduled, in_progress, completed, cancelled] }
+              components: { type: array, items: { type: string } }
+              starts_at: { type: [string, "null"] }
+              ends_at: { type: [string, "null"] }

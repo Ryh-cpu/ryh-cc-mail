@@ -6,6 +6,24 @@ Brechende Änderungen nur nach Abstimmung mit der Oberfläche (Lovable) und nur 
 
     - BREAKING (abgestimmt): `<kennung>` – Begründung, mit wem/wann abgestimmt
 
+## Unreleased – ops
+
+Betrieb, Datensicherung, Statusseite (Fragment `api/fragments/ops.yaml`, SQL 201). Nur additiv (`apidiff`: 0 brechend).
+- **Neu (Betreiber):** `GET /api/admin/ops/system` (Dienste, Platte, Last, Zertifikat, Version, Datenbank, Worker),
+  `GET /api/admin/ops/mailservers` (je Host; ohne Mailserver `status: not_configured`, keine erfundenen Werte),
+  `GET /api/admin/ops/storage` und `…/storage/orgs/{org_id}` (Speicher je Organisation und je Postfach),
+  `GET /api/admin/ops/mailboxes/{mailbox_id}` (Postfachdiagnose: Abgleich, Quota, letzte Zustellfehler nur mit Zeit,
+  Empfängerdomain, SMTP-Code), `GET /api/admin/ops/backups` (letzter Erfolg, Dauer, Ziele nur als Art, letzter
+  Wiederherstellungstest mit RTO/RPO).
+- **Störungen/Wartungen als Erweiterung der Systemmeldungen:** `/api/admin/notices` kennt jetzt `kind`
+  (notice|incident|maintenance), `status`, `components` (sending|mailboxes|webmail|api), `public`, `internal_notes`,
+  Wartungsfenster, `resolved_at`, `updates` (Verlauf) und optional `security_incident_id` (Verweis auf den Rechtsstrang).
+  Eingabe `update_message` legt zugleich einen öffentlichen Verlaufseintrag an. Neu: `POST /api/admin/notices/{id}/updates`
+  (operator_admin, Pflichtgrund). Bestehende Aufrufe ohne die neuen Felder verhalten sich wie bisher (`kind: notice`).
+- `GET /api/admin/domains/overview`: neues Feld `dns` je Zeile (SPF/DKIM/DMARC/MX, Prüfzeitpunkt, Quelle).
+- **Neu (öffentlich):** `GET /api/public/status` – Gesamtzustand, Bereiche `sending`, `mailboxes`, `webmail`, `api`,
+  öffentliche Störungen und Wartungen; `Cache-Control: public, max-age=30`, 60/min je IP. Speist die statische Statusseite.
+
 ## 2.3.0 – 2026-12-15 (neue Vertragsstruktur x-plan-gate → MINOR)
 
 - **Neu: `x-plan-gate`** an 14 Operationen (A/B-Tests, Umfragen, Archiv, Präferenzcenter): maschinenlesbare Wirkung

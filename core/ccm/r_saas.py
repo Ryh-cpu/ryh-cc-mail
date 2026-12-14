@@ -986,7 +986,10 @@ def admin_notices(req: Request):
     return {"items": _acall("SELECT ccm.admin_notices(%s,%s) AS r", (th, _aip(req))), "next_cursor": None}
 
 
-NOTICE_KEYS = {"title", "body", "severity", "org_ids", "starts_at", "ends_at", "active"}
+NOTICE_KEYS = {"title", "body", "severity", "org_ids", "starts_at", "ends_at", "active",
+               # Störungen/Wartungen (201_ops, Strang Betrieb)
+               "kind", "status", "components", "public", "internal_notes", "window_starts_at", "window_ends_at",
+               "security_incident_id", "update_message"}
 
 
 def _notice_body(raw: bytes) -> dict:

@@ -207,3 +207,11 @@ Alle Entscheidungen sind reversibel und innerhalb der bestehenden Architektur ge
 - **Vertrag:** jede Operation trägt `x-permission`, `x-feature`, `x-gates`; alle Testaufrufe werden gegen den Vertrag geprüft;
   `tools/apidiff.js` verhindert unabgestimmte brechende Änderungen (Freigabe nur über eine `BREAKING (abgestimmt)`-Zeile im
   CHANGELOG). Lovable erhält eine einzige gebündelte, validierte Datei (`ryhcc-mail-openapi.yaml`).
+- **Sicherung/Wiederherstellung (ops, 201):** restic (gepinnt 0.18.0, als Container) lokal verschlüsselt und – sobald Lars
+  das Ziel einträgt – extern (S3/SFTP); Aufbewahrung 14 d / 8 w / 12 m; Klartext-Dumps nur noch kurz für Rollbacks.
+  Wiederherstellungsschlüssel offline bei Lars (zweiter restic-Schlüssel). Wöchentlicher Test stellt DB **und** Anwendung
+  isoliert wieder her (Audit-Kette, RLS, HTTP) und meldet RTO/RPO an die Betreiberkonsole (docs/WIEDERHERSTELLUNG.md).
+  Ziel: RPO 24 h, RTO Host intakt < 15 min, Totalverlust ≈ 1–2 h.
+- **Störungen/Wartungen** sind erweiterte Systemmeldungen (keine zweite Struktur); Sicherheitsvorfälle führt der
+  Rechtsstrang, verknüpft nur per ID. **Statusseite** statisch auf Cloudflare Pages, gespeist aus `GET /api/public/status`
+  (Positivliste), unabhängig von ryh-ccmail-01.
