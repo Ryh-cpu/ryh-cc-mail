@@ -4,7 +4,7 @@
 #   bash /opt/ryh-ccmail/repo/deploy/web-deploy.sh
 set -euo pipefail
 W=/opt/ryh-ccmail/web
-[ -d "$W/.git" ] || git clone -q https://github.com/RyhGroup/ryh-cc-mail-web.git "$W"
+[ -d "$W/.git" ] || git clone -q gh-ccm-web:RyhGroup/pixel-perfect-screenshot.git "$W"
 git -C "$W" pull -q --ff-only
 echo "Web-Stand: $(git -C "$W" log -1 --format='%h %s')"
 docker run --rm -v "$W":/src -w /src -e VITE_CCM_MOCK= node:22.22-alpine sh -c "npm ci --no-audit --no-fund && npm run build"

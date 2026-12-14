@@ -15,7 +15,7 @@ VALUES (:'org', :'name', :'disp', :'loc', nullif(:'idorg', ''))
 ON CONFLICT (org_id) DO UPDATE SET name = excluded.name, identity_org_id = coalesce(excluded.identity_org_id, ccm.orgs.identity_org_id);
 INSERT INTO ccm.org_limits(org_id) VALUES (:'org') ON CONFLICT DO NOTHING;
 INSERT INTO ccm.sender_identities(org_id, from_name, from_email, reply_to, domain, provider_team, is_default)
-SELECT :'org', :'fromn', lower(:'frome'), lower(:'reply'), split_part(lower(:'frome'), '@', 2), 'ryhcc-mail-external', true
+SELECT :'org', :'fromn', lower(:'frome'), lower(:'reply'), split_part(lower(:'frome'), '@', 2), 'resend-dergutachter', true
  WHERE NOT EXISTS (SELECT 1 FROM ccm.sender_identities WHERE org_id = :'org' AND is_default);
 SELECT ccm.log(:'org', NULL, 'operator', 'org.provisioned', 'org', :'org', '{}'::jsonb, NULL);
 COMMIT;

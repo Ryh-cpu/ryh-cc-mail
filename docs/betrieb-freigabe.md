@@ -14,7 +14,7 @@
    dann `deploy/ops/member.sh sheslays <zitadel_user_id> <rolle>`.
 
 ## 3. Resend (Lars)
-1. Team „RyhCC Mail External“, Domain notify.sheslays.com.vn (EU). Altes Team erst nach erfolgreicher Prüfung im neuen ändern.
+1. Team „dergutachter“ (Entscheidung Lars 14.12.2026: bestehendes Team nutzen), Domain notify.sheslays.com.vn verifiziert (EU).
 2. API-Schlüssel „ccmail-send-sheslays“: nur Senden, nur diese Domain → `deploy/set-sender-key.sh sheslays`.
 3. Webhook `https://ccmail.beryh.com/hooks/resend` (alle email.*-Ereignisse) → `deploy/set-secret.sh RESEND_WEBHOOK_SECRET`.
 4. Für den Posteingang: Schlüssel mit Lesezugriff → `deploy/set-secret.sh RESEND_RECEIVING_KEY`.
