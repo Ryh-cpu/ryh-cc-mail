@@ -1,0 +1,564 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment Veranstaltungen (Einladungen, Zu-/Absagen, Erinnerungen)
+  version: 1.0.0-ccm3
+  description: |
+    Ergänzung zu `api/openapi.yaml` (gleiche Grundregeln: Sitzungs-Cookie, `X-CCM-Request: 1` bei jedem schreibenden
+    Aufruf, Fehler `{ error, details? }`, Listen `{ items, next_cursor }`, Zeiten ISO 8601 mit Zeitzone).
+
+    Umfang
+    - Schlanke Veranstaltung: Titel, Beschreibung (bereinigtes HTML), Beginn/Ende, Zeitzone (IANA), Ort, Online-Link (nur https),
+      Kapazität (optional), Rückmeldefrist (optional, sonst Beginn), Begleitpersonen 0–5, Status draft/published/cancelled,
+      `external_ref` (optionales, generisches Objekt mit Verweisen auf externe Systeme, z. B. `{"calendar": "…"}`;
+      Schlüssel `^[a-z][a-z0-9_]{0,39}$`, Werte Text ≤ 300, höchstens 10 Einträge).
+    - Eingeladene kommen aus Kontakten (einzeln, Gruppen, Tags). Eine Adresse ist je Veranstaltung nur einmal eingeladen.
+      Wird ein Kontakt gelöscht oder „vergessen“, entfällt seine Einladung samt Rückmeldung.
+
+    Versand
+    - Einladungs-, Erinnerungs- und Absagemails sind **reguläre Einzelnachrichten**: je Eingeladenem eine Nachricht im Modus
+      `individual` über die normale Warteschlange (`ccm.enqueue_message`). Alle Regeln gelten: Versandmodus (gesperrt → 403
+      `sending_locked`; Testmodus → nur freigegebene Testadressen), Sperrliste, Beziehung zum Kontakt (`relationship`),
+      Tages-/Monats-/Stundenlimits, Sendeaktionen je Person und Stunde (`per_user_hourly_sends`).
+    - `POST /send-invitations` legt die Mails nur fest (`event_mailings`); der Worker reiht sie kurz danach ein. Stößt er an ein
+      Limit, versucht er es automatisch später (`last_mail.error = limit_reached:<art>`). Große Verteiler laufen dadurch über
+      mehrere Stunden, weil jede Einladung als eigene Sendeaktion zählt.
+    - Jede Mail enthält die persönlichen Links „Zusagen / Vielleicht / Absagen“ und eine ICS-Datei (RFC 5545, METHOD:PUBLISH,
+      Zeiten in UTC). Die ICS-Datei enthält keine personenbezogenen Daten.
+    - Erinnerungen: bis zu 5 Zeitpunkte in Stunden vor Beginn (`reminder_offsets`, Standard `[168, 24]`) an Zusagen
+      (optional auch „Vielleicht“). Verantwortlich ist, wer zuletzt veröffentlicht bzw. die Erinnerungen eingestellt hat.
+      Jede Erinnerung höchstens einmal je Person und Zeitpunkt (`evrem:<event>:<offset>:<invitee>`); verpasste Zeitpunkte
+      (mehr als 6 h zurück) werden nicht nachgeholt; wer erst nach dem Zeitpunkt zugesagt hat, bekommt diese Erinnerung nicht.
+    - Absage (`/cancel`) mit `notify: true` schreibt an alle mit Zusage oder „Vielleicht“; noch nicht versendete Einladungen
+      und Erinnerungen werden gestoppt.
+
+    Rückmeldung der Gäste (ohne Anmeldung, nicht Teil dieser API-Oberfläche)
+    - `GET /e/{org}/{token}` zeigt Veranstaltung und aktuelle Antwort (en/de/vi; Sprache des Kontakts, sonst Accept-Language,
+      sonst Organisation). `?r=accepted|tentative|declined` wählt nur vor – **GET speichert nie** (Link-Scanner).
+    - `POST /e/{org}/{token}` (Formular: `status`, `plus_ones`, `comment` ≤ 500, `lang`) speichert. Ist die Kapazität
+      (Zusagen + Begleitpersonen) erreicht, landet eine Zusage auf der Warteliste. Nach der Frist oder bei Absage: 409.
+      Gleiche Antwort erneut: keine Änderung. Freiwerdende Plätze vergibt der Veranstalter (keine automatische Nachrückung).
+    - `GET /e/{org}/{token}/event.ics` liefert die Kalenderdatei.
+    - Die Oberfläche darf unter `/e/` keine eigenen Routen anlegen (der Pfad gehört der API).
+
+    Idempotenz
+    - `POST /api/events/{id}/send-invitations` verlangt `Idempotency-Key` (UUID) wie `/api/messages/{id}/send`:
+      gleicher Schlüssel + gleiche Veranstaltung + gleiche Bestätigung → dieselbe Antwort mit `replay: true`;
+      sonst 409 `idempotency_key_reused`. Die bestätigte Anzahl muss der aktuellen Prüfung entsprechen (409 `confirm_mismatch`
+      mit `details.recipient_count`).
+
+    Rechte: `events.read` (alle Rollen), `events.write` und `events.send` (owner, admin, sender).
+    Tarif: ohne Funktion `events` im Tarif antworten alle Endpunkte mit 403 `feature_disabled`.
+servers:
+  - url: https://ccmail.beryh.com
+security:
+  - session: []
+tags:
+  - name: events
+
+paths:
+  /api/events/features:
+    get:
+      tags: [events]
+      summary: Freischaltung und Grenzen des Moduls (Recht events.read)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventsFeatures" }
+
+  /api/events:
+    get:
+      tags: [events]
+      summary: Veranstaltungen (Recht events.read), nach Beginn absteigend
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [draft, published, cancelled] } }
+        - { name: when, in: query, schema: { type: string, enum: [upcoming, past] } }
+        - { name: q, in: query, description: Suche im Titel, schema: { type: string, maxLength: 100 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/EventsEvent" } }
+                  next_cursor: { type: [string, "null"] }
+        "403": { $ref: "#/components/responses/EventsError" }
+    post:
+      tags: [events]
+      summary: Veranstaltung anlegen (Recht events.write); Status draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EventsEventInput" }
+      responses:
+        "201":
+          description: Angelegt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventsEvent" }
+        "403": { $ref: "#/components/responses/EventsError" }
+        "422": { $ref: "#/components/responses/EventsError" }
+
+  /api/events/{event_id}:
+    parameters: [{ $ref: "#/components/parameters/EventId" }]
+    get:
+      tags: [events]
+      summary: Veranstaltung mit Zählern (Recht events.read)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventsEvent" }
+        "404": { $ref: "#/components/responses/EventsError" }
+    patch:
+      tags: [events]
+      summary: Ändern (Recht events.write); nicht bei abgesagten Veranstaltungen (409 invalid_state)
+      description: |
+        Teiländerung. Mit `version` wird auf gleichzeitige Änderungen geprüft (409 `version_conflict`). Jede Änderung erhöht
+        `version` (auch die SEQUENCE der ICS-Datei). Bereits versendete Einladungen werden nicht automatisch aktualisiert.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/EventsEventInput"
+                - type: object
+                  properties:
+                    version: { type: integer }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventsEvent" }
+        "404": { $ref: "#/components/responses/EventsError" }
+        "409": { $ref: "#/components/responses/EventsError" }
+        "422": { $ref: "#/components/responses/EventsError" }
+    delete:
+      tags: [events]
+      summary: Löschen (Recht events.write); nur Entwürfe und abgesagte Veranstaltungen (sonst 409 invalid_state)
+      responses:
+        "204": { description: Gelöscht }
+        "404": { $ref: "#/components/responses/EventsError" }
+        "409": { $ref: "#/components/responses/EventsError" }
+
+  /api/events/{event_id}/publish:
+    parameters: [{ $ref: "#/components/parameters/EventId" }]
+    post:
+      tags: [events]
+      summary: Veröffentlichen (Recht events.write); Beginn muss in der Zukunft liegen
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventsEvent" }
+        "409": { $ref: "#/components/responses/EventsError" }
+
+  /api/events/{event_id}/cancel:
+    parameters: [{ $ref: "#/components/parameters/EventId" }]
+    post:
+      tags: [events]
+      summary: Absagen (Recht events.write; mit notify zusätzlich events.send). Wiederholung ist unschädlich (replay)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                notify: { type: boolean, default: false, description: Absagemail an Zusagen und „Vielleicht“ }
+                reason: { type: string, maxLength: 500, description: Erscheint in der Absagemail und auf der Rückmeldeseite }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/EventsEvent"
+                  - type: object
+                    properties:
+                      result:
+                        type: object
+                        properties:
+                          status: { type: string, const: cancelled }
+                          replay: { type: boolean }
+                          notified: { type: integer }
+                          stopped_jobs: { type: integer }
+        "403": { $ref: "#/components/responses/EventsError" }
+
+  /api/events/{event_id}/invitees:
+    parameters: [{ $ref: "#/components/parameters/EventId" }]
+    get:
+      tags: [events]
+      summary: Eingeladene mit Antwort (Board), Zählern und letzter Mail (Recht events.read), neueste zuerst
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/EventsResponseStatus" } }
+        - { name: q, in: query, description: Name oder Adresse, schema: { type: string, maxLength: 100 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor, counts]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/EventsInvitee" } }
+                  next_cursor: { type: [string, "null"] }
+                  counts: { $ref: "#/components/schemas/EventsCounts" }
+    post:
+      tags: [events]
+      summary: Eingeladene hinzufügen aus Kontakten, Gruppen, Tags (Recht events.write); höchstens 5000 je Veranstaltung
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                contact_ids: { type: array, maxItems: 5000, items: { type: string, format: uuid } }
+                group_ids: { type: array, maxItems: 50, items: { type: string, format: uuid } }
+                tags: { type: array, maxItems: 20, items: { type: string, maxLength: 40 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  added: { type: integer }
+                  already_invited: { type: integer }
+                  total: { type: integer }
+        "409": { $ref: "#/components/responses/EventsError" }
+        "422": { $ref: "#/components/responses/EventsError" }
+
+  /api/events/{event_id}/invitees/{invitee_id}:
+    parameters:
+      - $ref: "#/components/parameters/EventId"
+      - { name: invitee_id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [events]
+      summary: Antwort durch Veranstalter ändern (Recht events.write, protokolliert); Kapazität wird nicht erzwungen
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { $ref: "#/components/schemas/EventsResponseStatus" }
+                plus_ones: { type: integer, minimum: 0, maximum: 5, description: höchstens allow_plus_ones }
+                comment: { type: [string, "null"], maxLength: 500 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/EventsInvitee"
+                  - type: object
+                    properties:
+                      result: { type: string, enum: [changed, unchanged] }
+        "404": { $ref: "#/components/responses/EventsError" }
+        "422": { $ref: "#/components/responses/EventsError" }
+    delete:
+      tags: [events]
+      summary: Einladung entfernen (Recht events.write)
+      responses:
+        "204": { description: Entfernt }
+        "404": { $ref: "#/components/responses/EventsError" }
+
+  /api/events/{event_id}/send-check:
+    parameters: [{ $ref: "#/components/parameters/EventId" }]
+    get:
+      tags: [events]
+      summary: Vorabprüfung des Einladungsversands (Recht events.read)
+      parameters:
+        - { name: resend, in: query, description: Auch bereits Eingeladene ohne Antwort erneut anschreiben, schema: { type: boolean, default: false } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventsSendCheck" }
+
+  /api/events/{event_id}/send-invitations:
+    parameters: [{ $ref: "#/components/parameters/EventId" }]
+    post:
+      tags: [events]
+      summary: Einladungen versenden (Recht events.send); nur veröffentlichte, noch nicht begonnene Veranstaltungen
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm:
+                  type: object
+                  required: [recipient_count]
+                  properties:
+                    recipient_count: { type: integer, description: aus send-check }
+                resend: { type: boolean, default: false }
+      responses:
+        "202":
+          description: Festgelegt; der Worker reiht die Mails ein
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  replay: { type: boolean }
+                  dispatch_id: { type: string, format: uuid }
+                  recipient_count: { type: integer }
+                  skipped: { $ref: "#/components/schemas/EventsSkipped" }
+        "403": { $ref: "#/components/responses/EventsError" }
+        "409": { $ref: "#/components/responses/EventsError" }
+        "422": { $ref: "#/components/responses/EventsError" }
+
+  /api/events/{event_id}/stats:
+    parameters: [{ $ref: "#/components/parameters/EventId" }]
+    get:
+      tags: [events]
+      summary: Kennzahlen (Recht events.read)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventsStats" }
+
+  /api/events/{event_id}/export.csv:
+    parameters: [{ $ref: "#/components/parameters/EventId" }]
+    get:
+      tags: [events]
+      summary: Rückmeldungen als CSV (Recht events.write; UTF-8 mit BOM, Formeln entschärft, protokolliert)
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/EventsResponseStatus" } }
+      responses:
+        "200":
+          description: "Spalten: name, email, status, plus_ones, comment, responded_at, response_by, invited_at"
+          content:
+            text/csv: { schema: { type: string } }
+
+  /api/events/{event_id}/preview:
+    parameters: [{ $ref: "#/components/parameters/EventId" }]
+    get:
+      tags: [events]
+      summary: Vorschau einer Mail (Recht events.read); Links zeigen auf „#“
+      parameters:
+        - { name: kind, in: query, schema: { type: string, enum: [invitation, reminder, cancellation], default: invitation } }
+        - { name: locale, in: query, schema: { type: string, enum: [en, de, vi], default: en } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  subject: { type: string }
+                  html: { type: string, description: Vollständiges Mail-HTML (nur im sandbox-iframe anzeigen) }
+                  text: { type: string }
+                  attachment: { type: string, description: Dateiname der ICS-Datei }
+
+  /api/events/{event_id}/event.ics:
+    parameters: [{ $ref: "#/components/parameters/EventId" }]
+    get:
+      tags: [events]
+      summary: ICS-Datei der Veranstaltung (Recht events.read)
+      responses:
+        "200":
+          description: OK
+          content:
+            text/calendar: { schema: { type: string } }
+
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: __Host-ccm }
+  parameters:
+    EventId: { name: event_id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    EventsError:
+      description: "Fehler, z. B. forbidden, feature_disabled, not_found, invalid (details.fields), invalid_state, version_conflict,
+        sending_locked, org_paused, confirm_mismatch, idempotency_key_reused, send_blocked (details.blockers)"
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: { type: string }
+              details: { type: object }
+  schemas:
+    EventsResponseStatus:
+      type: string
+      enum: [invited, accepted, declined, tentative, waitlist]
+    EventsEventInput:
+      type: object
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200, description: Pflicht beim Anlegen; einzeilig }
+        description_html: { type: string, maxLength: 50000, description: wird bereinigt (wie Nachrichten) }
+        starts_at: { type: string, format: date-time, description: Pflicht beim Anlegen; mit Zeitzone }
+        ends_at: { type: string, format: date-time, description: nach starts_at, höchstens 31 Tage später }
+        timezone: { type: string, default: UTC, description: IANA-Name, z. B. Europe/Berlin }
+        location: { type: [string, "null"], maxLength: 300 }
+        online_url: { type: [string, "null"], maxLength: 500, pattern: "^https://" }
+        capacity: { type: [integer, "null"], minimum: 1, maximum: 100000, description: Plätze inkl. Begleitpersonen; null = unbegrenzt }
+        rsvp_deadline: { type: [string, "null"], format: date-time, description: höchstens ends_at; null = bis Beginn }
+        allow_plus_ones: { type: integer, minimum: 0, maximum: 5, default: 0 }
+        external_ref:
+          type: object
+          maxProperties: 10
+          additionalProperties: { type: [string, "null"], maxLength: 300 }
+          description: optionale Verweise auf externe Systeme (Schlüssel ^[a-z][a-z0-9_]{0,39}$); leere Werte werden entfernt
+        invitation_subject: { type: string, maxLength: 200, description: "leer = Standard je Sprache; Platzhalter {{event.title}} …" }
+        invitation_html:
+          type: string
+          maxLength: 50000
+          description: |
+            Eigener Einladungstext (leer = Standardtext je Sprache). Platzhalter: {{event.title}}, {{event.when}} (lokalisiert),
+            {{event.location}}, {{event.online_url}}, {{rsvp.url}}, {{rsvp.accept_url}}, {{rsvp.decline_url}},
+            {{rsvp.tentative_url}} sowie die Kontaktplatzhalter {{first_name}}, {{last_name}}, {{full_name}}, {{salutation}},
+            {{email}}, {{org_name}}. Zeit/Ort/Online-Link, Beschreibung und die drei Antwort-Knöpfe hängt der Server immer an.
+        reminder_offsets:
+          type: array
+          maxItems: 5
+          items: { type: integer, minimum: 1, maximum: 2160 }
+          description: Stunden vor Beginn; Standard [168, 24]; [] = keine Erinnerungen
+        reminder_include_tentative: { type: boolean, default: false }
+    EventsCounts:
+      type: object
+      properties:
+        invited: { type: integer }
+        accepted: { type: integer }
+        declined: { type: integer }
+        tentative: { type: integer }
+        waitlist: { type: integer }
+        total: { type: integer }
+        seats_taken: { type: integer, description: Zusagen + deren Begleitpersonen }
+    EventsEvent:
+      type: object
+      properties:
+        event_id: { type: string, format: uuid }
+        title: { type: string }
+        description_html: { type: string }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        timezone: { type: string }
+        location: { type: [string, "null"] }
+        online_url: { type: [string, "null"] }
+        capacity: { type: [integer, "null"] }
+        rsvp_deadline: { type: [string, "null"], format: date-time }
+        allow_plus_ones: { type: integer }
+        status: { type: string, enum: [draft, published, cancelled] }
+        external_ref: { type: object, additionalProperties: { type: string } }
+        invitation_subject: { type: string }
+        invitation_html: { type: string }
+        reminder_offsets: { type: array, items: { type: integer } }
+        reminder_include_tentative: { type: boolean }
+        cancel_reason: { type: [string, "null"] }
+        version: { type: integer }
+        published_at: { type: [string, "null"], format: date-time }
+        cancelled_at: { type: [string, "null"], format: date-time }
+        created_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        counts: { $ref: "#/components/schemas/EventsCounts" }
+    EventsInvitee:
+      type: object
+      properties:
+        invitee_id: { type: string, format: uuid }
+        contact_id: { type: [string, "null"], format: uuid }
+        email: { type: string }
+        name: { type: [string, "null"] }
+        status: { $ref: "#/components/schemas/EventsResponseStatus" }
+        plus_ones: { type: integer }
+        comment: { type: [string, "null"] }
+        responded_at: { type: [string, "null"], format: date-time }
+        response_by: { type: [string, "null"], enum: [guest, organiser, null] }
+        invited_at: { type: [string, "null"], format: date-time, description: letzte Einladungsmail eingereiht }
+        created_at: { type: string, format: date-time }
+        last_mail:
+          type: [object, "null"]
+          properties:
+            kind: { type: string, enum: [invitation, reminder, cancellation] }
+            status: { type: string, enum: [pending, queued, skipped, failed] }
+            error: { type: [string, "null"], description: "z. B. limit_reached:user_rate, suppressed, not_test_recipient, event_cancelled" }
+    EventsSkipped:
+      type: object
+      description: Anzahl ausgelassener Eingeladener je Grund
+      additionalProperties: { type: integer }
+      properties:
+        responded: { type: integer }
+        pending: { type: integer }
+        already_invited: { type: integer }
+        no_contact: { type: integer }
+        relationship_missing: { type: integer }
+        suppressed: { type: integer }
+        not_test_recipient: { type: integer }
+    EventsSendCheck:
+      type: object
+      properties:
+        recipient_count: { type: integer }
+        skipped: { $ref: "#/components/schemas/EventsSkipped" }
+        sending_mode: { type: string, enum: [locked, internal_only, live] }
+        resend: { type: boolean }
+        version: { type: integer }
+        blockers:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: string, enum: [event_not_published, event_started, sending_locked, org_paused, no_recipients, permission_missing] }
+    EventsStats:
+      type: object
+      properties:
+        event_id: { type: string, format: uuid }
+        status: { type: string }
+        capacity: { type: [integer, "null"] }
+        invitees: { type: integer }
+        by_status:
+          type: object
+          properties:
+            invited: { type: integer }
+            accepted: { type: integer }
+            declined: { type: integer }
+            tentative: { type: integer }
+            waitlist: { type: integer }
+        seats_taken: { type: integer }
+        seats_left: { type: [integer, "null"] }
+        plus_ones: { type: integer }
+        not_yet_invited: { type: integer }
+        mailings:
+          type: object
+          description: "{ invitation|reminder|cancellation: { pending|queued|skipped|failed: Anzahl } }"
+          additionalProperties: { type: object, additionalProperties: { type: integer } }
+    EventsFeatures:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        reason: { type: [string, "null"] }
+        max_invitees: { type: integer }
+        max_reminders: { type: integer }
+        max_reminder_offset_hours: { type: integer }
+        max_plus_ones: { type: integer }
+        locales: { type: array, items: { type: string } }
+        public_path: { type: string }
