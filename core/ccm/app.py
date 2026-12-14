@@ -197,6 +197,11 @@ def _set_cookie(resp: Response, name: str, val: str, max_age: int, samesite: str
 @app.get("/auth/login")
 def auth_login(req: Request, return_to: str = "/"):
     LIMIT.check(f"login:{ip_prefix(client_ip(req))}", 30, 300)
+    if not os.environ.get("CCM_OIDC_CLIENT_ID"):
+        from fastapi.responses import HTMLResponse
+        return HTMLResponse("<!doctype html><meta charset=utf-8><title>RyhCC Mail</title>"
+                            "<p style=\"font-family:sans-serif;margin:3em\">Sign-in is not available yet. Please try again later.</p>",
+                            status_code=503)
     state, nonce = new_token(), new_token()
     verifier, challenge = oidc.pkce()
     with db.system() as cur:
