@@ -1,0 +1,35 @@
+# Vorlage: unabhängige Statusseite + externer Health-Check (läuft bei GitHub, nicht auf ryh-ccmail-01).
+# Einrichtung (manuell, docs/STATUSSEITE.md): Datei nach .github/workflows/statuspage.yml eines Repositorys kopieren
+# (z. B. dieses Repo), Repository-Variable STATUS_ENABLED=true, Secrets CLOUDFLARE_API_TOKEN (nur „Cloudflare Pages: Edit“)
+# und CLOUDFLARE_ACCOUNT_ID, Variable STATUS_PAGES_PROJECT (z. B. ryhcc-status). Domain status.ccmail.beryh.com im
+# Pages-Projekt als Custom Domain eintragen (DNS-CNAME legt Cloudflare an).
+# Ablauf alle 5 Minuten (GitHub-Cron kann sich verzögern): /healthz und /api/public/status abrufen, Seite erzeugen
+# (nur Positivliste, keine internen Angaben), nach Cloudflare Pages veröffentlichen. Ist der Dienst nicht erreichbar, zeigt
+# die Seite „Störung“ und der Lauf schlägt fehl → GitHub benachrichtigt (Einstellung „Actions: Benachrichtigungen“).
+name: statuspage
+on:
+  schedule: [{ cron: "*/5 * * * *" }]
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: statuspage, cancel-in-progress: false }
+jobs:
+  status:
+    if: vars.STATUS_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: deploy/status }
+      - name: Externer Health-Check
+        id: check
+        run: python3 deploy/status/build.py fetch --base "${{ vars.STATUS_BASE_URL || 'https://ccmail.beryh.com' }}" --out work || echo "down=1" >> "$GITHUB_OUTPUT"
+      - name: Seite erzeugen
+        run: python3 deploy/status/build.py build --status work/status.json --health work/health.json --out site
+      - name: Veröffentlichen (Cloudflare Pages)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.20.0 pages deploy site --project-name "${{ vars.STATUS_PAGES_PROJECT }}" --branch main --commit-dirty=true
+      - name: Ausfall melden
+        if: steps.check.outputs.down == '1'
+        run: echo "RyhCC Mail von außen nicht erreichbar" && exit 1

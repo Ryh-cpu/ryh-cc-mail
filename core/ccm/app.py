@@ -194,7 +194,8 @@ async def guard(req: Request, call_next):
     resp.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "no-referrer"
-    if not (path.startswith("/brand/") and resp.status_code == 200):     # Logo: eigenes öffentliches Caching (org_logo_public)
+    # Logo (org_logo_public) und öffentliche Statusdaten (r_ops.public_status): eigenes öffentliches Caching
+    if not ((path.startswith("/brand/") or path == "/api/public/status") and resp.status_code == 200):
         resp.headers["Cache-Control"] = "no-store"
     return resp
 
