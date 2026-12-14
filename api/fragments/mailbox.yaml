@@ -1,0 +1,643 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment Postfach
+  version: 1.0.0-pilot
+  description: |
+    Fragment des Strangs Postfach (Papierkorb, eigene Ordner, Zähler, Allen antworten, Weiterleiten, Signaturen, Vorlagen,
+    Suche, Sammelaktionen). Wird vom Integrator in `api/openapi.yaml` übernommen. Es gelten alle Grundregeln von dort:
+    Sitzung per Cookie, `X-CCM-Request: 1` bei jedem schreibenden Aufruf, Fehler `{ error, details? }`,
+    Listen `{ items, next_cursor }` mit `?limit=` (max 100) und `?cursor=`, Zeitangaben ISO 8601 UTC.
+
+    Alle Pfade liegen unter `/api/mailbox/...`.
+
+    Funktionsschalter: `GET /api/mailbox/features` (bis der Integrator sie in `/api/me` → `features` übernimmt;
+    dort stehen `templates`/`signatures` derzeit noch auf `not_available_yet` – maßgeblich ist dieser Endpunkt).
+
+    Papierkorb
+    - Unterhaltungen: Systemordner `trash`. `restore` bringt sie in den Ordner davor (inbox/archive/spam).
+      Kommt eine neue Mail in eine Unterhaltung im Papierkorb, wandert sie automatisch zurück in den Posteingang.
+    - Nachrichten (Entwürfe, Gesendete, Fehlgeschlagene): eigener Ordner `trash`, Zustand (`state`) bleibt unverändert.
+      Laufender Versand (`queued`/`sending`) kann nicht in den Papierkorb (409 `message_in_progress`).
+      Ein Entwurf im Papierkorb wird nie versendet (422 `send_blocked`, Blocker `message_in_trash`).
+    - Nach 30 Tagen im Papierkorb löscht der Server endgültig. Vorher endgültig löschen nur mit Recht `mailbox.delete`
+      (owner, admin) und nur aus dem Papierkorb (sonst 409 `not_in_trash`).
+    - Endgültig gelöscht werden Inhalte, Anhänge, Empfänger- und Zustelldaten. Die Verbrauchszahlen bleiben erhalten.
+
+    Eigene Ordner
+    - Je Organisation, gemeinsam für alle Mitglieder. Label-Prinzip: Eine Unterhaltung bleibt in ihrem Systemordner
+      (inbox/archive) und ist zusätzlich höchstens einem eigenen Ordner zugeordnet. „Verschieben in Ordner“ =
+      `PUT …/custom-folder` mit `archive: true` (nimmt sie aus dem Posteingang). Spam und Papierkorb erscheinen nie
+      in eigenen Ordnern.
+
+    Antworten, Allen antworten, Weiterleiten: `POST /api/mailbox/drafts` mit `reply_mode`. Das bisherige
+    `POST /api/messages { reply_to_conversation_id }` bleibt gültig und entspricht `reply_mode: reply`.
+    Alle so angelegten Entwürfe sind `mode: conversation` ohne Klassifizierung; die Person wählt sie wie immer, es gelten
+    die normalen Versandregeln (`/check`, `/send`).
+
+    Signaturen: Der Server hängt Signaturen **nie** selbst an. Die Oberfläche holt `GET /api/mailbox/signatures/insert`
+    und fügt das HTML einmal in den Editor ein (keine doppelte Signatur).
+
+    Rechte: lesen `messages.read` bzw. `inbox.read`; schreiben `messages.write` bzw. `inbox.write`;
+    org-weite Vorlagen `templates.manage_org`, org-weite Signaturen `signatures.manage_org`, endgültig löschen `mailbox.delete`.
+    Daten anderer Organisationen und persönliche Vorlagen/Signaturen anderer Personen → immer 404.
+paths:
+  /api/mailbox/features:
+    get:
+      tags: [mailbox]
+      summary: Welche Postfach-Funktionen für diese Organisation freigeschaltet sind.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxFeatures" } } } }
+        "401": { description: "`unauthenticated`" }
+
+  /api/mailbox/counters:
+    get:
+      tags: [mailbox]
+      summary: |
+        Zähler für die Seitenleiste. `folders` ist null ohne Posteingang (oder ohne `inbox.read`),
+        `messages` ist null ohne `messages.read`. `custom` in der Reihenfolge der Ordner (position, Name).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxCounters" } } } }
+
+  /api/mailbox/folders:
+    get:
+      tags: [mailbox]
+      summary: Eigene Ordner der Organisation (Recht `inbox.read`, Posteingang freigeschaltet). Ohne Seiten (max. 50).
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/MailboxFolder" } }
+                  next_cursor: { type: "null" }
+        "403": { description: "`forbidden` | `not_available_yet` (Posteingang nicht freigeschaltet)" }
+    post:
+      tags: [mailbox]
+      summary: Ordner anlegen (Recht `inbox.write`). Name eindeutig (ohne Groß/Klein), max. 50 Ordner.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MailboxFolderInput" } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxFolder" } } } }
+        "409": { description: "`folder_exists` | `too_many_folders` (details.max)" }
+        "422": { $ref: "#/components/responses/MailboxInvalid" }
+  /api/mailbox/folders/{folder_id}:
+    parameters: [ { $ref: "#/components/parameters/MailboxFolderId" } ]
+    patch:
+      tags: [mailbox]
+      summary: Ordner umbenennen, Farbe oder Position ändern (Recht `inbox.write`).
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/MailboxFolderInput" } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxFolder" } } } }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+        "409": { description: "`folder_exists`" }
+        "422": { $ref: "#/components/responses/MailboxInvalid" }
+    delete:
+      tags: [mailbox]
+      summary: Ordner löschen. Unterhaltungen bleiben in ihrem Systemordner, nur die Zuordnung entfällt.
+      responses:
+        "204": { description: gelöscht }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+
+  /api/mailbox/conversations:
+    get:
+      tags: [mailbox]
+      summary: |
+        Unterhaltungen je Systemordner (inkl. `trash`) oder je eigenem Ordner (`custom_folder_id`, dann nur inbox/archive).
+        Ersetzt für die Oberfläche `GET /api/conversations` (gleiche Felder plus `custom_folder_id`, `trashed_at`).
+      parameters:
+        - { in: query, name: folder, schema: { $ref: "#/components/schemas/MailboxSystemFolder" } }
+        - { in: query, name: custom_folder_id, schema: { type: string, format: uuid } }
+        - { in: query, name: unread, schema: { type: boolean } }
+        - { $ref: "#/components/parameters/MailboxLimit" }
+        - { $ref: "#/components/parameters/MailboxCursor" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/MailboxConversation" } }
+                  next_cursor: { type: [string, "null"] }
+        "403": { description: "`forbidden` | `not_available_yet`" }
+        "404": { description: "`not_found` (eigener Ordner unbekannt)" }
+        "422": { $ref: "#/components/responses/MailboxInvalid" }
+  /api/mailbox/conversations/{conversation_id}/trash:
+    parameters: [ { $ref: "#/components/parameters/MailboxConversationId" } ]
+    post:
+      tags: [mailbox]
+      summary: In den Papierkorb (Recht `inbox.write`). Wiederholung ist unschädlich.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxConversation" } } } }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+  /api/mailbox/conversations/{conversation_id}/restore:
+    parameters: [ { $ref: "#/components/parameters/MailboxConversationId" } ]
+    post:
+      tags: [mailbox]
+      summary: Aus dem Papierkorb in den vorherigen Ordner.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxConversation" } } } }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+        "409": { description: "`not_in_trash`" }
+  /api/mailbox/conversations/{conversation_id}/custom-folder:
+    parameters: [ { $ref: "#/components/parameters/MailboxConversationId" } ]
+    put:
+      tags: [mailbox]
+      summary: "Eigenen Ordner zuordnen oder entfernen (`custom_folder_id: null`). `archive: true` nimmt sie aus dem Posteingang."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [custom_folder_id]
+              properties:
+                custom_folder_id: { type: [string, "null"], format: uuid }
+                archive: { type: boolean, default: false }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxConversation" } } } }
+        "404": { description: "`not_found` (Unterhaltung oder Ordner)" }
+        "422": { $ref: "#/components/responses/MailboxInvalid" }
+  /api/mailbox/conversations/{conversation_id}:
+    parameters: [ { $ref: "#/components/parameters/MailboxConversationId" } ]
+    delete:
+      tags: [mailbox]
+      summary: Endgültig löschen (nur aus dem Papierkorb; Rechte `inbox.write` und `mailbox.delete`). Nicht rückgängig zu machen.
+      responses:
+        "204": { description: gelöscht }
+        "403": { description: "`forbidden` | `not_available_yet`" }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+        "409": { description: "`not_in_trash` | `in_use`" }
+  /api/mailbox/conversations/bulk:
+    post:
+      tags: [mailbox]
+      summary: |
+        Sammelaktion auf bis zu 200 Unterhaltungen (Recht `inbox.write`). Unbekannte oder fremde IDs sowie bei `restore`
+        nicht im Papierkorb liegende werden übersprungen (`skipped`), nicht als Fehler gemeldet.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MailboxBulkInput" } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxBulkResult" } } } }
+        "404": { description: "`not_found` (eigener Ordner bei set_custom_folder unbekannt)" }
+        "422": { description: "`invalid` (mehr als 200 IDs → details.max, ungültige Aktion, `move` ohne gültigen Ordner)" }
+
+  /api/mailbox/messages:
+    get:
+      tags: [mailbox]
+      summary: |
+        Entwürfe/Gesendete wie `GET /api/messages`, aber ohne Nachrichten im Papierkorb; `folder=trash` listet den
+        Papierkorb (sortiert nach `trashed_at`).
+      parameters:
+        - { in: query, name: folder, schema: { type: string, enum: [drafts, outbox, sent, failed, trash], default: sent } }
+        - { $ref: "#/components/parameters/MailboxLimit" }
+        - { $ref: "#/components/parameters/MailboxCursor" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/MailboxMessageItem" } }
+                  next_cursor: { type: [string, "null"] }
+  /api/mailbox/messages/{message_id}/trash:
+    parameters: [ { $ref: "#/components/parameters/MailboxMessageId" } ]
+    post:
+      tags: [mailbox]
+      summary: Nachricht in den Papierkorb (Recht `messages.write`).
+      responses:
+        "200": { description: "Nachricht (Schema `Message` aus openapi.yaml)" }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+        "409": { description: "`message_in_progress` (queued/sending)" }
+  /api/mailbox/messages/{message_id}/restore:
+    parameters: [ { $ref: "#/components/parameters/MailboxMessageId" } ]
+    post:
+      tags: [mailbox]
+      summary: Nachricht aus dem Papierkorb zurückholen.
+      responses:
+        "200": { description: "Nachricht (Schema `Message` aus openapi.yaml)" }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+        "409": { description: "`not_in_trash`" }
+  /api/mailbox/messages/{message_id}:
+    parameters: [ { $ref: "#/components/parameters/MailboxMessageId" } ]
+    delete:
+      tags: [mailbox]
+      summary: Endgültig löschen (nur aus dem Papierkorb; Rechte `messages.write` und `mailbox.delete`).
+      responses:
+        "204": { description: gelöscht }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+        "409": { description: "`not_in_trash` | `in_use`" }
+  /api/mailbox/trash/empty:
+    post:
+      tags: [mailbox]
+      summary: |
+        Papierkorb leeren (Recht `mailbox.delete`; Nachrichten nur mit `messages.write`, Unterhaltungen nur mit `inbox.write`).
+        Je Aufruf höchstens 200 Einträge; ist `remaining` > 0, erneut aufrufen.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: integer }
+                  in_use: { type: integer, description: "Einträge, auf die noch ein anderes Modul verweist (bleiben liegen)" }
+                  remaining: { type: integer }
+
+  /api/mailbox/drafts:
+    post:
+      tags: [mailbox]
+      summary: |
+        Vorbefüllten Entwurf anlegen (Recht `messages.write`; bei Quelle aus dem Posteingang zusätzlich `inbox.write` für
+        reply/reply_all bzw. `inbox.read` für forward).
+        - `reply`: An = Absender der Quellmail. Quelle `inbound_id` oder `conversation_id` (letzte eingegangene Mail).
+        - `reply_all`: wie reply, dazu Cc = alle anderen Adressen aus To/Cc der Quellmail ohne die eigenen Absender-
+          und Reply-To-Adressen der Organisation, ohne Doppelte, höchstens `max_conversation_recipients - 1`.
+        - `forward`: Quelle `inbound_id`, `conversation_id` oder `message_id` (eigene gesendete Nachricht, kein Entwurf).
+          Betreff „Fwd: …“, An leer, zitierter Originaltext (bereinigt), Anhänge: siehe `skipped_attachments`.
+          Eingehende Anhänge werden als neue ausgehende Kopie übernommen, nur wenn sauber geprüft (`clean`) und Dateityp
+          erlaubt (wie beim Hochladen); Anhänge gesendeter Nachrichten werden direkt verknüpft. Max. 10.
+        Antwort/Allen antworten tragen In-Reply-To/References und gehören zur Unterhaltung; Weiterleitungen beginnen eine neue.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MailboxDraftInput" } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxDraft" } } } }
+        "403": { description: "`forbidden` | `not_available_yet` (Posteingang aus)" }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+        "409": { description: "`not_sent` (forward eines Entwurfs)" }
+        "422": { $ref: "#/components/responses/MailboxInvalid" }
+        "429": { description: "`rate_limited`" }
+
+  /api/mailbox/signatures:
+    get:
+      tags: [mailbox]
+      summary: Eigene persönliche Signaturen und die Organisationssignaturen (Recht `messages.read`). Ohne Seiten.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/MailboxSignature" } }
+                  next_cursor: { type: "null" }
+    post:
+      tags: [mailbox]
+      summary: |
+        Signatur anlegen. `scope: personal` (Recht `messages.write`) oder `org` (zusätzlich `signatures.manage_org`).
+        HTML wird bereinigt (wie Mailtext), danach max. 5000 Zeichen. Max. 20 je Person bzw. Organisation.
+        `is_default: true` nimmt den Standard der bisherigen Standardsignatur desselben Bereichs weg.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MailboxSignatureInput" } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxSignature" } } } }
+        "403": { description: "`forbidden`" }
+        "409": { description: "`too_many_signatures`" }
+        "422": { description: "`invalid` mit details.fields (z. B. body_html: too_long)" }
+  /api/mailbox/signatures/insert:
+    get:
+      tags: [mailbox]
+      summary: |
+        Signatur zum Einfügen in den Composer: `signature_id` falls angegeben, sonst eigene Standardsignatur, sonst
+        Standardsignatur der Organisation, sonst `null`. Der Server hängt nie selbst an.
+      parameters:
+        - { in: query, name: signature_id, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  signature: { oneOf: [ { $ref: "#/components/schemas/MailboxSignature" }, { type: "null" } ] }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+  /api/mailbox/signatures/{signature_id}:
+    parameters: [ { in: path, name: signature_id, required: true, schema: { type: string, format: uuid } } ]
+    patch:
+      tags: [mailbox]
+      summary: Signatur ändern (Organisationssignatur nur mit `signatures.manage_org`).
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/MailboxSignatureInput" } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxSignature" } } } }
+        "403": { description: "`forbidden`" }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+        "422": { $ref: "#/components/responses/MailboxInvalid" }
+    delete:
+      tags: [mailbox]
+      summary: Signatur löschen.
+      responses:
+        "204": { description: gelöscht }
+        "403": { description: "`forbidden`" }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+
+  /api/mailbox/templates:
+    get:
+      tags: [mailbox]
+      summary: Vorlagen für reguläre Nachrichten (org-weite und eigene persönliche; Recht `messages.read`).
+      parameters:
+        - { in: query, name: scope, schema: { type: string, enum: [org, personal] } }
+        - { in: query, name: q, schema: { type: string, maxLength: 100 }, description: "Suche im Namen" }
+        - { $ref: "#/components/parameters/MailboxLimit" }
+        - { $ref: "#/components/parameters/MailboxCursor" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/MailboxTemplate" } }
+                  next_cursor: { type: [string, "null"] }
+    post:
+      tags: [mailbox]
+      summary: |
+        Vorlage anlegen. `scope: personal` (Recht `messages.write`) oder `org` (zusätzlich `templates.manage_org`).
+        Nur Platzhalter `{{first_name}}`, `{{last_name}}`, `{{full_name}}`, `{{salutation}}`, `{{email}}`, `{{org_name}}`;
+        andere → 422 mit `details.unknown_placeholders`. HTML wird bereinigt.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MailboxTemplateInput" } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxTemplate" } } } }
+        "403": { description: "`forbidden`" }
+        "422": { $ref: "#/components/responses/MailboxInvalid" }
+  /api/mailbox/templates/{template_id}:
+    parameters: [ { $ref: "#/components/parameters/MailboxTemplateId" } ]
+    get:
+      tags: [mailbox]
+      summary: Vorlage lesen.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxTemplate" } } } }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+    patch:
+      tags: [mailbox]
+      summary: Vorlage ändern (org-weite nur mit `templates.manage_org`).
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/MailboxTemplateInput" } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MailboxTemplate" } } } }
+        "403": { description: "`forbidden`" }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+        "422": { $ref: "#/components/responses/MailboxInvalid" }
+    delete:
+      tags: [mailbox]
+      summary: Vorlage löschen (org-weite nur mit `templates.manage_org`).
+      responses:
+        "204": { description: gelöscht }
+        "403": { description: "`forbidden`" }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+  /api/mailbox/templates/{template_id}/draft:
+    parameters: [ { $ref: "#/components/parameters/MailboxTemplateId" } ]
+    post:
+      tags: [mailbox]
+      summary: |
+        Neuen Entwurf aus der Vorlage (Betreff und Text). `mode` wie bei `POST /api/messages`
+        (`individual` braucht `messages.send_individual`). Klassifizierung und Empfänger setzt die Person.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mode: { type: string, enum: [conversation, individual], default: conversation }
+      responses:
+        "201": { description: "Nachricht (Schema `Message` aus openapi.yaml)" }
+        "403": { description: "`forbidden`" }
+        "404": { $ref: "#/components/responses/MailboxNotFound" }
+        "429": { description: "`rate_limited`" }
+
+  /api/mailbox/search:
+    get:
+      tags: [mailbox]
+      summary: |
+        Suche über Unterhaltungen (Betreff, letzter Absender, Vorschautext; nur mit Posteingang und `inbox.read`) und
+        eigene Nachrichten (Betreff, To-Adressen; `messages.read`), neueste zuerst, auch im Papierkorb (`folder: trash`).
+        Groß/Klein egal; `%` und `_` gelten als normale Zeichen.
+      parameters:
+        - { in: query, name: q, required: true, schema: { type: string, minLength: 2, maxLength: 100 } }
+        - { in: query, name: scope, schema: { type: string, enum: [all, conversations, messages], default: all } }
+        - { $ref: "#/components/parameters/MailboxLimit" }
+        - { $ref: "#/components/parameters/MailboxCursor" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/MailboxSearchHit" } }
+                  next_cursor: { type: [string, "null"] }
+        "422": { $ref: "#/components/responses/MailboxInvalid" }
+
+components:
+  parameters:
+    MailboxLimit: { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+    MailboxCursor: { in: query, name: cursor, schema: { type: string } }
+    MailboxFolderId: { in: path, name: folder_id, required: true, schema: { type: string, format: uuid } }
+    MailboxConversationId: { in: path, name: conversation_id, required: true, schema: { type: string, format: uuid } }
+    MailboxMessageId: { in: path, name: message_id, required: true, schema: { type: string, format: uuid } }
+    MailboxTemplateId: { in: path, name: template_id, required: true, schema: { type: string, format: uuid } }
+  responses:
+    MailboxNotFound: { description: "`not_found` (auch für Daten fremder Organisationen und fremde persönliche Einträge, nie 403)" }
+    MailboxInvalid: { description: "`invalid` mit details.fields: { feld: code } (z. B. invalid, required, too_long, unknown_placeholder)" }
+  schemas:
+    MailboxFeature:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+        reason: { type: [string, "null"], description: "z. B. not_available_yet (Posteingang nicht freigeschaltet)" }
+    MailboxFeatures:
+      type: object
+      properties:
+        trash: { $ref: "#/components/schemas/MailboxFeature" }
+        custom_folders: { $ref: "#/components/schemas/MailboxFeature" }
+        counters: { $ref: "#/components/schemas/MailboxFeature" }
+        reply_all: { $ref: "#/components/schemas/MailboxFeature" }
+        forward: { $ref: "#/components/schemas/MailboxFeature" }
+        signatures: { $ref: "#/components/schemas/MailboxFeature" }
+        templates: { $ref: "#/components/schemas/MailboxFeature" }
+        search: { $ref: "#/components/schemas/MailboxFeature" }
+        bulk_actions: { $ref: "#/components/schemas/MailboxFeature" }
+        trash_retention_days: { type: integer, example: 30 }
+    MailboxCount:
+      type: object
+      properties:
+        total: { type: integer }
+        unread: { type: integer }
+    MailboxCounters:
+      type: object
+      properties:
+        folders:
+          oneOf:
+            - type: object
+              properties:
+                inbox: { $ref: "#/components/schemas/MailboxCount" }
+                archive: { $ref: "#/components/schemas/MailboxCount" }
+                spam: { $ref: "#/components/schemas/MailboxCount" }
+                trash: { $ref: "#/components/schemas/MailboxCount" }
+            - type: "null"
+        custom:
+          type: array
+          items:
+            type: object
+            properties:
+              folder_id: { type: string, format: uuid }
+              total: { type: integer }
+              unread: { type: integer }
+        messages:
+          oneOf:
+            - type: object
+              properties:
+                drafts: { type: integer }
+                outbox: { type: integer }
+                failed: { type: integer }
+                trash: { type: integer }
+            - type: "null"
+        trash_total: { type: integer, description: "Unterhaltungen + Nachrichten im Papierkorb" }
+    MailboxSystemFolder: { type: string, enum: [inbox, archive, spam, trash], default: inbox }
+    MailboxFolder:
+      type: object
+      properties:
+        folder_id: { type: string, format: uuid }
+        name: { type: string }
+        color: { type: [string, "null"], pattern: "^#[0-9a-fA-F]{6}$" }
+        position: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    MailboxFolderInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60, description: "ohne Zeilenumbruch und < >; Pflicht beim Anlegen" }
+        color: { type: [string, "null"], pattern: "^#[0-9a-fA-F]{6}$" }
+        position: { type: integer, minimum: 0, maximum: 1000 }
+    MailboxConversation:
+      type: object
+      description: Wie `ConversationSummary` aus openapi.yaml, ergänzt um eigene Ordner und Papierkorb.
+      properties:
+        conversation_id: { type: string, format: uuid }
+        subject: { type: string }
+        participants: { type: array, items: { type: string } }
+        last_from: { type: string }
+        snippet: { type: string }
+        unread: { type: boolean }
+        has_attachments: { type: boolean }
+        folder: { $ref: "#/components/schemas/MailboxSystemFolder" }
+        last_message_at: { type: string, format: date-time }
+        message_count: { type: integer }
+        custom_folder_id: { type: [string, "null"], format: uuid }
+        trashed_at: { type: [string, "null"], format: date-time, description: "endgültiges Löschen 30 Tage danach" }
+    MailboxBulkInput:
+      type: object
+      required: [ids, action]
+      properties:
+        ids: { type: array, minItems: 1, maxItems: 200, items: { type: string, format: uuid } }
+        action: { type: string, enum: [mark_read, mark_unread, move, trash, restore, set_custom_folder] }
+        folder: { type: string, enum: [inbox, archive, spam], description: "nur bei move" }
+        custom_folder_id: { type: [string, "null"], format: uuid, description: "nur bei set_custom_folder; null entfernt die Zuordnung" }
+    MailboxBulkResult:
+      type: object
+      properties:
+        updated: { type: integer }
+        skipped: { type: array, items: { type: string, format: uuid } }
+    MailboxMessageItem:
+      type: object
+      properties:
+        message_id: { type: string, format: uuid }
+        mode: { type: string, enum: [conversation, individual] }
+        classification: { type: [string, "null"], enum: [regular, marketing, null] }
+        state: { type: string, enum: [draft, queued, sending, sent, partially_failed, failed, cancelled] }
+        subject: { type: string }
+        recipient_summary: { type: string }
+        has_attachments: { type: boolean }
+        folder: { type: string, enum: [drafts, outbox, sent, failed, trash] }
+        updated_at: { type: string, format: date-time }
+        trashed_at: { type: [string, "null"], format: date-time }
+    MailboxDraftInput:
+      type: object
+      required: [reply_mode]
+      properties:
+        reply_mode: { type: string, enum: [reply, reply_all, forward] }
+        conversation_id: { type: string, format: uuid, description: "reply/reply_all/forward: letzte eingegangene Mail der Unterhaltung" }
+        inbound_id: { type: string, format: uuid, description: "bestimmte eingegangene Mail (Vorrang vor conversation_id)" }
+        message_id: { type: string, format: uuid, description: "nur forward: eigene gesendete Nachricht" }
+    MailboxSkippedAttachment:
+      type: object
+      properties:
+        attachment_id: { type: string, format: uuid }
+        filename: { type: string }
+        reason: { type: string, enum: [attachment_not_clean, file_type_not_allowed, too_many_attachments] }
+    MailboxDraft:
+      description: "Schema `Message` aus openapi.yaml, ergänzt um reply_mode und skipped_attachments"
+      type: object
+      properties:
+        message_id: { type: string, format: uuid }
+        version: { type: integer }
+        mode: { type: string, enum: [conversation] }
+        classification: { type: "null" }
+        state: { type: string, enum: [draft] }
+        subject: { type: string }
+        body_html: { type: string }
+        to: { type: array, items: { type: object } }
+        cc: { type: array, items: { type: object } }
+        bcc: { type: array, items: { type: object } }
+        attachments: { type: array, items: { type: object } }
+        conversation_id: { type: [string, "null"], format: uuid }
+        reply_mode: { type: string, enum: [reply, reply_all, forward] }
+        skipped_attachments: { type: array, items: { $ref: "#/components/schemas/MailboxSkippedAttachment" } }
+    MailboxSignature:
+      type: object
+      properties:
+        signature_id: { type: string, format: uuid }
+        scope: { type: string, enum: [personal, org] }
+        name: { type: string }
+        body_html: { type: string, maxLength: 5000, description: "bereinigt; im Editor einfügen, nicht als Seite rendern" }
+        is_default: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    MailboxSignatureInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        body_html: { type: string, description: "nach Bereinigung max. 5000 Zeichen" }
+        is_default: { type: boolean }
+        scope: { type: string, enum: [personal, org], default: personal, description: "nur beim Anlegen" }
+    MailboxTemplate:
+      type: object
+      properties:
+        template_id: { type: string, format: uuid }
+        kind: { type: string, enum: [regular] }
+        scope: { type: string, enum: [org, personal] }
+        name: { type: string }
+        subject: { type: string }
+        body_html: { type: string }
+        placeholders: { type: array, items: { type: string }, description: "verwendete Platzhalter" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    MailboxTemplateInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        subject: { type: string, maxLength: 250 }
+        body_html: { type: string, maxLength: 200000 }
+        scope: { type: string, enum: [org, personal], default: personal, description: "nur beim Anlegen" }
+        kind: { type: string, enum: [regular], default: regular, description: "newsletter-Vorlagen gehören zum Modul Kampagnen" }
+    MailboxSearchHit:
+      type: object
+      properties:
+        kind: { type: string, enum: [conversation, message] }
+        id: { type: string, format: uuid, description: "conversation_id bzw. message_id" }
+        subject: { type: string }
+        party: { type: string, description: "Unterhaltung: letzter Absender; Nachricht: Empfängerübersicht" }
+        snippet: { type: string }
+        folder: { type: string, enum: [inbox, archive, spam, trash, drafts, outbox, sent, failed] }
+        unread: { type: boolean }
+        state: { type: [string, "null"] }
+        at: { type: string, format: date-time }
