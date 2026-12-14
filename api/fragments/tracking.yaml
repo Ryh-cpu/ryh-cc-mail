@@ -1,0 +1,454 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment Öffnungs-/Klickmessung und Statistik
+  version: 1.0.0-ccm3
+  description: |
+    Ergänzung zu `api/openapi.yaml` und `api/fragments/campaigns.yaml` (gleiche Grundregeln: Sitzungs-Cookie,
+    `X-CCM-Request: 1` bei jedem schreibenden Aufruf, Fehler `{ error, details? }`, Zeiten ISO 8601 UTC).
+
+    Datenschutz (siehe docs/ENTSCHEIDUNGEN.md, Abschnitt Öffnungs-/Klickmessung)
+    - Standard ist **aus**. Die Organisation wählt `tracking_mode`: `off` | `aggregate` | `per_recipient`; jede Kampagne
+      wählt zusätzlich selbst (Standard `off`, nur im Entwurf änderbar, höchstens so viel wie die Organisation erlaubt).
+    - `aggregate`: Zähler je Kampagne/Link/Stunde ohne Empfängerbezug; Tokens enthalten keine Job-ID.
+    - `per_recipient`: nur für Newsletter-Kampagnen, nur mit bestätigter Rechtsgrundlage (Text + Person + Zeitpunkt) und
+      nur bei Empfängern, deren Einwilligung die Messung abdeckt (Einwilligungstext-Version in `consent_versions` oder
+      Nachweis `evidence.tracking = true`); alle anderen Empfänger derselben Kampagne werden nur aggregiert gezählt.
+    - Reguläre Einzelnachrichten werden nie empfängerbezogen gemessen, nie mit Pixel; höchstens aggregierte Klickzählung
+      (`regular_clicks`). Unterhaltungen und Testversand werden nie gemessen.
+    - Keine IP-Adresse (auch nicht gehasht), kein User-Agent; nur die Klasse `bot` | `apple_mpp` | `other`.
+      Maschinelle Öffnungen (Apple Mail Privacy Protection, Sicherheits-Scanner) werden getrennt ausgewiesen und nie
+      für Automatisierung verwendet. Klicks binnen 2 s nach Zustellung oder per HEAD gelten als Link-Scanner.
+    - Rohereignisse werden nach 90 Tagen gelöscht, Zähler bleiben. Empfänger können auf der Abmeldeseite der Messung
+      widersprechen. Abmelde-, Bestätigungs- (DOI) und Antwortlinks (RSVP) werden nie umgeschrieben.
+    - Die API gibt nie Listen „wer hat geöffnet/geklickt“ heraus. Gruppen unter 5 Empfängern zeigen keine
+      Interaktionszahlen (`small_group`).
+
+    Öffentliche Endpunkte (ohne Sitzung, ohne Cookies, begrenzt, nicht in diesem Fragment beschrieben)
+    - `GET|HEAD /t/{token}` → 302 ausschließlich zur in `tracked_links` gespeicherten URL (http, https, mailto), sonst 404.
+    - `GET /o/{token}.gif` → 1×1-GIF, `Cache-Control: no-store`, sonst 404.
+    - `GET|POST /u/{org}/{scope}/{ref}/{token}/no-tracking` → Widerspruchsseite (HTML) unter dem Abmeldelink.
+servers:
+  - url: https://ccmail.beryh.com
+security:
+  - session: []
+tags:
+  - name: tracking
+  - name: stats
+
+paths:
+  /api/tracking/settings:
+    get:
+      tags: [tracking]
+      summary: Messeinstellungen der Organisation (Recht stats.read)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrackingSettings" }
+        "401": { $ref: "#/components/responses/TrackingError" }
+        "403": { $ref: "#/components/responses/TrackingError" }
+    put:
+      tags: [tracking]
+      summary: Messeinstellungen ändern (Recht org.settings, höchstens 30 je Stunde)
+      description: |
+        Alle Felder optional; fehlende behalten ihren Wert. `per_recipient` verlangt `legal_basis` (20–2000 Zeichen) und
+        `confirm_legal_basis: true`. Die Bestätigung gilt für genau diesen Text: wird der Text geändert, muss neu bestätigt
+        werden. Ohne Tariffunktion `tracking` ist nur `off` möglich (403 `forbidden`, `details.reason = plan_feature_missing`).
+        Das Protokoll (`tracking.settings_changed`) enthält Modus und Schalter, nie den Text der Rechtsgrundlage.
+      parameters:
+        - $ref: "#/components/parameters/TrackingCsrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackingSettingsUpdate" }
+      responses:
+        "200":
+          description: Gespeichert
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrackingSettings" }
+        "403": { $ref: "#/components/responses/TrackingError" }
+        "422":
+          description: "invalid; `details.fields` z. B. { legal_basis: required } oder { confirm_legal_basis: required }"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrackingErrorBody" }
+        "429": { $ref: "#/components/responses/TrackingError" }
+
+  /api/tracking/campaigns/{campaign_id}:
+    parameters:
+      - $ref: "#/components/parameters/TrackingCampaignId"
+    get:
+      tags: [tracking]
+      summary: Messmodus einer Kampagne (Recht campaigns.read)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrackingCampaignMode" }
+        "404": { $ref: "#/components/responses/TrackingError" }
+    put:
+      tags: [tracking]
+      summary: Messmodus einer Kampagne setzen (Recht campaigns.write, nur Entwurf)
+      description: |
+        Erhöht `version` der Kampagne (die Versandbestätigung muss danach neu geprüft werden).
+        422 `invalid` mit `details.fields.mode = not_allowed_by_org`, wenn die Organisation den Modus nicht erlaubt;
+        409 `invalid_state`, wenn die Kampagne kein Entwurf mehr ist.
+      parameters:
+        - $ref: "#/components/parameters/TrackingCsrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mode]
+              properties:
+                mode: { $ref: "#/components/schemas/TrackingMode" }
+      responses:
+        "200":
+          description: Gespeichert
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrackingCampaignMode" }
+        "403": { $ref: "#/components/responses/TrackingError" }
+        "404": { $ref: "#/components/responses/TrackingError" }
+        "409": { $ref: "#/components/responses/TrackingError" }
+        "422": { $ref: "#/components/responses/TrackingError" }
+
+  /api/tracking/campaigns/{campaign_id}/report:
+    parameters:
+      - $ref: "#/components/parameters/TrackingCampaignId"
+      - $ref: "#/components/parameters/TrackingTz"
+    get:
+      tags: [stats]
+      summary: Kampagnenbericht mit Zustellung, Öffnungen, Klicks, Linkkarte, Aufschlüsselungen (Recht stats.read, 60/min)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrackingCampaignReport" }
+        "404": { $ref: "#/components/responses/TrackingError" }
+        "422": { $ref: "#/components/responses/TrackingError" }
+        "429": { $ref: "#/components/responses/TrackingError" }
+
+  /api/tracking/campaigns/{campaign_id}/report.csv:
+    parameters:
+      - $ref: "#/components/parameters/TrackingCampaignId"
+      - $ref: "#/components/parameters/TrackingTz"
+    get:
+      tags: [stats]
+      summary: Kampagnenbericht als CSV (Recht stats.read, 20 je Stunde)
+      description: |
+        Langformat mit Spalten `section,item,metric,value`, UTF-8 mit BOM, CRLF. Zellen, die mit `= + - @`, Tab oder CR
+        beginnen, erhalten ein vorangestelltes `'` (Formelschutz). Export wird protokolliert (`stats.exported`, ohne Inhalte).
+      responses:
+        "200":
+          description: CSV-Datei (Content-Disposition attachment)
+          content:
+            text/csv:
+              schema: { type: string }
+        "404": { $ref: "#/components/responses/TrackingError" }
+        "429": { $ref: "#/components/responses/TrackingError" }
+
+  /api/tracking/report:
+    parameters:
+      - $ref: "#/components/parameters/TrackingDays"
+      - $ref: "#/components/parameters/TrackingTz"
+    get:
+      tags: [stats]
+      summary: Statistik der Organisation (Verlauf, Zustellbarkeit, Sendezeit-Hinweis; Recht stats.read, 60/min)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrackingOrgReport" }
+        "422": { $ref: "#/components/responses/TrackingError" }
+        "429": { $ref: "#/components/responses/TrackingError" }
+
+  /api/tracking/report.csv:
+    parameters:
+      - $ref: "#/components/parameters/TrackingDays"
+      - $ref: "#/components/parameters/TrackingTz"
+    get:
+      tags: [stats]
+      summary: Tagesverlauf der Organisation als CSV (eine Zeile je Tag plus Summenzeile `total`; 20 je Stunde)
+      responses:
+        "200":
+          description: CSV-Datei
+          content:
+            text/csv:
+              schema: { type: string }
+        "422": { $ref: "#/components/responses/TrackingError" }
+        "429": { $ref: "#/components/responses/TrackingError" }
+
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: __Host-ccm }
+  parameters:
+    TrackingCampaignId:
+      name: campaign_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TrackingCsrf:
+      name: X-CCM-Request
+      in: header
+      required: true
+      schema: { const: "1" }
+    TrackingTz:
+      name: tz
+      in: query
+      required: false
+      description: IANA-Zeitzone für Tagesgrenzen und Stunden; Standard ist die Zeitzone der Organisation. Unbekannt → 422.
+      schema: { type: string, maxLength: 64, examples: ["Europe/Berlin"] }
+    TrackingDays:
+      name: days
+      in: query
+      required: false
+      schema: { type: integer, enum: [7, 30, 90, 365], default: 30 }
+  responses:
+    TrackingError:
+      description: Fehler
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/TrackingErrorBody" }
+  schemas:
+    TrackingErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: unauthorized, forbidden, not_found, invalid, invalid_state, rate_limited
+        details: { type: object, additionalProperties: true }
+    TrackingMode:
+      type: string
+      enum: ["off", aggregate, per_recipient]
+    TrackingSettings:
+      type: object
+      properties:
+        mode: { $ref: "#/components/schemas/TrackingMode" }
+        track_opens: { type: boolean, description: "Öffnungspixel in Kampagnen (Standard true, wirkt nur bei mode ≠ off)" }
+        regular_clicks: { type: boolean, description: "Aggregierte Klickzählung in regulären Einzelnachrichten (Standard false)" }
+        track_mailto: { type: boolean, description: "mailto-Links mitzählen (Standard false)" }
+        legal_basis: { type: [string, "null"], maxLength: 2000 }
+        legal_basis_confirmed: { type: boolean }
+        legal_basis_confirmed_at: { type: [string, "null"], format: date-time }
+        legal_basis_confirmed_by: { type: [string, "null"], description: Anzeigename }
+        consent_versions:
+          type: array
+          items: { type: string }
+          description: Einwilligungstext-Versionen, die die empfängerbezogene Messung abdecken
+        known_consent_versions:
+          type: array
+          items: { type: string }
+          description: In der Organisation vorkommende Versionen (Auswahlhilfe, höchstens 50)
+        plan_allows: { type: boolean }
+        retention_days: { const: 90 }
+        updated_at: { type: [string, "null"], format: date-time }
+        key_configured: { type: boolean, description: "false → Server ohne CCM_TRACK_KEY, es wird nichts umgeschrieben" }
+        can_edit: { type: boolean }
+    TrackingSettingsUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        mode: { $ref: "#/components/schemas/TrackingMode" }
+        track_opens: { type: boolean }
+        regular_clicks: { type: boolean }
+        track_mailto: { type: boolean }
+        legal_basis: { type: [string, "null"], maxLength: 2000 }
+        confirm_legal_basis: { type: boolean }
+        consent_versions:
+          type: array
+          maxItems: 20
+          items: { type: string, minLength: 1, maxLength: 100 }
+    TrackingCampaignMode:
+      type: object
+      properties:
+        campaign_id: { type: string, format: uuid }
+        status: { type: string }
+        version: { type: integer }
+        mode: { $ref: "#/components/schemas/TrackingMode" }
+        org_mode: { $ref: "#/components/schemas/TrackingMode" }
+        effective_mode: { $ref: "#/components/schemas/TrackingMode" }
+        allowed_modes: { type: array, items: { $ref: "#/components/schemas/TrackingMode" } }
+        editable: { type: boolean }
+    TrackingRate:
+      type: [number, "null"]
+      description: Anteil 0..1 (4 Nachkommastellen); null, wenn nicht berechenbar oder nicht empfängerbezogen gemessen
+    TrackingCampaignReport:
+      type: object
+      description: |
+        Basis wie `CampaignsCampaignStats` (campaign_id, status, started_at, finished_at, tz, totals, series), ergänzt um
+        Messdaten. Eindeutige Werte (`unique*`, `ctr`, `ctor`, Aufschlüsselungen) gibt es nur bei empfängerbezogener
+        Messung; sonst null.
+      properties:
+        campaign_id: { type: string, format: uuid }
+        status: { type: string }
+        started_at: { type: [string, "null"], format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+        tz: { type: string }
+        totals: { type: object, additionalProperties: true, description: "Siehe CampaignsTotals (recipients, sent, delivered, bounced, complained, unsubscribes, …)" }
+        series: { type: array, items: { type: object, additionalProperties: true } }
+        tracking:
+          type: object
+          properties:
+            campaign_mode: { $ref: "#/components/schemas/TrackingMode" }
+            org_mode: { $ref: "#/components/schemas/TrackingMode" }
+            effective_mode: { $ref: "#/components/schemas/TrackingMode" }
+            per_recipient_data: { type: boolean }
+            opens_measured: { type: boolean }
+            min_group_size: { const: 5 }
+            note: { const: machine_opens_reported_separately_never_used_for_automation }
+        opens:
+          type: object
+          properties:
+            total: { type: integer }
+            human: { type: integer }
+            machine: { type: integer, description: apple_mpp + bot }
+            apple_mpp: { type: integer }
+            bot: { type: integer }
+            unique: { type: [integer, "null"] }
+            unique_human: { type: [integer, "null"] }
+            unique_machine_only: { type: [integer, "null"], description: Empfänger mit ausschließlich maschinellen Öffnungen }
+        clicks:
+          type: object
+          properties:
+            total: { type: integer }
+            human: { type: integer }
+            flagged_scanner: { type: integer, description: "HEAD oder binnen 2 s nach Zustellung" }
+            bot: { type: integer }
+            unique_clickers: { type: [integer, "null"] }
+        rates:
+          type: object
+          description: Nenner `delivered` (zugestellt inkl. später Spam gemeldet); nur menschliche Ereignisse
+          properties:
+            unique_open_rate_human: { $ref: "#/components/schemas/TrackingRate" }
+            unique_open_rate_all: { $ref: "#/components/schemas/TrackingRate" }
+            ctr: { $ref: "#/components/schemas/TrackingRate" }
+            ctor: { $ref: "#/components/schemas/TrackingRate" }
+            clicks_per_delivered: { type: [number, "null"] }
+            machine_open_share: { $ref: "#/components/schemas/TrackingRate" }
+        links:
+          type: array
+          description: Linkkarte, sortiert nach menschlichen Klicks; höchstens 200
+          items: { $ref: "#/components/schemas/TrackingLink" }
+        by_domain:
+          type: array
+          description: Immer vier Einträge in der Reihenfolge gmail, outlook, yahoo, other
+          items: { $ref: "#/components/schemas/TrackingGroup" }
+        by_locale:
+          type: array
+          description: Immer drei Einträge en, de, vi
+          items: { $ref: "#/components/schemas/TrackingGroup" }
+        time_to_open:
+          type: array
+          description: 8 Klassen ab Versand (empfängerbezogen erste menschliche Öffnung, sonst ab Kampagnenstart)
+          items:
+            type: object
+            properties:
+              bucket: { type: integer, minimum: 0, maximum: 7 }
+              label: { type: string, enum: ["<1h", "1-3h", "3-6h", "6-12h", "12-24h", "1-2d", "2-7d", ">7d"] }
+              opens: { type: integer }
+    TrackingLink:
+      type: object
+      properties:
+        link_id: { type: string, format: uuid }
+        position: { type: integer, description: Reihenfolge des Links im Mailtext (ab 1) }
+        url: { type: string }
+        clicks: { type: integer }
+        human_clicks: { type: integer }
+        flagged_clicks: { type: integer }
+        share: { type: [number, "null"], description: Anteil an allen menschlichen Klicks }
+    TrackingGroup:
+      type: object
+      properties:
+        group: { type: string, enum: [gmail, outlook, yahoo, other], description: nur by_domain }
+        locale: { type: string, enum: [en, de, vi], description: nur by_locale }
+        recipients: { type: integer }
+        delivered: { type: integer }
+        bounced: { type: integer }
+        complained: { type: integer, description: nur by_domain }
+        bounce_rate: { type: [number, "null"], description: nur by_domain }
+        unique_opens_human: { type: [integer, "null"] }
+        unique_clicks: { type: [integer, "null"] }
+        small_group: { type: boolean, description: "< 5 Empfänger: keine Interaktionszahlen" }
+    TrackingOrgDay:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        sent: { type: integer }
+        sent_campaigns: { type: integer }
+        delivered: { type: integer }
+        bounced: { type: integer }
+        complained: { type: integer }
+        opens_human: { type: integer }
+        opens_machine: { type: integer }
+        clicks_human: { type: integer }
+        clicks_flagged: { type: integer }
+    TrackingOrgReport:
+      type: object
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        days: { type: integer, enum: [7, 30, 90, 365] }
+        tz: { type: string }
+        tracking:
+          type: object
+          properties:
+            mode: { $ref: "#/components/schemas/TrackingMode" }
+            track_opens: { type: boolean }
+            regular_clicks: { type: boolean }
+        totals:
+          type: object
+          properties:
+            sent: { type: integer }
+            sent_campaigns: { type: integer }
+            delivered: { type: integer }
+            bounced: { type: integer }
+            complained: { type: integer }
+            opens_human: { type: integer }
+            opens_machine: { type: integer }
+            clicks_human: { type: integer }
+            clicks_flagged: { type: integer }
+        series:
+          type: array
+          description: Lückenlos ein Eintrag je Tag (generate_series), Länge = days
+          items: { $ref: "#/components/schemas/TrackingOrgDay" }
+        deliverability:
+          type: object
+          properties:
+            status: { type: string, enum: [ok, warning, critical, insufficient_data] }
+            bounce_rate: { type: [number, "null"] }
+            complaint_rate: { type: [number, "null"] }
+            delivery_rate: { type: [number, "null"] }
+            sample: { type: integer }
+            thresholds:
+              type: object
+              description: "bounce_rate warning 0.02 / critical 0.04; complaint_rate warning 0.0005 / critical 0.0008; min_sample 50"
+              additionalProperties: true
+            paused_reason: { type: [string, "null"] }
+        best_send_time:
+          type: object
+          description: Nur aus menschlichen Öffnungen; nur wenn gemessen wird und mindestens 50 Öffnungen vorliegen
+          properties:
+            available: { type: boolean }
+            reason: { type: string, enum: [tracking_off, sample_too_small] }
+            basis: { const: human_opens }
+            sample: { type: integer }
+            min_sample: { type: integer }
+            best_hours: { type: array, items: { type: integer, minimum: 0, maximum: 23 }, maxItems: 3 }
+            by_hour:
+              type: array
+              items:
+                type: object
+                properties:
+                  hour: { type: integer }
+                  opens: { type: integer }

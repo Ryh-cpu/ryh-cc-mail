@@ -1,0 +1,56 @@
+diff --git a/core/ccm/w_campaigns.py b/core/ccm/w_campaigns.py
+index 76aa81c..b6e3049 100644
+--- a/core/ccm/w_campaigns.py
++++ b/core/ccm/w_campaigns.py
+@@ -1,7 +1,7 @@
+ """Worker-Modul Kampagnen: geplante Kampagnen zum Termin starten (Einwilligung/Sperrliste/Limits werden dann ausgewertet),
+ Statistik-Zwischenspeicher, Abschluss. Außerdem der Aufbau einer Newsletter-Mail (von worker.build_payload für kind 'campaign'
+ aufgerufen): Platzhalter, Sprachfassung, Vorschauzeile, sichtbarer Abmeldelink, Impressum, List-Unsubscribe (One-Click).
+-Keine Öffnungs-/Klickmessung."""
++Öffnungs-/Klickmessung nur als Opt-in (ccm/tracking.py, Strang Öffnungen/Klicks); Abmeldelink und Textfassung nie gemessen."""
+ from __future__ import annotations
+ 
+ import html
+@@ -39,8 +39,11 @@ def pick_locale(contact_locale: str | None, org_locale: str | None) -> str:
+     return org_locale if org_locale in LOCALES else "en"
+ 
+ 
+-def render(org: dict, camp: dict, contact: dict, locale: str, unsub_url: str, logo_url: str | None, test: bool = False) -> dict:
+-    """Eine Quelle für Vorschau (API) und Versand (Worker). -> {subject, preheader, html, text}"""
++def render(org: dict, camp: dict, contact: dict, locale: str, unsub_url: str, logo_url: str | None, test: bool = False,
++           track=None) -> dict:
++    """Eine Quelle für Vorschau (API) und Versand (Worker). -> {subject, preheader, html, text}
++    track: tracking.Tracker oder None. Links werden vor dem Einsetzen der Platzhalter umgeschrieben (personalisierte Links
++    bleiben unverändert), das Zählpixel folgt dem Inhalt; Fußzeile mit Abmeldelink und Textfassung bleiben ohne Messung."""
+     v = (camp.get("locale_variants") or {}).get(locale) or {}
+     subject = v.get("subject") or camp["subject"]
+     preheader = v.get("preheader") or camp["preheader"]
+@@ -48,6 +51,7 @@ def render(org: dict, camp: dict, contact: dict, locale: str, unsub_url: str, lo
+     vals = C.values_for(contact, org["display_name"])
+     subject = C.fill(subject, vals, escape=False)
+     preheader = C.fill(preheader or "", vals, escape=False)
++    tracked = (C.fill(track.body(body), vals, escape=True) + track.pixel()) if track is not None else None
+     body = C.fill(body, vals, escape=True)
+     why, link = FOOTER.get(locale, FOOTER["en"])
+     e = html.escape
+@@ -56,7 +60,7 @@ def render(org: dict, camp: dict, contact: dict, locale: str, unsub_url: str, lo
+     foot = (f'<hr style="border:0;border-top:1px solid #e3e7ee;margin:24px 0 12px">'
+             f'<p style="font-size:12px;line-height:1.5;color:#6b7385;margin:0">{e(why.format(org=org["display_name"]))} '
+             f'<a href="{e(unsub_url)}" style="color:#6b7385;text-decoration:underline">{e(link)}</a></p>')
+-    out_html = C.layout(org, pre + body + foot, logo_url)
++    out_html = C.layout(org, pre + (tracked if tracked is not None else body) + foot, logo_url)
+     text = C.html_to_text(body) + f"\n\n{why.format(org=org['display_name'])}\n{link}: {unsub_url}" + C.text_footer(org)
+     return {"subject": (TEST_PREFIX if test else "") + subject, "preheader": preheader, "html": out_html, "text": text}
+ 
+@@ -102,7 +106,10 @@ def build_campaign_payload(cur, job: dict) -> tuple[dict, str]:
+             raise LookupError("consent_withdrawn")
+     locale = pick_locale(k.get("locale"), o["default_locale"])
+     logo = f"{PUBLIC_URL}/brand/{o['org_id']}/logo.png" if o["has_logo"] else None
+-    r = render(o, camp, {**k, "email": email}, locale, unsub.url(o["org_id"], norm, "marketing"), logo, test=sj["is_test"])
++    from . import tracking
++    tr = None if sj["is_test"] else tracking.for_job(cur, job)        # Testversand wird nie gemessen
++    r = render(o, camp, {**k, "email": email}, locale, unsub.url(o["org_id"], norm, "marketing"), logo, test=sj["is_test"],
++               track=tr)
+     try:
+         subject = C.safe_header(r["subject"], 250)
+     except ValueError:
