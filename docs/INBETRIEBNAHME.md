@@ -29,6 +29,19 @@ Ein bis drei eigene Adressen für den internen Testbetrieb (im Chat genügt). Cl
 Claude erzeugt eine Einladung (Rolle owner) für deine Adresse in Ryh Identity. Du öffnest den Link, meldest dich mit
 Ryh Identity an (MFA einrichten), fertig. Danach Testmail an dich selbst senden; Claude prüft Zustellung, Webhook, Statusanzeige.
 
+## D0. Lovable den verbindlichen API-Vertrag geben (Handy, 1 Min., einmalig)
+Claude veröffentlicht nach jedem erfolgreichen Deploy automatisch den aktuellen Vertrag unter einem festen, nicht erratbaren
+Link (den Link nennt Claude im Chat; er steht bewusst nicht im Repository). Inhalt: `index.json` (Stand, Dateien, Prüfsummen),
+`openapi.yaml` + `fragments/`, `features.json` (was implementiert, eingespielt, im Tarif, durch Freigaben gesperrt oder
+mangels Infrastruktur noch nicht nutzbar ist), `CHANGELOG.md`, `lovable/` (alle Aufträge).
+Nachricht an Lovable (einmal einfügen):
+> Der verbindliche RyhCC-Mail-API-Vertrag liegt unter <Link aus dem Chat>. Lies vor jeder Arbeit an API-Anbindungen
+> `index.json` und `CHANGELOG.md`; übernimm `openapi.yaml` samt `fragments/` als `api/` und erzeuge daraus die Typen.
+> Zeige Funktionen nach `features.json` an (implemented/usable_now/blocked_by_gates/infrastructure_missing) und zur Laufzeit
+> nach `GET /api/me` → `features`. Ersetze vorgeschlagene `/api/ext/*`-Aufrufe gemäß den Zuordnungstabellen in `lovable/`.
+*(Optional, spart dir künftig jeden Schritt: dem Deploy-Schlüssel `gh-ccm-web` im Lovable-Repository Schreibrecht geben –
+dann legt Claude den Vertrag selbst als Commit in `contract/` ab.)*
+
 ## D. Lovable (Rechner, je Auftrag einmal einfügen)
 Reihenfolge, jeweils Datei-Inhalt als Auftrag an Lovable geben (Projekt pixel-perfect-screenshot):
 1. `docs/lovable/ccm2-00-uebersicht.md` + die Dateien `docs/lovable/i18n/de.json` und `vi.json` (Sprachen, Geräte)
