@@ -1,0 +1,91 @@
+# RyhCC Mail – alle Dienste auf ryh-ccmail-01 (Projekt ryh-ccmail). Versionen fest, nie latest.
+# Öffentlich nur Caddy (80/443). Alles andere nur im internen Netz bzw. 127.0.0.1.
+name: ryh-ccmail
+
+services:
+  postgres:
+    image: postgres:17.10-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPER_PASS:?}
+      POSTGRES_DB: ccm
+      CCM_APP_DB_PASS: ${CCM_APP_DB_PASS:?}
+      CCM_WORKER_DB_PASS: ${CCM_WORKER_DB_PASS:?}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/initdb.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ccm"]
+      interval: 10s
+      retries: 10
+
+  api:
+    build: ../core
+    image: ryh-ccmail/core:local
+    restart: unless-stopped
+    environment:
+      CCM_DB_DSN: postgresql://ccm_app:${CCM_APP_DB_PASS}@postgres:5432/ccm
+      CCM_PUBLIC_URL: https://${CCM_PUBLIC_HOST:?}
+      CCM_OIDC_ISSUER: ${CCM_OIDC_ISSUER:-https://identity.beryh.com}
+      CCM_OIDC_CLIENT_ID: ${CCM_OIDC_CLIENT_ID:-}
+      CCM_OIDC_CLIENT_SECRET: ${CCM_OIDC_CLIENT_SECRET:-}
+      CCM_OIDC_REDIRECT: https://${CCM_PUBLIC_HOST}/auth/callback
+      RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
+      CCM_ATTACHMENTS: ${CCM_ATTACHMENTS:-1}
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=3)"]
+      interval: 15s
+      retries: 5
+
+  worker:
+    image: ryh-ccmail/core:local
+    restart: unless-stopped
+    command: ["python", "-m", "ccm.worker"]
+    environment:
+      CCM_WORKER_DB_DSN: postgresql://ccm_worker:${CCM_WORKER_DB_PASS}@postgres:5432/ccm
+      CCM_SECRET_KEY: ${CCM_SECRET_KEY:?}
+      CCM_PUBLIC_URL: https://${CCM_PUBLIC_HOST}
+      CCM_SEND_RPS: ${CCM_SEND_RPS:-5}
+      CCM_CLAMD_HOST: clamav
+    depends_on:
+      postgres: { condition: service_healthy }
+      api: { condition: service_started }
+
+  clamav:
+    image: clamav/clamav:1.4.3
+    restart: unless-stopped
+    volumes:
+      - clamav-db:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 60s
+      retries: 10
+      start_period: 300s
+
+  web:
+    image: ryh-ccmail/web:local
+    profiles: ["web"]
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      CCM_PUBLIC_HOST: ${CCM_PUBLIC_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  postgres-data:
+  clamav-db:
+  caddy-data:
+  caddy-config:

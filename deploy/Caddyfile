@@ -1,0 +1,33 @@
+{
+	admin off
+}
+
+{$CCM_PUBLIC_HOST} {
+	encode zstd gzip
+	request_body {
+		max_size 25MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	@api path /api/* /auth/* /hooks/* /brand/* /healthz
+	handle @api {
+		reverse_proxy api:8000 {
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+
+	# Oberfläche (statischer Lovable-Build). Strenge CSP: keine fremden Quellen, keine Inline-Skripte.
+	# frame-src 'self' erlaubt nur die Sandbox-iframes (srcdoc) für Mail-Inhalte.
+	handle {
+		header {
+			Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'self' about:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+			X-Content-Type-Options nosniff
+			Referrer-Policy no-referrer
+			Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		}
+		reverse_proxy web:80
+	}
+}
