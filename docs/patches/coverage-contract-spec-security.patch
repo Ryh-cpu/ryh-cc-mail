@@ -1,0 +1,29 @@
+diff --git a/core/tests/contract/spec.py b/core/tests/contract/spec.py
+index 672364a..c50f7a1 100644
+--- a/core/tests/contract/spec.py
++++ b/core/tests/contract/spec.py
+@@ -192,8 +192,9 @@ def merge(files: list[tuple[str, dict]], version: str | None = None) -> Spec:
+         for t in d.get("tags") or []:
+             if not any(x.get("name") == t.get("name") for x in doc["tags"]):
+                 doc["tags"].append(t)
+-        frag_sec = d.get("security") or []
+-        sec_differs = _stable(frag_sec) != _stable(doc.get("security") or [])
++        # wie tools/apilib.js: ohne eigene Angabe gilt die Sitzungspflicht des Kerns; ohne Anmeldung nur x-permission: public
++        frag_sec = d["security"] if "security" in d else None
++        sec_differs = frag_sec is not None and _stable(frag_sec) != _stable(doc.get("security") or [])
+         for p, item in (d.get("paths") or {}).items():
+             tgt = doc["paths"].setdefault(p, {})
+             for k, v in (item or {}).items():
+@@ -202,7 +203,11 @@ def merge(files: list[tuple[str, dict]], version: str | None = None) -> Spec:
+                     if k in tgt:
+                         errors.append(f"Operation doppelt: {key} in {origin[key]} und {name}")
+                         continue
+-                    tgt[k] = {**v, "security": frag_sec} if sec_differs and isinstance(v, dict) and "security" not in v else v
++                    if isinstance(v, dict) and "security" not in v and v.get("x-permission") == "public":
++                        v = {**v, "security": []}
++                    elif sec_differs and isinstance(v, dict) and "security" not in v:
++                        v = {**v, "security": frag_sec}
++                    tgt[k] = v
+                     origin[key] = name
+                 elif k == "parameters":
+                     if "parameters" in tgt and _stable(tgt["parameters"]) != _stable(v):

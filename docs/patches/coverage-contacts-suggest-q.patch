@@ -1,0 +1,22 @@
+diff --git a/core/ccm/app.py b/core/ccm/app.py
+index 8124bfe..2aad626 100644
+--- a/core/ccm/app.py
++++ b/core/ccm/app.py
+@@ -16,7 +16,7 @@ from datetime import datetime, timezone
+ from urllib.parse import quote
+ 
+ import jwt
+-from fastapi import Depends, FastAPI, File, Header, Request, Response, UploadFile
++from fastapi import Depends, FastAPI, File, Header, Query, Request, Response, UploadFile
+ from fastapi.responses import JSONResponse, RedirectResponse
+ 
+ from . import content as C
+@@ -461,7 +461,7 @@ def contacts_list(req: Request, q: str = "", tag: str = "", relationship: str =
+ 
+ 
+ @app.get("/api/contacts/suggest")
+-def contacts_suggest(req: Request, q: str):
++def contacts_suggest(req: Request, q: str = Query(..., min_length=1, max_length=100)):
+     c = ctx(req)
+     need(c, "contacts.read")
+     p = q.lower().replace("%", "").replace("_", "")[:100] + "%"
