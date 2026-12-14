@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 
 from .content import valid_email
 from .security import Fail
 
 MAX_BYTES, MAX_ROWS = 2 * 1024 * 1024, 5000
-FIELDS = ("email", "first_name", "last_name", "salutation", "organisation", "locale", "tags")
+FIELDS = ("email", "first_name", "last_name", "salutation", "organisation", "locale", "tags", "position", "department", "phone")
 ALIASES = {
     "email": {"email", "e-mail", "mail", "email address", "e-mail-adresse", "địa chỉ email"},
     "first_name": {"first_name", "first name", "firstname", "given name", "vorname", "tên"},
@@ -18,8 +19,12 @@ ALIASES = {
     "organisation": {"organisation", "organization", "company", "firma", "tổ chức", "công ty"},
     "locale": {"locale", "language", "sprache", "ngôn ngữ"},
     "tags": {"tags", "tag", "groups", "gruppen", "nhóm"},
+    "position": {"position", "job title", "job_title", "jobtitle", "funktion", "berufsbezeichnung", "chức vụ", "chức danh"},
+    "department": {"department", "abteilung", "phòng ban", "bộ phận"},
+    "phone": {"phone", "telephone", "telefon", "mobile", "mobile phone", "handy", "mobil", "điện thoại", "số điện thoại"},
 }
-LIMITS = {"first_name": 80, "last_name": 80, "salutation": 80, "organisation": 120, "locale": 5}
+LIMITS = {"first_name": 80, "last_name": 80, "salutation": 80, "organisation": 120, "locale": 5, "position": 120,
+          "department": 120, "phone": 40}
 # Strang Segmente: Zusatzziele "birthday" und "custom.<key>" (Typprüfung beim Übernehmen über ccm.r_segments)
 BIRTHDAY_ALIASES = {"birthday", "date of birth", "dob", "geburtstag", "geburtsdatum", "ngày sinh", "sinh nhật"}
 
@@ -84,7 +89,11 @@ def records(rows: list[dict], mapping: dict[str, str]) -> tuple[list[dict], list
                 continue
             if field == "ignore" or field not in FIELDS:
                 continue
-            rec[field] = _defuse(row.get(col, ""))
+            raw_v = row.get(col, "") or ""
+            if field == "phone":   # Telefon: nur erlaubte Zeichen, führendes + als 00 (kein Formelanfang)
+                raw_v = re.sub(r"[^0-9+()./ -]", "", raw_v).strip()
+                raw_v = "00" + raw_v[1:].lstrip() if raw_v.startswith("+") else raw_v.lstrip("-")
+            rec[field] = _defuse(raw_v)
         email = (rec.get("email") or "").strip()
         if not valid_email(email):
             errors.append({"row": n, "code": "email_invalid"}); continue

@@ -14,7 +14,8 @@ CATALOG = Path(__file__).with_name("features_catalog.json")
 
 def _infra(cur) -> dict:
     env = os.environ.get
-    cur.execute("SELECT EXISTS (SELECT 1 FROM ccm.sender_identities WHERE api_key_enc IS NOT NULL AND domain_status = 'verified') AS ok")
+    # nur freigegebene Spalten (die API-Rolle sieht keine Schlüsselspalte): verifizierte Standard-Absenderdomain vorhanden
+    cur.execute("SELECT EXISTS (SELECT 1 FROM ccm.sender_identities WHERE is_default AND domain_status = 'verified') AS ok")
     sending = bool(cur.fetchone()["ok"])
     return {
         "identity_client": {"available": bool(env("CCM_OIDC_CLIENT_ID")), "note": "OIDC-Client in Ryh Identity (INBETRIEBNAHME A4)"},

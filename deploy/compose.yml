@@ -48,6 +48,11 @@ services:
       CCM_AI_MODEL: ${CCM_AI_MODEL:-claude-sonnet-5-5}
       CCM_AI_DEFAULT_MONTHLY_TOKENS: ${CCM_AI_DEFAULT_MONTHLY_TOKENS:-200000}
       CCM_AI_RATE_PER_MIN: ${CCM_AI_RATE_PER_MIN:-20}
+      # Migrationscenter (docs/MIGRATION.md): eigener Schlüssel für Quell-Zugangsdaten (leer = 503 migration_key_missing);
+      # Ziel-IMAP nur Host + Master-Benutzer (Anzeige „bereit“), das Master-Passwort bekommt nur der Worker.
+      CCM_MIGRATION_KEY: ${CCM_MIGRATION_KEY:-}
+      CCM_IMAP_HOST: ${CCM_IMAP_HOST:-}
+      CCM_IMAP_MASTER_USER: ${CCM_IMAP_MASTER_USER:-}
     depends_on:
       postgres: { condition: service_healthy }
     healthcheck:
@@ -70,6 +75,17 @@ services:
       RESEND_RECEIVING_KEY: ${RESEND_RECEIVING_KEY:-}   # nur Lesen eingegangener Mails (Team RyhCC Mail External)
       MAILCOW_API_URL: ${MAILCOW_API_URL:-}            # Abgleich mit Mailcow (nur über Tailscale)
       MAILCOW_API_KEY: ${MAILCOW_API_KEY:-}
+      # Migrationscenter: Quelle = Internet (SSRF-Prüfung im Code), Ziel = Dovecot über privates Netz mit Master-Benutzer
+      CCM_MIGRATION_KEY: ${CCM_MIGRATION_KEY:-}
+      CCM_IMAP_HOST: ${CCM_IMAP_HOST:-}
+      CCM_IMAP_PORT: ${CCM_IMAP_PORT:-993}
+      CCM_IMAP_TLS_VERIFY: ${CCM_IMAP_TLS_VERIFY:-1}
+      CCM_IMAP_MASTER_USER: ${CCM_IMAP_MASTER_USER:-}
+      CCM_IMAP_MASTER_PASS: ${CCM_IMAP_MASTER_PASS:-}
+      CCM_IMAP_MASTER_SEPARATOR: ${CCM_IMAP_MASTER_SEPARATOR:-*}
+      CCM_MIGRATION_MAX_PER_ORG: ${CCM_MIGRATION_MAX_PER_ORG:-2}
+      CCM_MIGRATION_MAX_MPS: ${CCM_MIGRATION_MAX_MPS:-20}
+      CCM_MIGRATION_MAX_BPS: ${CCM_MIGRATION_MAX_BPS:-10485760}
     depends_on:
       postgres: { condition: service_healthy }
       api: { condition: service_started }

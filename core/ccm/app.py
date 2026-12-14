@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import time
 import uuid
 from collections import defaultdict, deque
@@ -374,7 +375,7 @@ def switch_org(req: Request, raw: bytes = Depends(raw_body)):
 
 # ---------------------------------------------------------------- Kontakte
 CONTACT_COLS = ("contact_id, email, first_name, last_name, salutation, organisation, locale, tags, relationship, source, "
-                "custom, birthday, created_at, updated_at, email_norm")   # custom/birthday: Strang Segmente (060)
+                "custom, birthday, position, department, phone, created_at, updated_at, email_norm")   # custom/birthday: 060; position/department/phone: 160
 RELATIONSHIPS = {"member", "volunteer", "partner", "participant", "supporter", "other"}
 
 
@@ -406,10 +407,12 @@ def _contact_input(d: dict, partial: bool) -> dict:
         if not C.valid_email(e):
             errs["email"] = "invalid"
         out["email"], out["email_norm"] = e, e.lower()
-    for f, mx in (("first_name", 80), ("last_name", 80), ("salutation", 80), ("organisation", 120), ("locale", 5)):
+    for f, mx in (("first_name", 80), ("last_name", 80), ("salutation", 80), ("organisation", 120), ("locale", 5),
+                  ("position", 120), ("department", 120), ("phone", 40)):
         if f in d:
             v = d[f]
-            if v is not None and (not isinstance(v, str) or len(v) > mx):
+            if v is not None and (not isinstance(v, str) or len(v) > mx or any(ord(ch) < 32 or ord(ch) == 127 for ch in v)
+                                  or (f == "phone" and v.strip() and not re.fullmatch(r"[0-9+()./ -]+", v.strip()))):
                 errs[f] = "invalid"
                 continue
             out[f] = (v or "").strip() or None
@@ -647,12 +650,13 @@ def import_commit(req: Request, import_id: uuid.UUID, raw: bytes = Depends(raw_b
         for r in good:
             r_tags = sorted(set(r["tags"]) | {t.strip() for t in tags if t.strip()})[:20]
             cur.execute("""INSERT INTO ccm.contacts(org_id, email, email_norm, first_name, last_name, salutation, organisation, locale,
-                                                    tags, relationship, source, source_note, import_id, created_by, custom, birthday)
-                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'import',%s,%s,%s,%s::jsonb,%s)
+                                                    tags, relationship, source, source_note, import_id, created_by, custom, birthday, position, department, phone)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'import',%s,%s,%s,%s::jsonb,%s,%s,%s,%s)
                            ON CONFLICT (org_id, email_norm) DO NOTHING RETURNING contact_id""",
                         (c["org_id"], r["email"], r["email_norm"], r.get("first_name") or None, r.get("last_name") or None,
                          r.get("salutation") or None, r.get("organisation") or None, r.get("locale") or None, r_tags, rel, note,
-                         import_id, c["user_id"], json.dumps(r.get("custom") or {}), r.get("birthday")))
+                         import_id, c["user_id"], json.dumps(r.get("custom") or {}), r.get("birthday"),
+                         r.get("position") or None, r.get("department") or None, r.get("phone") or None))
             if cur.fetchone():
                 created += 1
                 continue
@@ -663,9 +667,12 @@ def import_commit(req: Request, import_id: uuid.UUID, raw: bytes = Depends(raw_b
                                  locale = coalesce(locale, %s), relationship = coalesce(relationship, %s),
                                  tags = coalesce((SELECT (array_agg(DISTINCT t ORDER BY t))[1:20] FROM unnest(tags || %s::text[]) t), '{}'),
                                  custom = %s::jsonb || custom, birthday = coalesce(birthday, %s),
+                                 position = coalesce(position, %s), department = coalesce(department, %s),
+                                 phone = coalesce(phone, %s),
                                  updated_at = now() WHERE email_norm = %s""",
                             (r.get("first_name") or None, r.get("last_name") or None, r.get("salutation") or None,
-                             r.get("organisation") or None, r.get("locale") or None, rel, r_tags, json.dumps(r.get("custom") or {}), r.get("birthday"), r["email_norm"]))
+                             r.get("organisation") or None, r.get("locale") or None, rel, r_tags, json.dumps(r.get("custom") or {}), r.get("birthday"),
+                             r.get("position") or None, r.get("department") or None, r.get("phone") or None, r["email_norm"]))
                 updated += 1
             else:
                 unchanged += 1

@@ -22,6 +22,7 @@
 | Veranstaltungen | `080_events.sql` | `r_events.py` | `w_events.py` | `test_events.py` | `events.yaml` | `ccm3-veranstaltungen.md` |
 | Domains/Postfächer (Mailcow) | `110_domains.sql` | `r_domains.py` (+ `mailcow.py`, `dnscheck.py`) | `w_domains.py` | `test_domains.py` | `domains.yaml` | `ccm4-domains-postfaecher.md` |
 | KI (optional) | `120_ai.sql` | `r_ai.py` (+ `ai.py`) | – (bewusst keiner) | `test_ai.py` | `ai.yaml` | `ccm4-ki.md` |
+| Migrationscenter | `160_migration.sql` | `r_migration.py` (+ `migrate_imap.py`, `vcard.py`) | `w_migration.py` | `test_migration.py` | `migration.yaml` | `ccm4-migration.md` |
 Ausnahme: Strang Kampagnen darf in `core/ccm/worker.py` nur `build_payload` erweitern (List-Unsubscribe, Planung).
 Bestehende Migrationen 001–006 nie ändern; Änderungen an bestehenden Funktionen per `CREATE OR REPLACE` in der eigenen Migration.
 

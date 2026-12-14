@@ -109,9 +109,10 @@ sind in Tests **gemockt**. Echt geprüft ist die Integration erst nach der Inbet
 ## 8. Migration
 | Funktion | Zoho | RyhCC Mail | UI |
 |---|---|---|---|
-| Migrationscenter IMAP (Zoho, Google, Microsoft, andere) | ✓ | E (Strang Migration; Ziel setzt Mailserver voraus) | – |
-| Kontakte-Import (CSV) | ✓ | I+T; vCard und Anbieter-Vorlagen E | CCM1 |
-| Dublettenvermeidung, Fortschritt, Wiederaufnahme, Bericht | ✓ | E (Strang Migration) | – |
+| Migrationscenter IMAP (Zoho, Google, Microsoft, andere) | ✓ | IA (Ziel-IMAP/Dovecot-Master wartet auf Infrastruktur, sonst `target_pending_infrastructure`; Microsoft/Google-OAuth2 V) | Brief |
+| Kontakte-Import (CSV) | ✓ | I+T; vCard und Google-/Outlook-/Zoho-CSV IA; Position/Abteilung/Telefon IA | CCM1; Brief |
+| Dublettenvermeidung, Fortschritt, Wiederaufnahme, Bericht | ✓ | IA (mit IMAP-Attrappen getestet) | Brief |
+| Kalender-Umzug | teilw. | bewusst außerhalb des Umfangs (docs/MIGRATION.md) | – |
 
 ## Stufenplan
 - **Stufe 1–3 (live auf ryh-ccmail-01, Versand gesperrt):** Grundlagen, Versand, Org-Posteingang, Kontakte/Einwilligung, Kampagnen,
