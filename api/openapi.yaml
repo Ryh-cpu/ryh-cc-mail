@@ -72,8 +72,15 @@ x-annotations:
     - x-feature: Tarif-Funktion (ccm.org_feature), die die Operation prüft oder meldet; none = keine.
     - x-gates: Schranken (Versandmodus, Freigaben, Einwilligung, MFA …), die die Operation ablehnen bzw. melden kann.
     - x-enforced-in-db (optional): Einträge aus x-feature/x-gates, die nur in SQL-Triggern o. Ä. geprüft werden.
+    - x-plan-gate: Wirkung einer Tarif-Funktion auf die Operation, wenn sie für die Organisation aus ist – Liste von
+      { feature, effect, status?, error? }; effect: deny (403 feature_disabled), not_found (404, öffentliche Seiten),
+      blocker (Prüfergebnis meldet feature_disabled), field (nur Felder/Inhalt ändern sich). Pflicht für jede Operation,
+      deren x-feature eine Funktion aus plan_gate_features enthält; geprüft statisch (test_static) und durch tatsächliches
+      Abschalten der Funktion (test_plan_gates).
     Geprüft gegen den Code von core/tests/contract/test_static.py (AST + SQL-Funktionen).
-  features: [campaigns, automation, events, tracking, custom_fields, segments, forms, api_access, inbox, attachments, contacts_import, ai, mailboxes, migration, preference_center]
+  features: [campaigns, automation, events, tracking, custom_fields, segments, forms, api_access, inbox, attachments, contacts_import, ai, mailboxes, migration, preference_center, ab_tests, polls, archive]
+  plan_gate_features: [ab_tests, polls, archive, preference_center]
+  plan_gate_effects: [deny, not_found, blocker, field]
   gates:
     sending_mode: "Versandmodus der Organisation (locked → sending_locked; internal_only → nur Testadressen)"
     marketing_enabled: "Marketing vom Betreiber freigeschaltet (sonst marketing_locked)"

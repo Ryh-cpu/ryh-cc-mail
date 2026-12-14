@@ -48,7 +48,7 @@ paths:
   /api/campaigns-plus/campaigns:
     get:
       x-permission: campaigns.read
-      x-feature: none
+      x-feature: tracking
       x-gates: []
       tags: [campaigns-plus]
       summary: Kampagnenliste mit recipients und open_rate (ohne A/B-Varianten, ohne Automations-Einzelkampagnen)
@@ -409,6 +409,8 @@ paths:
     post:
       x-permission: campaigns.read
       x-feature: preference_center
+      x-plan-gate:
+        - { feature: preference_center, effect: field }
       x-gates: []
       tags: [campaigns-plus]
       summary: "Vorschau mit dynamischen Inhalten { recipient_index? | contact_id?, locale? } → { subject, preheader, html, text, locale, recipient }"
@@ -449,7 +451,9 @@ paths:
       responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusAbTest" } } } } }
     put:
       x-permission: campaigns.write
-      x-feature: none
+      x-feature: ab_tests
+      x-plan-gate:
+        - { feature: ab_tests, effect: deny, status: 403, error: feature_disabled }
       x-gates: []
       tags: [campaigns-plus]
       summary: A/B-Test konfigurieren (nur Entwurf, Zustand draft); Kampagne startet danach nur über /ab/start
@@ -471,7 +475,9 @@ paths:
   /api/campaigns/{campaign_id}/ab/check:
     post:
       x-permission: campaigns.read
-      x-feature: none
+      x-feature: ab_tests
+      x-plan-gate:
+        - { feature: ab_tests, effect: blocker }
       x-gates: []
       tags: [campaigns-plus]
       summary: "Vorabprüfung → { recipient_count, test_count, remainder_count, per_variant, blockers[] }"
@@ -481,7 +487,9 @@ paths:
   /api/campaigns/{campaign_id}/ab/start:
     post:
       x-permission: campaigns.send
-      x-feature: none
+      x-feature: ab_tests
+      x-plan-gate:
+        - { feature: ab_tests, effect: deny, status: 403, error: feature_disabled }
       x-gates: [marketing_enabled, org_active, sending_mode]
       tags: [campaigns-plus]
       summary: Test starten (Idempotency-Key, confirm {version, recipient_count})
@@ -500,6 +508,7 @@ paths:
           application/json:
             schema: { type: object, description: "`confirm` ist Pflicht (sonst 422 invalid).", properties: { confirm: { $ref: "#/components/schemas/CampaignsPlusConfirm" } } }
       responses:
+        "403": { description: "`feature_disabled` (details.feature) – Funktion im Tarif der Organisation nicht enthalten", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } } }
         "202":
           description: "CampaignsPlusAbTest + replay"
           content:
@@ -794,7 +803,9 @@ paths:
                   next_cursor: { type: [string, "null"] }
     post:
       x-permission: campaigns.write
-      x-feature: none
+      x-feature: polls
+      x-plan-gate:
+        - { feature: polls, effect: deny, status: 403, error: feature_disabled }
       x-gates: []
       tags: [campaigns-plus]
       summary: "Umfrage anlegen { question, options[2..6] } (nur Entwurf) → mit links[] und snippet_html zum Einfügen"
@@ -810,6 +821,7 @@ paths:
                 question: { type: string, maxLength: 300 }
                 options: { type: array, minItems: 2, maxItems: 6, items: { type: string, maxLength: 120 } }
       responses:
+        "403": { description: "`feature_disabled` (details.feature) – Funktion im Tarif der Organisation nicht enthalten", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } } }
         "201": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusPoll" } } } }
         "429": { description: "limit_reached (5 Umfragen)" }
   /api/polls/{poll_id}:
@@ -855,6 +867,8 @@ paths:
     get:
       x-permission: campaigns.read
       x-feature: preference_center
+      x-plan-gate:
+        - { feature: preference_center, effect: field }
       x-gates: []
       tags: [campaigns-plus]
       summary: Einstellungen (+ feature = Tarif-Schalter preference_center)
@@ -869,7 +883,9 @@ paths:
                   - { type: object, properties: { feature: { type: boolean } } }
     put:
       x-permission: org.settings
-      x-feature: none
+      x-feature: preference_center
+      x-plan-gate:
+        - { feature: preference_center, effect: deny, status: 403, error: feature_disabled }
       x-gates: []
       tags: [campaigns-plus]
       summary: "{ enabled, allow_pause, allow_language, intro {en,de,vi} } (org.settings)"
@@ -942,7 +958,9 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsPlusArchive" } } } }
     put:
       x-permission: campaigns.write
-      x-feature: none
+      x-feature: archive
+      x-plan-gate:
+        - { feature: archive, effect: deny, status: 403, error: feature_disabled }
       x-gates: []
       tags: [campaigns-plus]
       summary: "{ published, slug? } → { slug, published, url, visible }"

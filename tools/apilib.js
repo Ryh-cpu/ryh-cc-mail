@@ -165,4 +165,27 @@ function loadSpec(source = null) {
   return merge(sourceFiles(apiDir), { version: readVersion(apiDir) });
 }
 
-module.exports = { ROOT, METHODS, yaml, sourceFiles, merge, loadSpec, operations, deref, resolvePointer, collectRefs, readVersion, gitCommit, stable };
+// Gemeinsame Normalisierung beider Bündler (Regeln: tools/bundle-rules.json; Python-Gegenstück: tools/apibundle.py normalize)
+function normalize(spec) {
+  const R = JSON.parse(fs.readFileSync(path.join(__dirname, "bundle-rules.json"), "utf8"));
+  for (const [p, item] of Object.entries(spec.paths || {})) {
+    const names = [...p.matchAll(/\{([^}]+)\}/g)].map(m => m[1]);
+    const declared = new Set((item.parameters || []).filter(x => x && x.in === "path").map(x => x.name));
+    const itemRef = (item.parameters || []).some(x => x && x.$ref);
+    for (const m of METHODS) {
+      const op = item[m];
+      if (!op || typeof op !== "object") continue;
+      if (op["x-permission"] === "public" && !("security" in op)) op.security = [];
+      const params = op.parameters || [];
+      const have = new Set([...declared, ...params.filter(x => x && x.in === "path").map(x => x.name)]);
+      const missing = names.filter(n => !have.has(n));
+      if (missing.length && !itemRef && !params.some(x => x && x.$ref))
+        op.parameters = [...params, ...missing.map(n => ({ name: n, in: "path", required: true, schema: { type: "string" } }))];
+      for (const [code, r] of Object.entries(op.responses || {}))
+        if (r && typeof r === "object" && !("$ref" in r) && !("description" in r)) r.description = R.status_text[String(code)] || R.status_text_default;
+    }
+  }
+  return R;
+}
+
+module.exports = { normalize, ROOT, METHODS, yaml, sourceFiles, merge, loadSpec, operations, deref, resolvePointer, collectRefs, readVersion, gitCommit, stable };

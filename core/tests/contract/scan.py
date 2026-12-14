@@ -29,7 +29,7 @@ GATE_CODES = {
     "attachments_unavailable": "attachments_scanner", "org_paused": "org_active", "external_forwarding_disabled": "external_forwarding",
     "tracking_legal_basis_required": "tracking_legal_basis", "legal_info_missing": "legal_info",
 }
-FEATURE_SQL = re.compile(r"org_feature\(\s*[%\w.$]+\s*,\s*'(\w+)'\s*\)")
+FEATURE_SQL = re.compile(r"(?:org|cplus)_feature\(\s*[%\w.$]+\s*,\s*'(\w+)'\s*\)")
 FEATURE_HELPER = re.compile(r"org_feature\(\s*%s\s*,\s*%s\s*\)")
 SPECIAL_FEATURES = {"ai_plan_allowed": "ai"}
 SQL_FUNC = re.compile(r"CREATE (?:OR REPLACE )?FUNCTION ccm\.(\w+)\s*\(.*?\$(\w*)\$(.*?)\$\2\$", re.S)
@@ -249,11 +249,33 @@ class _Walker:
                 src = inspect.getsource(target)
             except (OSError, TypeError):
                 src = ""
-            if FEATURE_HELPER.search(src):
+            if _is_feature_helper(target):
                 for x in a:
                     if _const(x, str):
                         self.f.features.add(x.value)
             self.function(target, cond)
+
+
+def _is_feature_helper(fn, depth: int = 0, _cache: dict = {}) -> bool:
+    """Hilfsfunktion, deren String-Argument ein Tarifschlüssel ist: ruft ccm.org_feature(%s, %s) selbst auf oder – transitiv,
+    bis Tiefe 3 – eine solche Hilfsfunktion (z. B. _need_feature → _feature → org_feature)."""
+    if fn in _cache:
+        return _cache[fn]
+    try:
+        src = inspect.getsource(fn)
+    except (OSError, TypeError):
+        return False
+    hit = bool(FEATURE_HELPER.search(src))
+    if not hit and depth < 3:
+        g = getattr(fn, "__globals__", {})
+        body = src.split(":", 1)[-1]
+        for name in set(re.findall(r"\b([A-Za-z_]\w*)\(", body)):
+            cand = g.get(name)
+            if callable(cand) and cand is not fn and inspect.isfunction(cand) and _is_feature_helper(cand, depth + 1):
+                hit = True
+                break
+    _cache[fn] = hit
+    return hit
 
 
 def route_facts(route) -> Facts:

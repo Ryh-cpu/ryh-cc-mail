@@ -161,13 +161,17 @@ paths:
     parameters: [{ name: tok, in: path, required: true, schema: { type: string } }]
     get:
       x-permission: public
-      x-feature: tracking
+      x-feature: [polls, tracking]
+      x-plan-gate:
+        - { feature: polls, effect: not_found, status: 404 }
       x-gates: []
       summary: Umfrageseite (zählt nie – Schutz vor Link-Scannern)
       responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: "Token ungültig, Umfrage geschlossen", content: { text/html: { schema: { type: string } } } } }
     post:
       x-permission: public
-      x-feature: tracking
+      x-feature: [polls, tracking]
+      x-plan-gate:
+        - { feature: polls, effect: not_found, status: 404 }
       x-gates: []
       summary: Antwort speichern (anonym oder – nur mit Rechtsgrundlage – empfängerbezogen)
       responses: { "200": { description: HTML-Bestätigung, content: { text/html: {} } }, "404": { description: "Token ungültig", content: { text/html: { schema: { type: string } } } } }
@@ -178,13 +182,17 @@ paths:
       - { name: tok, in: path, required: true, schema: { type: string }, description: "Abmelde-Token (gleiches Verfahren wie /u)" }
     get:
       x-permission: public
-      x-feature: none
+      x-feature: preference_center
+      x-plan-gate:
+        - { feature: preference_center, effect: not_found, status: 404 }
       x-gates: []
       summary: Präferenzcenter (Themen, Sprache, Pause 30/90 Tage, alles abbestellen); ändert nichts
       responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: "Token ungültig oder Präferenzcenter aus", content: { text/html: { schema: { type: string } } } } }
     post:
       x-permission: public
-      x-feature: none
+      x-feature: preference_center
+      x-plan-gate:
+        - { feature: preference_center, effect: not_found, status: 404 }
       x-gates: []
       summary: Präferenzen speichern (Präferenz ≠ Einwilligung; „alles abbestellen“ wirkt wie /u)
       responses: { "200": { description: HTML-Bestätigung, content: { text/html: {} } }, "404": { description: "Token ungültig", content: { text/html: { schema: { type: string } } } } }
@@ -192,7 +200,9 @@ paths:
     parameters: [{ name: org_id, in: path, required: true, schema: { type: string } }]
     get:
       x-permission: public
-      x-feature: none
+      x-feature: archive
+      x-plan-gate:
+        - { feature: archive, effect: not_found, status: 404 }
       x-gates: []
       summary: Öffentliches Kampagnenarchiv der Organisation (nur freigegebene Kampagnen, ohne personenbezogene Daten)
       responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: "Archiv aus", content: { text/html: { schema: { type: string } } } } }
@@ -202,7 +212,9 @@ paths:
       - { name: slug, in: path, required: true, schema: { type: string } }
     get:
       x-permission: public
-      x-feature: none
+      x-feature: archive
+      x-plan-gate:
+        - { feature: archive, effect: not_found, status: 404 }
       x-gates: []
       summary: Webversion einer Kampagne (neutrale Platzhalter, keine Messung)
       responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: "Nicht veröffentlicht", content: { text/html: { schema: { type: string } } } } }

@@ -1512,6 +1512,10 @@ def archive_list(req: Request, org_id: str):
     if not o:
         return _invalid(req)
     with db.system() as cur:
+        # Funktion im Tarif aus → wie unbekannt (404, x-plan-gate not_found), statt einer leeren Archivseite
+        cur.execute("SELECT ccm.archive_public_enabled(%s) AS f", (org_id,))
+        if not cur.fetchone()["f"]:
+            return _invalid(req)
         cur.execute("SELECT * FROM ccm.archive_public_list(%s)", (org_id,))
         rows = cur.fetchall()
     lang = _pick_lang(req, req.query_params.get("lang"), None, o)

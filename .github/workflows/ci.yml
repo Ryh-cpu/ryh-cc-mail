@@ -22,7 +22,7 @@ jobs:
         run: |
           docker run --rm --network host -e CCM_TEST_SUPER_DSN="postgresql://postgres:test@127.0.0.1:5432/ccm_test" \
             -e CCM_SECRET_KEY="$(openssl rand -base64 32)" -e RESEND_WEBHOOK_SECRET= -e CCM_OIDC_CLIENT_ID= \
-            -e CCM_UNSUB_KEY="$(openssl rand -hex 32)" -e CCM_TRACK_KEY="$(openssl rand -hex 32)" -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD/deploy:/deploy:ro" ccm-ci python -m pytest -q -p no:cacheprovider tests
+            -e CCM_UNSUB_KEY="$(openssl rand -hex 32)" -e CCM_TRACK_KEY="$(openssl rand -hex 32)" -e PYTHONDONTWRITEBYTECODE=1 -e CONTRACT_STRICT=1 -e CONTRACT_COVERAGE=1 -v "$PWD/api:/spec:ro" -v "$PWD/deploy:/deploy:ro" ccm-ci python -m pytest -q -p no:cacheprovider tests
   lint:
     runs-on: ubuntu-24.04
     steps:
@@ -37,5 +37,11 @@ jobs:
         run: |
           printf 'POSTGRES_SUPER_PASS=x\nCCM_APP_DB_PASS=x\nCCM_WORKER_DB_PASS=x\nCCM_SECRET_KEY=x\nCCM_PUBLIC_HOST=x\nCCM_OIDC_ISSUER=x\nCCM_UNSUB_KEY=x\nCCM_CONTRACT_TOKEN=x\n' > /tmp/ci.env
           docker compose --env-file /tmp/ci.env -f deploy/compose.yml config -q
+      - name: Vertrag – beide Bündler semantisch identisch
+        run: |
+          python3 -m pip install -q pyyaml==6.0.2
+          python3 tools/apibundle.py api "$GITHUB_SHA" > /tmp/py.yaml
+          node tools/apibundle.js --out /tmp/js.yaml
+          node tools/bundlecompare.js /tmp/py.yaml /tmp/js.yaml
       - name: Keine Geheimnisse im Repo
         run: "! grep -rEn 're_[A-Za-z0-9]{20,}|whsec_[A-Za-z0-9]{20,}|BEGIN (RSA|OPENSSH) PRIVATE' --exclude-dir=.git ."

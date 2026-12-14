@@ -1,0 +1,10 @@
+{
+  "_doc": "Gemeinsame Normalisierungsregeln beider Bündler (tools/apibundle.py, tools/apibundle.js). Änderungen hier wirken in beiden; tools/bundlecompare.js prüft die Gleichheit bei jedem Deploy.",
+  "status_text": {"200": "OK", "201": "Angelegt", "202": "Angenommen", "204": "Ohne Inhalt", "302": "Weiterleitung",
+                  "400": "Ungültige Anfrage", "401": "Nicht angemeldet", "403": "Verboten", "404": "Nicht gefunden",
+                  "405": "Methode nicht erlaubt", "409": "Konflikt", "410": "Nicht mehr gültig", "413": "Zu groß",
+                  "415": "Falscher Medientyp", "422": "Ungültige Eingabe", "429": "Zu viele Anfragen", "500": "Serverfehler",
+                  "502": "Fehler eines vorgelagerten Dienstes", "503": "Nicht verfügbar", "504": "Zeitüberschreitung"},
+  "status_text_default": "Antwort",
+  "description_suffix": "\n\nGebündelte, verbindliche Fassung (openapi.yaml + alle Fragmente; nicht von Hand ändern – Quelle ist api/ im Repository). Fachliche Hinweise der einzelnen Bereiche stehen in den Beschreibungen der Operationen; Funktionsstand je Bereich in features.json.\n"
+}

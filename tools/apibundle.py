@@ -6,11 +6,14 @@ Regeln: Pfade und Komponenten werden zusammengeführt; doppelte Pfad+Methode ode
 Komponenten sind Fehler (Abbruch). Verweise auf andere Dateien (`openapi.yaml#/…`, `./x.yaml#/…`) werden lokal (`#/…`).
 Am Ende wird geprüft, dass jeder lokale $ref auflösbar ist.
 """
+import json
 import pathlib
 import re
 import sys
 
 import yaml
+
+RULES = json.loads((pathlib.Path(__file__).parent / "bundle-rules.json").read_text(encoding="utf-8"))
 
 api = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "api")
 rev = sys.argv[2] if len(sys.argv) > 2 else ""
@@ -69,15 +72,10 @@ if tags:
     main["tags"] = list(tags.values())
 main["info"]["version"] = ver
 main["info"]["x-generated-from"] = {"revision": rev, "fragments": [f.name for f in frags]}
-main["info"]["description"] = (main["info"].get("description") or "") + (
-    "\n\nGebündelte, verbindliche Fassung (openapi.yaml + alle Fragmente). Fachliche Hinweise der einzelnen Bereiche stehen "
-    "in den Beschreibungen der Operationen; Funktionsstand je Bereich in features.json.\n")
+main["info"]["description"] = (main["info"].get("description") or "") + RULES["description_suffix"]
 
 
-STATUS_TEXT = {"200": "OK", "201": "Angelegt", "202": "Angenommen", "204": "Ohne Inhalt", "302": "Weiterleitung",
-               "400": "Ungültige Anfrage", "401": "Nicht angemeldet", "403": "Verboten", "404": "Nicht gefunden",
-               "409": "Konflikt", "413": "Zu groß", "415": "Falscher Medientyp", "422": "Ungültige Eingabe",
-               "429": "Zu viele Anfragen", "503": "Nicht verfügbar"}
+STATUS_TEXT = RULES["status_text"]
 
 
 def normalize(spec):
@@ -103,7 +101,7 @@ def normalize(spec):
             if k in ("get", "post", "put", "patch", "delete") and isinstance(op, dict):
                 for code, r in (op.get("responses") or {}).items():
                     if isinstance(r, dict) and "$ref" not in r and "description" not in r:
-                        r["description"] = STATUS_TEXT.get(str(code), "Antwort")
+                        r["description"] = STATUS_TEXT.get(str(code), RULES["status_text_default"])
 
 
 normalize(main)

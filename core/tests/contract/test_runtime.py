@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 
+import os
+
 import pytest
 
 from . import recorder, spec as S
@@ -172,7 +174,15 @@ def test_recorded_exchanges_match_contract():
         if S.strict():
             pytest.fail("Vertrag lässt sich nicht zusammenführen: " + "; ".join(sp.errors[:5]))
         return
-    text, total, _ = build_report(sp, list(recorder.EXCHANGES))
+    exchanges = list(recorder.EXCHANGES)
+    text, total, _ = build_report(sp, exchanges)
     recorder.REPORTS["runtime"] = text
     if S.strict() and total:
         pytest.fail(f"{total} Abweichungen zwischen Antworten und Vertrag (Bericht am Ende der Ausgabe)", pytrace=False)
+    # Vollständige Abdeckung (nur bei vollen Läufen: Deploy und CI setzen CONTRACT_COVERAGE=1): jede Vertragsoperation
+    # muss von mindestens einem Test tatsächlich aufgerufen worden sein.
+    if os.environ.get("CONTRACT_COVERAGE") == "1":
+        seen = {key for key in (check_exchange(sp, ex)[0] for ex in exchanges) if key}   # auch ignorierte Pfade zählen als aufgerufen
+        unused = sorted({o.key for o in sp.ops} - seen)
+        if unused:
+            pytest.fail(f"{len(unused)} Vertragsoperationen ohne Testaufruf: " + ", ".join(unused), pytrace=False)

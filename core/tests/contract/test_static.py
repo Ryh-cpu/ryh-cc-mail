@@ -151,3 +151,40 @@ def test_operation_annotations_match_code(sp, app):
                 "x-feature": feats[0] if len(feats) == 1 else (feats or "none"),
                 "x-gates": sorted(f.gates | (gates_doc & db))})
     _finish("4-annotations", f"x-permission/x-feature/x-gates ({n} Operationen)", problems)
+
+
+def _status_doc(op, status: int, error: str | None) -> bool:
+    r = (op.op.get("responses") or {}).get(str(status))
+    if r is None:
+        return False
+    return error is None or error in str(r)
+
+
+def test_plan_gates_declared(sp):
+    """x-plan-gate: maschinenlesbare Tarifabhängigkeit. Pflicht für jede Operation, deren x-feature eine Funktion aus
+    x-annotations.plan_gate_features enthält; Wirkung aus plan_gate_effects; deny/not_found mit dokumentierter Antwort."""
+    ann = sp.doc.get("x-annotations") or {}
+    req, effects = set(ann.get("plan_gate_features") or []), set(ann.get("plan_gate_effects") or [])
+    problems, n = [], 0
+    for o in sp.ops:
+        feats = set(_as_list(o.op.get("x-feature"))) - {"none"}
+        gates = o.op.get("x-plan-gate") or []
+        declared = {g.get("feature") for g in gates if isinstance(g, dict)}
+        n += bool(gates)
+        for f in sorted((feats & req) - declared):
+            problems.append(f"{o.key}: x-feature {f!r} ohne x-plan-gate")
+        for g in gates:
+            if not isinstance(g, dict):
+                problems.append(f"{o.key}: x-plan-gate-Eintrag ist kein Objekt")
+                continue
+            f, e = g.get("feature"), g.get("effect")
+            if f not in feats:
+                problems.append(f"{o.key}: x-plan-gate {f!r} fehlt in x-feature")
+            if e not in effects:
+                problems.append(f"{o.key}: x-plan-gate-Wirkung {e!r} nicht in plan_gate_effects")
+            if e == "deny" and not (g.get("status") == 403 and g.get("error") == "feature_disabled"
+                                    and _status_doc(o, 403, "feature_disabled")):
+                problems.append(f"{o.key}: deny verlangt status 403, error feature_disabled und dokumentierte 403-Antwort")
+            if e == "not_found" and not (g.get("status") == 404 and _status_doc(o, 404, None)):
+                problems.append(f"{o.key}: not_found verlangt status 404 und dokumentierte 404-Antwort")
+    _finish("4b-plan-gates", f"x-plan-gate ({n} Operationen mit Tarifabhängigkeit)", problems)

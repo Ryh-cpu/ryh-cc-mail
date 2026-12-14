@@ -21,11 +21,10 @@ if (errors.length) {
   errors.forEach(e => console.error("  " + e));
   process.exit(1);
 }
+const R = L.normalize(spec);
 const commit = L.gitCommit();
 spec.info = { ...spec.info, version, "x-generated-from": commit, "x-generated-at": new Date().toISOString().replace(/\.\d+Z$/, "Z") };
-spec.info.description = (spec.info.description || "") +
-  `\nGebündelter Vertrag ${version} (Commit ${commit}): openapi.yaml + ${L.sourceFiles().length - 1} Fragmente. ` +
-  "Nicht von Hand ändern – Quelle ist api/ im Repository (tools/apibundle.js).\n";
+spec.info.description = (spec.info.description || "") + R.description_suffix;
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, json ? JSON.stringify(spec, null, 2) + "\n" : L.yaml.dump(spec, { lineWidth: 140, noRefs: true, quotingType: '"' }));
 const ops = L.operations(spec).length, schemas = Object.keys((spec.components || {}).schemas || {}).length;
