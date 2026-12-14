@@ -1,0 +1,16 @@
+Strang Mailserver-Betrieb – deploy/cron.sh (nicht eingespielt): alle 5 Minuten Zustand des Mailservers holen
+(deploy/mailcow/pull-status.sh pull → ccm.ops_event('mailserver', …)). Ohne MAILOPS_HOST in /opt/ryh-ccmail/.env endet der Job still.
+Einspielen im Repo-Wurzelverzeichnis: git apply docs/patches/mailops-cron.patch
+
+diff --git a/deploy/cron.sh b/deploy/cron.sh
+index d240a56..85a6a05 100644
+--- a/deploy/cron.sh
++++ b/deploy/cron.sh
+@@ -7,5 +7,7 @@ cat > $F <<CRON
+ SHELL=/bin/bash
+ 17 3 * * * root bash $R/deploy/backup.sh >> /var/log/ryh-ccmail-backup.log 2>&1
+ 47 4 * * 0 root bash $R/deploy/restore-test.sh >> /var/log/ryh-ccmail-backup.log 2>&1
++# Zustand des Business-Mailservers holen (still, solange MAILOPS_HOST fehlt) – deploy/mailcow/pull-status.sh
++*/5 * * * * root bash $R/deploy/mailcow/pull-status.sh pull >> /var/log/ryh-ccmail-mailops.log 2>&1
+ CRON
+ chmod 644 $F; echo "cron eingerichtet: $F"

@@ -1,0 +1,10 @@
+# RyhCC Mail – MTA-STS-Policy (RFC 8461) für alle Domains auf diesem Mail-Host (data/conf/nginx/site.ryhcc-mtasts.custom).
+# VORLAGE: configure.sh ersetzt @@MX@@ und @@MODE@@ (testing → nach 2–4 Wochen sauberer TLS-Berichte enforce).
+# Nur eingebunden, wenn die gepinnte Mailcow-Version die Policy nicht selbst ausliefert (configure.sh prüft das,
+# sonst gäbe es eine doppelte location und nginx startet nicht). Alle Kundendomains haben denselben MX → eine Policy genügt.
+# Bei Wechsel von MODE/MX: _mta-sts-TXT-ID aller Domains erhöhen (RyhCC Mail: mta_sts_id) bzw. Plattform-Eintrag neu erzeugen.
+location = /.well-known/mta-sts.txt {
+  default_type text/plain;
+  add_header Cache-Control "max-age=3600" always;
+  return 200 "version: STSv1\nmode: @@MODE@@\nmx: @@MX@@\nmax_age: 604800\n";
+}

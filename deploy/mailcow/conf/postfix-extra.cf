@@ -1,0 +1,32 @@
+# RyhCC Mail – Ergänzungen zur Mailcow-Postfix-Konfiguration (configure.sh legt sie als data/conf/postfix/extra.cf ab).
+# Mailcow liest extra.cf zusätzlich zu main.cf; Werte hier gewinnen. Gegen die gepinnte Version prüfen: postconf -n.
+# Nicht hier: Submission nur mit Anmeldung (macht Mailcow in master.cf: 465/587 mit SASL + reject_sender_login_mismatch;
+# Port 25 ohne AUTH – itest.sh prüft beides), Ratelimits je Absender (Mailcow/Rspamd, configure.sh ratelimits).
+
+# Größe einer Nachricht inkl. Base64 (≈ 37 MB Anhang). Gleicher Wert gilt für Clients und Eingang.
+message_size_limit = 52428800
+
+# TLS: nur noch TLS 1.2+ für Pflicht-TLS (Submission, IMAP über Dovecot separat). Eingang auf 25 bleibt opportunistisch
+# (RFC 7435): veraltete Gegenstellen liefern dann ohne TLS statt gar nicht.
+smtpd_tls_mandatory_protocols = >=TLSv1.2
+smtpd_tls_protocols = >=TLSv1.2
+smtp_tls_mandatory_protocols = >=TLSv1.2
+tls_preempt_cipherlist = yes
+
+# Ausgang: DANE, wo die Zieldomain TLSA per DNSSEC veröffentlicht (Mailcow nutzt den eigenen validierenden Unbound).
+# Ohne TLSA bleibt es opportunistisch ("may"). MTA-STS ausgehend nur, wenn die gepinnte Mailcow-Version einen
+# MTA-STS-Resolver (postfix-tlspol) mitbringt – configure.sh verify meldet das.
+smtp_dns_support_level = dnssec
+smtp_tls_security_level = dane
+
+# Kein Adressen-Abfragen, Absender-Schutz
+disable_vrfy_command = yes
+smtpd_helo_required = yes
+
+# Warteschlange: Unzustellbares nach 3 Tagen zurück, Bounces nach 2 Tagen verwerfen
+maximal_queue_lifetime = 3d
+bounce_queue_lifetime = 2d
+
+# Missbrauch je Client-IP (anvil): großzügig für Clients, bremst Wörterbuch-Angriffe
+smtpd_client_connection_rate_limit = 60
+smtpd_client_auth_rate_limit = 30

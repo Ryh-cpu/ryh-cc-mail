@@ -1,0 +1,5 @@
+# RyhCC Mail – shellcheck-Einstellungen für deploy/mailcow
+# SC2015: "A && ok || bad" ist hier gewollt – die Ausgabefunktionen (pass/ok/wrn/bad) geben immer 0 zurück.
+# SC1091: /etc/os-release existiert nur auf dem Zielsystem.
+disable=SC2015,SC1091
+external-sources=true
