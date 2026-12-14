@@ -1,0 +1,872 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API
+  version: 1.0.0-pilot
+  description: |
+    API von RyhCC Mail (mandantenfähiges Mailmodul des Ryh Communication Centers).
+    Gleiche Herkunft wie die Oberfläche: https://ccmail.beryh.com, alle Aufrufe relativ (/api/...), kein CORS.
+
+    Grundregeln
+    - Anmeldung nur über Ryh Identity (OIDC). Der Server hält die Sitzung im Cookie `__Host-ccm`
+      (HttpOnly, Secure, SameSite=Strict). Die Oberfläche sieht und speichert keine Tokens.
+    - Jeder schreibende Aufruf (POST/PATCH/PUT/DELETE) braucht `X-CCM-Request: 1`, sonst 403 `csrf`.
+    - Der Mandant (`org_id`) kommt **ausschließlich aus der Sitzung**. Die Oberfläche schickt nie eine org_id,
+      außer beim Wechsel der Organisation (`POST /api/session/org`).
+    - Fehler immer `{ "error": "<code>", "details": {...}? }`.
+    - Listen sind seitenweise: `?limit=` (max 100) und `?cursor=`; Antwort `{ items: [...], next_cursor: string|null }`.
+    - Zeitangaben ISO 8601 UTC.
+    - Was die Oberfläche zeigt, steuert `GET /api/me` → `features`. Ist ein Modul `enabled: false`, zeigt die
+      Oberfläche den Grund (`reason`) als ruhigen Hinweis statt einer Funktion.
+
+    Versandklassifizierung (serverseitig)
+    - Jede Nachricht hat `classification`: `regular` (organisatorisch) oder `marketing` (werblich).
+      Sie wird ausdrücklich gewählt; ohne Wahl kein Versand (`classification_required`).
+    - `marketing` ist gesperrt, solange `features.marketing.enabled = false` (`marketing_locked`).
+    - `regular` + `mode=individual` verlangt bei jedem Empfänger eine organisatorische Beziehung
+      (`contact.relationship`) und die Bestätigung `declaration_regular`. Der Server protokolliert beides.
+    - Mengen- und Aufwärmlimits gelten zusätzlich, unabhängig von der Klassifizierung.
+
+    Versandarten
+    - `conversation`: eine Mail, gemeinsame Unterhaltung mit To/CC/BCC (alle Empfänger zusammen max. `limits.max_conversation_recipients`).
+      Keine Platzhalter.
+    - `individual`: personalisierter Einzelversand. Jeder Empfänger bekommt eine eigene Mail, sieht niemand anderen.
+      Platzhalter `{{first_name}}`, `{{last_name}}`, `{{salutation}}`, `{{full_name}}`, `{{email}}`, `{{org_name}}`.
+
+    Idempotenz
+    - `POST /api/messages/{id}/send` verlangt `Idempotency-Key` (UUID v4, je Sendeversuch des Entwurfs einmal erzeugt
+      und bei Wiederholung derselben Aktion wiederverwendet). Gleicher Schlüssel + gleiche Nachricht → dieselbe Antwort,
+      kein zweiter Versand. Gleicher Schlüssel + andere Nachricht → 409 `idempotency_key_reused`.
+    - Zusätzlich darf eine Nachricht nur einmal vom Zustand `draft` nach `queued` wechseln (409 `already_sent`).
+    - Serverintern hat jeder Versandjob (ein Empfänger bzw. eine Unterhaltungsmail) einen eigenen, festen
+      Provider-Schlüssel. Wiederholungen eines Jobs können nicht doppelt zustellen.
+servers:
+  - url: https://ccmail.beryh.com
+security:
+  - session: []
+tags:
+  - name: auth
+  - name: me
+  - name: contacts
+  - name: imports
+  - name: attachments
+  - name: messages
+  - name: inbox
+  - name: org
+
+paths:
+  /auth/login:
+    get:
+      tags: [auth]
+      security: []
+      summary: Startet die Anmeldung bei Ryh Identity (302). Optional `?return_to=/pfad` (nur relative Pfade).
+      responses:
+        "302": { description: Weiterleitung zu identity.beryh.com }
+  /auth/callback:
+    get:
+      tags: [auth]
+      security: []
+      summary: Rückkehr von Ryh Identity. Setzt die Sitzung und leitet zu `return_to` oder `/`.
+      responses:
+        "302": { description: Weiterleitung in die Anwendung }
+        "400": { description: "Fehlerseite mit ?error=login_failed|no_membership|org_inactive" }
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: Beendet die Sitzung; Antwort enthält die Abmelde-URL bei Ryh Identity.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, properties: { logout_url: { type: string } } }
+
+  /api/me:
+    get:
+      tags: [me]
+      summary: Angemeldete Person, aktive Organisation, Rechte, Funktionen.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+  /api/me/preferences:
+    patch:
+      tags: [me]
+      summary: Eigene Einstellungen (Sprache der Oberfläche).
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { locale: { $ref: "#/components/schemas/Locale" } } }
+      responses:
+        "200": { description: ok }
+  /api/session/org:
+    post:
+      tags: [me]
+      summary: Aktive Organisation wechseln (nur Organisationen aus `me.memberships`).
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, required: [org_id], properties: { org_id: { type: string } } }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/contacts:
+    get:
+      tags: [contacts]
+      summary: Kontakte der Organisation. Suche über `q` (Name, E-Mail), Filter `tag`, `relationship`.
+      parameters:
+        - { in: query, name: q, schema: { type: string, maxLength: 100 } }
+        - { in: query, name: tag, schema: { type: string } }
+        - { in: query, name: relationship, schema: { $ref: "#/components/schemas/Relationship" } }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContactPage" }
+    post:
+      tags: [contacts]
+      summary: Kontakt anlegen. Recht `contacts.write`.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContactInput" }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/Contact" } } } }
+        "409": { description: "`contact_exists` (E-Mail schon vorhanden), details.contact_id" }
+        "422": { $ref: "#/components/responses/Invalid" }
+  /api/contacts/suggest:
+    get:
+      tags: [contacts]
+      summary: Schnelle Vorschläge für das Empfängerfeld (max. 10).
+      parameters:
+        - { in: query, name: q, required: true, schema: { type: string, minLength: 1, maxLength: 100 } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        contact_id: { type: string, format: uuid }
+                        email: { type: string }
+                        name: { type: string }
+                        suppressed: { type: boolean }
+  /api/contacts/{contact_id}:
+    parameters: [ { $ref: "#/components/parameters/contact_id" } ]
+    get:
+      tags: [contacts]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Contact" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [contacts]
+      summary: Kontakt ändern. Einwilligung und Sperre sind hier nicht änderbar.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContactInput" }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Contact" } } } }
+    delete:
+      tags: [contacts]
+      summary: Kontakt löschen (Recht `contacts.delete`). Eine bestehende Sperre bleibt als Hash erhalten.
+      responses:
+        "204": { description: gelöscht }
+
+  /api/contacts/imports:
+    post:
+      tags: [imports]
+      summary: CSV hochladen (max. 2 MB, 5.000 Zeilen, UTF-8 oder UTF-8 mit BOM, Trennzeichen , oder ;). Recht `contacts.import`.
+      requestBody:
+        content:
+          multipart/form-data:
+            schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/Import" } } } }
+        "413": { description: "`file_too_large`" }
+        "422": { description: "`csv_invalid`, `csv_too_many_rows`, `csv_no_email_column`" }
+  /api/contacts/imports/{import_id}:
+    parameters: [ { in: path, name: import_id, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      tags: [imports]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Import" } } } }
+    delete:
+      tags: [imports]
+      summary: Noch nicht übernommenen Import verwerfen (Datei wird gelöscht).
+      responses:
+        "204": { description: verworfen }
+  /api/contacts/imports/{import_id}/commit:
+    parameters: [ { in: path, name: import_id, required: true, schema: { type: string, format: uuid } } ]
+    post:
+      tags: [imports]
+      summary: Import mit Spaltenzuordnung übernehmen. Bestehende Kontakte (gleiche E-Mail) werden nur ergänzt, nie überschrieben, außer `update_existing`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mapping, relationship, source_note]
+              properties:
+                mapping:
+                  type: object
+                  description: "Spaltenname der CSV → Feld. Felder: email (Pflicht), first_name, last_name, salutation, organisation, locale, tags"
+                  additionalProperties: { type: string, enum: [email, first_name, last_name, salutation, organisation, locale, tags, ignore] }
+                relationship:
+                  description: Organisatorische Beziehung aller importierten Kontakte (Pflicht, z. B. member).
+                  $ref: "#/components/schemas/Relationship"
+                source_note: { type: string, minLength: 3, maxLength: 200, description: "Herkunft der Liste, z. B. 'Mitgliederliste 2026 aus Zoho'" }
+                tags: { type: array, items: { type: string, maxLength: 40 }, maxItems: 10 }
+                update_existing: { type: boolean, default: false }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Import" } } } }
+        "409": { description: "`import_already_committed`" }
+
+  /api/attachments:
+    post:
+      tags: [attachments]
+      summary: |
+        Anhang hochladen (einzeln). Erlaubt: pdf, png, jpg, jpeg, gif, webp, txt, csv, ics, docx, xlsx, pptx, odt, ods, odp.
+        Max. 10 MB je Datei, 10 MB je Nachricht. Jede Datei wird auf Viren geprüft; versendet wird nur `clean`.
+      requestBody:
+        content:
+          multipart/form-data:
+            schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/Attachment" } } } }
+        "413": { description: "`file_too_large`" }
+        "415": { description: "`file_type_not_allowed`" }
+        "503": { description: "`attachments_unavailable` (Virenprüfung nicht bereit)" }
+  /api/attachments/{attachment_id}:
+    parameters: [ { in: path, name: attachment_id, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      tags: [attachments]
+      summary: Status abfragen (Oberfläche fragt alle 2 s, solange `scan_status = pending`).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Attachment" } } } }
+    delete:
+      tags: [attachments]
+      summary: Nur möglich, solange der Anhang an keiner versendeten Nachricht hängt.
+      responses:
+        "204": { description: gelöscht }
+  /api/attachments/{attachment_id}/download:
+    parameters: [ { in: path, name: attachment_id, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      tags: [attachments]
+      summary: Datei herunterladen (immer als Download, `Content-Disposition: attachment`). Nur `clean`.
+      responses:
+        "200": { description: Datei }
+
+  /api/messages:
+    get:
+      tags: [messages]
+      summary: Ausgehende Nachrichten. `folder`= drafts | outbox (queued/sending) | sent | failed.
+      parameters:
+        - { in: query, name: folder, schema: { type: string, enum: [drafts, outbox, sent, failed] } }
+        - { in: query, name: q, schema: { type: string, maxLength: 100 } }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/MessagePage" } } } }
+    post:
+      tags: [messages]
+      summary: Neuen Entwurf anlegen (auch als Antwort auf eine Unterhaltung, `reply_to_conversation_id`).
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              properties:
+                mode: { $ref: "#/components/schemas/Mode" }
+                reply_to_conversation_id: { type: string, format: uuid }
+                reply_kind: { type: string, enum: [reply, reply_all, forward] }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } } }
+  /api/messages/{message_id}:
+    parameters: [ { $ref: "#/components/parameters/message_id" } ]
+    get:
+      tags: [messages]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [messages]
+      summary: |
+        Entwurf speichern (auch automatisch). `version` aus der letzten Antwort mitschicken;
+        anderer Stand → 409 `version_conflict` (Oberfläche lädt neu und zeigt „In einem anderen Fenster geändert“).
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MessageDraftInput" }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } } }
+        "409": { description: "`version_conflict` | `not_a_draft`" }
+        "422": { $ref: "#/components/responses/Invalid" }
+    delete:
+      tags: [messages]
+      summary: Entwurf löschen (nur Entwürfe).
+      responses:
+        "204": { description: gelöscht }
+  /api/messages/{message_id}/check:
+    parameters: [ { $ref: "#/components/parameters/message_id" } ]
+    post:
+      tags: [messages]
+      summary: |
+        Prüft den Entwurf vor dem Versand, ändert nichts. Die Oberfläche zeigt das Ergebnis im Bestätigungsdialog.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/SendCheck" } } } }
+  /api/messages/{message_id}/preview:
+    parameters: [ { $ref: "#/components/parameters/message_id" } ]
+    post:
+      tags: [messages]
+      summary: Gerenderte Vorschau, bei `individual` für einen Beispielempfänger.
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { recipient_index: { type: integer, minimum: 0 } } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  subject: { type: string }
+                  html: { type: string, description: "Vollständiges, bereinigtes HTML. Nur in einem sandboxed iframe (srcdoc, sandbox ohne allow-scripts) anzeigen." }
+                  text: { type: string }
+                  recipient: { type: string }
+                  missing_fields: { type: array, items: { type: string } }
+  /api/messages/{message_id}/send:
+    parameters:
+      - { $ref: "#/components/parameters/message_id" }
+      - { in: header, name: Idempotency-Key, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [messages]
+      summary: |
+        Versand freigeben. `confirm` muss die Werte aus dem letzten `/check` wiederholen
+        (Empfängerzahl, Klassifizierung, Version); weicht etwas ab → 409 `confirm_mismatch`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm:
+                  type: object
+                  required: [version, recipient_count, classification]
+                  properties:
+                    version: { type: integer }
+                    recipient_count: { type: integer }
+                    classification: { $ref: "#/components/schemas/Classification" }
+                    accept_warnings: { type: array, items: { type: string }, description: "Codes der bestätigten Warnungen aus /check" }
+      responses:
+        "202": { content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } } }
+        "403": { description: "`forbidden` | `sending_locked` | `marketing_locked` | `org_paused`" }
+        "409": { description: "`already_sent` | `idempotency_key_reused` | `confirm_mismatch` | `version_conflict`" }
+        "422": { description: "`send_blocked` mit details.blockers (siehe SendCheck)" }
+        "429": { description: "`limit_reached` mit details { limit: daily|monthly|warmup|hourly|user_rate, resets_at }" }
+  /api/messages/{message_id}/cancel:
+    parameters: [ { $ref: "#/components/parameters/message_id" } ]
+    post:
+      tags: [messages]
+      summary: Noch nicht begonnene Versandjobs abbrechen. Bereits zugestellte bleiben zugestellt.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } } }
+  /api/messages/{message_id}/recipients:
+    parameters: [ { $ref: "#/components/parameters/message_id" } ]
+    get:
+      tags: [messages]
+      summary: Zustellstatus je Empfänger mit Verlauf.
+      parameters:
+        - { in: query, name: status, schema: { $ref: "#/components/schemas/DeliveryStatus" } }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/RecipientStatus" } }
+                  next_cursor: { type: [string, "null"] }
+
+  /api/conversations:
+    get:
+      tags: [inbox]
+      summary: Posteingang (Modul `inbox`). `folder` = inbox | archive | spam.
+      parameters:
+        - { in: query, name: folder, schema: { type: string, enum: [inbox, archive, spam], default: inbox } }
+        - { in: query, name: unread, schema: { type: boolean } }
+        - { in: query, name: q, schema: { type: string, maxLength: 100 } }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/ConversationSummary" } }
+                  next_cursor: { type: [string, "null"] }
+  /api/conversations/{conversation_id}:
+    parameters: [ { in: path, name: conversation_id, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      tags: [inbox]
+      summary: Unterhaltung mit allen ein- und ausgehenden Mails, chronologisch.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Conversation" } } } }
+    patch:
+      tags: [inbox]
+      summary: Gelesen/ungelesen, Ordner.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                read: { type: boolean }
+                folder: { type: string, enum: [inbox, archive, spam] }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ConversationSummary" } } } }
+  /api/inbound/{inbound_id}/body:
+    parameters: [ { in: path, name: inbound_id, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      tags: [inbox]
+      summary: |
+        Bereinigtes HTML einer eingegangenen Mail. Externe Bilder sind entfernt, bis `?remote_images=1`.
+        Nur in einem sandboxed iframe anzeigen.
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { html: { type: string }, text: { type: string }, remote_images_blocked: { type: integer } } } } } }
+
+  /api/org:
+    get:
+      tags: [org]
+      summary: Einstellungen der aktiven Organisation (lesen für alle Mitglieder).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Org" } } } }
+    patch:
+      tags: [org]
+      summary: Branding, Signatur und Standardsprache ändern (Recht `org.settings`). Absender und Limits nur durch den Betreiber.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name: { type: string, maxLength: 80 }
+                primary_color: { type: string, pattern: "^#[0-9a-fA-F]{6}$" }
+                default_locale: { $ref: "#/components/schemas/Locale" }
+                footer_text: { type: string, maxLength: 1000 }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Org" } } } }
+  /api/org/logo:
+    put:
+      tags: [org]
+      summary: Logo hochladen (PNG/JPG, max. 512 KB, wird serverseitig auf 600 px Breite neu kodiert).
+      requestBody:
+        content:
+          multipart/form-data:
+            schema: { type: object, properties: { file: { type: string, format: binary } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Org" } } } }
+  /api/org/members:
+    get:
+      tags: [org]
+      summary: Mitglieder der Organisation (Recht `org.members`).
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        user_id: { type: string, format: uuid }
+                        display_name: { type: string }
+                        email: { type: string }
+                        role: { $ref: "#/components/schemas/Role" }
+                        status: { type: string, enum: [active, invited, disabled] }
+                        last_login: { type: [string, "null"], format: date-time }
+                        is_me: { type: boolean }
+  /api/org/usage:
+    get:
+      tags: [org]
+      summary: Verbrauch und Limits (heute, Monat, Aufwärmstufe, Zustellqualität 7 Tage).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Usage" } } } }
+  /api/org/audit:
+    get:
+      tags: [org]
+      summary: Protokoll der Organisation (Recht `org.audit`). Seiten über `before` = letzte id.
+      parameters:
+        - { in: query, name: before, schema: { type: integer } }
+        - { $ref: "#/components/parameters/limit" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        at: { type: string, format: date-time }
+                        actor: { type: [string, "null"], description: Anzeigename }
+                        action: { type: string }
+                        target_type: { type: [string, "null"] }
+                        target_id: { type: [string, "null"] }
+                        details: { type: object }
+
+  /healthz:
+    get:
+      security: []
+      responses:
+        "200": { description: ok }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-ccm
+  parameters:
+    limit: { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+    cursor: { in: query, name: cursor, schema: { type: string } }
+    contact_id: { in: path, name: contact_id, required: true, schema: { type: string, format: uuid } }
+    message_id: { in: path, name: message_id, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Unauthenticated: { description: "`unauthenticated` → Oberfläche leitet zu /auth/login?return_to=<aktueller Pfad>" }
+    Forbidden: { description: "`forbidden`" }
+    NotFound: { description: "`not_found` (auch für Daten fremder Organisationen, nie 403)" }
+    Invalid: { description: "`invalid` mit details.fields: { feld: code }" }
+  schemas:
+    Locale: { type: string, enum: [en, vi] }
+    Role: { type: string, enum: [owner, admin, sender, viewer] }
+    Mode: { type: string, enum: [conversation, individual] }
+    Classification: { type: string, enum: [regular, marketing] }
+    Relationship:
+      type: string
+      enum: [member, volunteer, partner, participant, supporter, other]
+      description: Organisatorische Beziehung; Voraussetzung für personalisierten organisatorischen Versand.
+    DeliveryStatus:
+      type: string
+      enum: [queued, sending, sent, delivered, delayed, bounced, complained, failed, suppressed, cancelled, unknown]
+    Feature:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+        reason:
+          type: [string, "null"]
+          description: "z. B. not_available_yet | sending_locked | internal_only | marketing_requires_consent | attachments_scanner_down | not_in_plan"
+    Me:
+      type: object
+      properties:
+        user_id: { type: string, format: uuid }
+        display_name: { type: string }
+        email: { type: string }
+        locale: { $ref: "#/components/schemas/Locale" }
+        org: { $ref: "#/components/schemas/OrgBrief" }
+        role: { $ref: "#/components/schemas/Role" }
+        permissions:
+          type: array
+          items:
+            type: string
+            enum: [messages.read, messages.write, messages.send, messages.send_individual, contacts.read, contacts.write,
+                   contacts.delete, contacts.import, inbox.read, inbox.write, org.settings, org.members, org.audit, usage.read]
+        memberships:
+          type: array
+          items: { type: object, properties: { org_id: { type: string }, name: { type: string }, role: { $ref: "#/components/schemas/Role" } } }
+        features:
+          type: object
+          properties:
+            send: { $ref: "#/components/schemas/Feature" }
+            send_individual: { $ref: "#/components/schemas/Feature" }
+            attachments: { $ref: "#/components/schemas/Feature" }
+            contacts_import: { $ref: "#/components/schemas/Feature" }
+            inbox: { $ref: "#/components/schemas/Feature" }
+            marketing: { $ref: "#/components/schemas/Feature" }
+            templates: { $ref: "#/components/schemas/Feature" }
+            signatures: { $ref: "#/components/schemas/Feature" }
+        sending_mode:
+          type: string
+          enum: [locked, internal_only, live]
+          description: "internal_only: Versand nur an freigegebene Testadressen; Oberfläche zeigt dauerhaft ein Banner „Test mode“."
+        session_expires_at: { type: string, format: date-time }
+    OrgBrief:
+      type: object
+      properties:
+        org_id: { type: string }
+        name: { type: string }
+        display_name: { type: string }
+        logo_url: { type: [string, "null"] }
+        primary_color: { type: string }
+        default_locale: { $ref: "#/components/schemas/Locale" }
+    Org:
+      allOf:
+        - { $ref: "#/components/schemas/OrgBrief" }
+        - type: object
+          properties:
+            status: { type: string, enum: [onboarding, active, paused, ended] }
+            sender:
+              type: object
+              properties:
+                from_name: { type: string }
+                from_email: { type: string }
+                reply_to: { type: [string, "null"] }
+                domain_status: { type: string, enum: [verified, pending, failed] }
+            footer_text: { type: [string, "null"] }
+            limits: { $ref: "#/components/schemas/Limits" }
+            plan: { type: [string, "null"], description: "Tarif (später RyhPay); im Pilot 'pilot'" }
+    Limits:
+      type: object
+      properties:
+        max_conversation_recipients: { type: integer }
+        max_individual_recipients: { type: integer }
+        daily_cap: { type: integer, description: "aktuell wirksames Tageslimit (Aufwärmstufe, Vertrag, Notbremse: das kleinste)" }
+        monthly_cap: { type: integer }
+        hourly_cap: { type: [integer, "null"] }
+        max_attachment_bytes: { type: integer }
+    Usage:
+      type: object
+      properties:
+        today: { type: object, properties: { sent: { type: integer }, cap: { type: integer }, resets_at: { type: string, format: date-time } } }
+        month: { type: object, properties: { sent: { type: integer }, cap: { type: integer } } }
+        warmup: { type: object, properties: { stage: { type: integer }, daily_cap: { type: integer }, held: { type: boolean }, reason: { type: [string, "null"] } } }
+        quality_7d: { type: object, properties: { delivered_rate: { type: number }, bounce_rate: { type: number }, complaint_rate: { type: number }, sample: { type: integer } } }
+    Contact:
+      type: object
+      properties:
+        contact_id: { type: string, format: uuid }
+        email: { type: string }
+        first_name: { type: [string, "null"] }
+        last_name: { type: [string, "null"] }
+        salutation: { type: [string, "null"], description: "Freie Anrede, z. B. 'Chị Lan', 'Dear Ms Nguyen'" }
+        organisation: { type: [string, "null"] }
+        locale: { type: [string, "null"] }
+        tags: { type: array, items: { type: string } }
+        relationship: { oneOf: [ { $ref: "#/components/schemas/Relationship" }, { type: "null" } ] }
+        marketing_consent:
+          type: object
+          description: Nur lesbar. Verwaltung folgt mit dem Modul marketing.
+          properties:
+            status: { type: string, enum: [none, pending, granted, withdrawn] }
+            at: { type: [string, "null"], format: date-time }
+        suppressed:
+          type: [object, "null"]
+          properties:
+            reason: { type: string, enum: [hard_bounce, complaint, unsubscribed, manual] }
+            at: { type: string, format: date-time }
+        source: { type: string, enum: [manual, import, inbound] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ContactInput:
+      type: object
+      properties:
+        email: { type: string, maxLength: 254 }
+        first_name: { type: [string, "null"], maxLength: 80 }
+        last_name: { type: [string, "null"], maxLength: 80 }
+        salutation: { type: [string, "null"], maxLength: 80 }
+        organisation: { type: [string, "null"], maxLength: 120 }
+        locale: { type: [string, "null"], maxLength: 5 }
+        tags: { type: array, items: { type: string, maxLength: 40 }, maxItems: 20 }
+        relationship: { oneOf: [ { $ref: "#/components/schemas/Relationship" }, { type: "null" } ] }
+    ContactPage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Contact" } }
+        next_cursor: { type: [string, "null"] }
+        total: { type: integer }
+    Import:
+      type: object
+      properties:
+        import_id: { type: string, format: uuid }
+        status: { type: string, enum: [uploaded, committing, committed, failed, discarded] }
+        filename: { type: string }
+        row_count: { type: integer }
+        columns: { type: array, items: { type: string } }
+        suggested_mapping: { type: object, additionalProperties: { type: string } }
+        sample: { type: array, maxItems: 5, items: { type: object, additionalProperties: { type: string } } }
+        result:
+          type: [object, "null"]
+          properties:
+            created: { type: integer }
+            updated: { type: integer }
+            unchanged: { type: integer }
+            skipped: { type: integer }
+            errors: { type: array, maxItems: 100, items: { type: object, properties: { row: { type: integer }, code: { type: string } } } }
+    Attachment:
+      type: object
+      properties:
+        attachment_id: { type: string, format: uuid }
+        filename: { type: string }
+        content_type: { type: string }
+        size: { type: integer }
+        scan_status: { type: string, enum: [pending, clean, infected, error] }
+    Address:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, maxLength: 254 }
+        name: { type: [string, "null"], maxLength: 120 }
+        contact_id: { type: [string, "null"], format: uuid }
+    MessageDraftInput:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer }
+        classification: { oneOf: [ { $ref: "#/components/schemas/Classification" }, { type: "null" } ] }
+        declaration_regular: { type: boolean, description: "Bestätigung: organisatorische, nicht werbliche Nachricht" }
+        subject: { type: string, maxLength: 250 }
+        body_html: { type: string, maxLength: 200000, description: "HTML aus dem Editor; der Server bereinigt es" }
+        to: { type: array, items: { $ref: "#/components/schemas/Address" } }
+        cc: { type: array, items: { $ref: "#/components/schemas/Address" } }
+        bcc: { type: array, items: { $ref: "#/components/schemas/Address" } }
+        recipients:
+          description: Nur mode=individual. Kontakte und/oder Filter.
+          type: object
+          properties:
+            contact_ids: { type: array, items: { type: string, format: uuid }, maxItems: 5000 }
+            tags: { type: array, items: { type: string } }
+        attachment_ids: { type: array, items: { type: string, format: uuid }, maxItems: 10 }
+    Message:
+      type: object
+      properties:
+        message_id: { type: string, format: uuid }
+        version: { type: integer }
+        mode: { $ref: "#/components/schemas/Mode" }
+        classification: { oneOf: [ { $ref: "#/components/schemas/Classification" }, { type: "null" } ] }
+        declaration_regular: { type: boolean }
+        state: { type: string, enum: [draft, queued, sending, sent, partially_failed, failed, cancelled] }
+        subject: { type: string }
+        body_html: { type: string }
+        to: { type: array, items: { $ref: "#/components/schemas/Address" } }
+        cc: { type: array, items: { $ref: "#/components/schemas/Address" } }
+        bcc: { type: array, items: { $ref: "#/components/schemas/Address" } }
+        recipients: { type: object, properties: { contact_ids: { type: array, items: { type: string } }, tags: { type: array, items: { type: string } }, resolved_count: { type: integer } } }
+        attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } }
+        conversation_id: { type: [string, "null"], format: uuid }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        queued_at: { type: [string, "null"], format: date-time }
+        stats:
+          type: object
+          properties:
+            total: { type: integer }
+            by_status: { type: object, additionalProperties: { type: integer } }
+    MessagePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              message_id: { type: string, format: uuid }
+              mode: { $ref: "#/components/schemas/Mode" }
+              classification: { oneOf: [ { $ref: "#/components/schemas/Classification" }, { type: "null" } ] }
+              state: { type: string }
+              subject: { type: string }
+              recipient_summary: { type: string, description: "z. B. 'Lan Nguyen, Mai Tran +3' oder '128 contacts'" }
+              total: { type: integer }
+              delivered: { type: integer }
+              problems: { type: integer }
+              updated_at: { type: string, format: date-time }
+        next_cursor: { type: [string, "null"] }
+    SendCheck:
+      type: object
+      properties:
+        version: { type: integer }
+        recipient_count: { type: integer }
+        classification: { oneOf: [ { $ref: "#/components/schemas/Classification" }, { type: "null" } ] }
+        blockers:
+          type: array
+          description: Versand unmöglich, bis behoben.
+          items:
+            type: object
+            properties:
+              code:
+                type: string
+                enum: [classification_required, declaration_required, marketing_locked, sending_locked, org_paused,
+                       no_recipients, too_many_recipients, recipient_invalid, relationship_missing, subject_required,
+                       body_required, attachment_pending, attachment_infected, attachments_too_large, limit_reached,
+                       recipient_not_allowed_in_test_mode, permission_missing]
+              count: { type: integer }
+              sample: { type: array, items: { type: string }, maxItems: 5 }
+        warnings:
+          type: array
+          description: Versand möglich nach ausdrücklicher Bestätigung (accept_warnings).
+          items:
+            type: object
+            properties:
+              code: { type: string, enum: [suppressed_recipients_skipped, placeholder_missing_values, promotional_wording, large_send, duplicate_recipients_removed] }
+              count: { type: integer }
+              sample: { type: array, items: { type: string }, maxItems: 5 }
+        remaining_today: { type: integer }
+        estimated_minutes: { type: integer, description: Grobe Versanddauer (Drosselung, Aufwärmen) }
+    RecipientStatus:
+      type: object
+      properties:
+        email: { type: string }
+        name: { type: [string, "null"] }
+        role: { type: string, enum: [to, cc, bcc, individual] }
+        status: { $ref: "#/components/schemas/DeliveryStatus" }
+        detail: { type: [string, "null"], description: "z. B. Bounce-Grund, ohne interne Daten" }
+        events:
+          type: array
+          items: { type: object, properties: { type: { $ref: "#/components/schemas/DeliveryStatus" }, at: { type: string, format: date-time } } }
+    ConversationSummary:
+      type: object
+      properties:
+        conversation_id: { type: string, format: uuid }
+        subject: { type: string }
+        participants: { type: array, items: { type: string } }
+        last_from: { type: string }
+        snippet: { type: string, maxLength: 200 }
+        unread: { type: boolean }
+        has_attachments: { type: boolean }
+        folder: { type: string, enum: [inbox, archive, spam] }
+        last_message_at: { type: string, format: date-time }
+        message_count: { type: integer }
+    Conversation:
+      type: object
+      properties:
+        conversation_id: { type: string, format: uuid }
+        subject: { type: string }
+        folder: { type: string }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              direction: { type: string, enum: [in, out] }
+              id: { type: string, format: uuid, description: "inbound_id bzw. message_id" }
+              from: { $ref: "#/components/schemas/Address" }
+              to: { type: array, items: { $ref: "#/components/schemas/Address" } }
+              cc: { type: array, items: { $ref: "#/components/schemas/Address" } }
+              at: { type: string, format: date-time }
+              snippet: { type: string }
+              attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } }
+              status: { type: [string, "null"], description: "nur ausgehend: Zustellstatus" }
+              auth: { type: [object, "null"], description: "nur eingehend: { spf, dkim, dmarc } pass|fail|none; bei fail Warnhinweis zeigen" }
