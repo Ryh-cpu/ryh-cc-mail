@@ -479,6 +479,7 @@ components:
         marketing_enabled: { type: boolean }
         primary_color: { type: string, pattern: "^#[0-9a-fA-F]{6}$" }
         secondary_color: { type: [string, "null"], pattern: "^#[0-9a-fA-F]{6}$" }
+        accent_color: { type: [string, "null"], pattern: "^#[0-9a-fA-F]{6}$", description: "dritte Markenfarbe (Akzent), optional" }
         default_locale: { $ref: "#/components/schemas/OrgLocale" }
         timezone: { type: string, description: "IANA, Standard Asia/Ho_Chi_Minh" }
         footer_text: { type: [string, "null"] }
@@ -497,6 +498,7 @@ components:
         display_name: { type: string, minLength: 1, maxLength: 80 }
         primary_color: { type: string, pattern: "^#[0-9a-fA-F]{6}$" }
         secondary_color: { type: [string, "null"], pattern: "^#[0-9a-fA-F]{6}$" }
+        accent_color: { type: [string, "null"], pattern: "^#[0-9a-fA-F]{6}$", description: "dritte Markenfarbe (Akzent); null entfernt sie" }
         default_locale: { $ref: "#/components/schemas/OrgLocale" }
         timezone: { type: string, maxLength: 64, description: "IANA-Name, z. B. Europe/Berlin; geprüft gegen die Zeitzonen der Datenbank" }
         footer_text: { type: [string, "null"], maxLength: 1000 }

@@ -349,7 +349,9 @@ def me(req: Request):
         sender_ok = cur.fetchone()["n"] > 0
         cur.execute("SELECT * FROM ccm.my_memberships(%s)", (c["user_id"],))
         ms = cur.fetchall()
-    return {"user_id": c["user_id"], "display_name": c["display_name"], "email": c["email"], "locale": c["locale"] or o["default_locale"],
+        cur.execute("SELECT ccm.my_collection_grants(%s) AS g", (c["org_id"],))
+        grants = cur.fetchone()["g"]
+    return {"collection_grants": grants, "user_id": c["user_id"], "display_name": c["display_name"], "email": c["email"], "locale": c["locale"] or o["default_locale"],
             "org": _org_brief(o), "role": c["role"], "permissions": c["permissions"], "memberships": ms,
             "features": _features(o, sender_ok), "sending_mode": o["sending_mode"], "session_expires_at": c["expires_at"]}
 

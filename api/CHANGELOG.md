@@ -6,6 +6,14 @@ Brechende Änderungen nur nach Abstimmung mit der Oberfläche (Lovable) und nur 
 
     - BREAKING (abgestimmt): `<kennung>` – Begründung, mit wem/wann abgestimmt
 
+## 2.4.0 – 2026-12-15 (additiv → MINOR)
+
+- **Neu: serverbestätigte Vorlagenkollektionen.** `GET /api/me` liefert `collection_grants`
+  (`[{collection_key, org_id, can_use, server_confirmed: true}]`, nur aktive Organisation, nur nutzbare). Betreiber:
+  `GET /api/admin/orgs/{org_id}/collections`, `PUT /api/admin/orgs/{org_id}/collections/{collection_key}` (operator_admin,
+  Pflichtgrund, protokolliert). Für SheSlays ist `sheslays-collection` zugewiesen.
+- **Neu: `accent_color`** (dritte Markenfarbe, optional, `null` entfernt) in `GET`/`PATCH /api/org/settings`.
+
 ## 2.3.0 – 2026-12-15 (neue Vertragsstruktur x-plan-gate → MINOR)
 
 - **Neu: `x-plan-gate`** an 14 Operationen (A/B-Tests, Umfragen, Archiv, Präferenzcenter): maschinenlesbare Wirkung

@@ -255,6 +255,42 @@ paths:
                 - { $ref: "#/components/schemas/AdminReason" }
                 - { type: object, required: [enabled], properties: { enabled: { type: [boolean, "null"] } } }
       responses: *adminActionResponses
+  /api/admin/orgs/{org_id}/collections:
+    parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
+    get:
+      x-permission: operator
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: Zugewiesene exklusive Vorlagenkollektionen der Organisation (inkl. gesperrter, mit Grund und Zeitpunkt).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AdminCollectionGrants" } } } }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+  /api/admin/orgs/{org_id}/collections/{collection_key}:
+    parameters:
+      - { $ref: "#/components/parameters/AdminOrgId" }
+      - { in: path, name: collection_key, required: true, schema: { type: string, pattern: "^[a-z][a-z0-9-]{1,59}$" } }
+    put:
+      x-permission: operator_admin
+      x-feature: none
+      x-gates: [operator_mfa]
+      tags: [admin]
+      summary: "Kollektion zuweisen (`can_use: true`), sperren (`false`) oder Eintrag entfernen (`null`). Pflichtgrund, protokolliert. Erscheint danach in `GET /api/me` → `collection_grants`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/AdminReason" }
+                - { type: object, required: [can_use], properties: { can_use: { type: [boolean, "null"] } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AdminCollectionGrants" } } } }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/AdminNotFound" }
+        "409": { $ref: "#/components/responses/AdminConflict" }
+        "422": { $ref: "#/components/responses/AdminInvalid" }
   /api/admin/orgs/{org_id}/revoke-sessions:
     parameters: [ { $ref: "#/components/parameters/AdminOrgId" } ]
     post:
@@ -607,6 +643,22 @@ components:
       properties:
         error: { type: string }
         details: { type: object }
+    AdminCollectionGrants:
+      type: object
+      required: [org_id, items]
+      properties:
+        org_id: { type: string }
+        items:
+          type: array
+          items:
+            type: object
+            required: [collection_key, can_use]
+            properties:
+              collection_key: { type: string }
+              can_use: { type: boolean }
+              granted_by: { type: string }
+              reason: { type: string }
+              granted_at: { type: string, format: date-time }
     AdminReason:
       type: object
       required: [reason]

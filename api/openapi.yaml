@@ -789,6 +789,14 @@ components:
         reason:
           type: [string, "null"]
           description: "z. B. not_available_yet | sending_locked | internal_only | marketing_requires_consent | attachments_scanner_down | not_in_plan"
+    CollectionGrant:
+      type: object
+      required: [collection_key, org_id, can_use, server_confirmed]
+      properties:
+        collection_key: { type: string, pattern: "^[a-z][a-z0-9-]{1,59}$" }
+        org_id: { type: string }
+        can_use: { type: boolean }
+        server_confirmed: { type: boolean, const: true }
     Me:
       type: object
       properties:
@@ -809,6 +817,13 @@ components:
         memberships:
           type: array
           items: { type: object, properties: { org_id: { type: string }, name: { type: string }, role: { $ref: "#/components/schemas/Role" } } }
+        collection_grants:
+          type: array
+          description: |
+            Serverbestätigte exklusive Vorlagenkollektionen der aktiven Organisation (nur nutzbare). Zuweisung ausschließlich
+            durch Ryh-Betreiber (PUT /api/admin/orgs/{org_id}/collections/{collection_key}). Die Oberfläche zeigt eine
+            Kollektion nur, wenn sie hier steht; Namen oder Slugs sind keine Zugriffsgrundlage.
+          items: { $ref: "#/components/schemas/CollectionGrant" }
         features:
           type: object
           properties:

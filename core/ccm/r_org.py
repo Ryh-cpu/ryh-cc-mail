@@ -117,7 +117,7 @@ def invitation_accept(req: Request, token: str):
 # =====================================================================================================
 # Einstellungen
 # =====================================================================================================
-SETTINGS_COLS = ("org_id, name, display_name, status, sending_mode, marketing_enabled, primary_color, secondary_color, default_locale, "
+SETTINGS_COLS = ("org_id, name, display_name, status, sending_mode, marketing_enabled, primary_color, secondary_color, accent_color, default_locale, "
                  "timezone, footer_text, legal_name, legal_address, legal_email, legal_website, legal_register, plan_id, "
                  "(identity_org_id IS NOT NULL) AS identity_linked, (logo_png IS NOT NULL) AS has_logo")
 
@@ -148,10 +148,10 @@ def settings_patch(req: Request, raw: bytes = Depends(raw_body)):
     if "display_name" in d:
         v = _text(d, "display_name", 80, errs, required=True)
         sets["display_name"] = v
-    for k in ("primary_color", "secondary_color"):
+    for k in ("primary_color", "secondary_color", "accent_color"):
         if k in d:
             v = d[k]
-            if v is None and k == "secondary_color":
+            if v is None and k in ("secondary_color", "accent_color"):
                 sets[k] = None
             elif not isinstance(v, str) or not _COLOR.match(v):
                 errs[k] = "invalid"
