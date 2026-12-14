@@ -186,3 +186,24 @@ Alle Entscheidungen sind reversibel und innerhalb der bestehenden Architektur ge
   alle Antworten mit Mailinhalt `Cache-Control: no-store`. Delta-Abgleich nur für einen Sitzungs-Zwischenspeicher im Arbeitsspeicher.
 - **Versand-Reihenfolge Org-Mail:** Freigabeprüfung (Zusammenarbeit) → `ccm.msgx_enqueue` (Rückrufzeit, geplanter Versand,
   Identität) → `ccm.enqueue_message` (alle Limits, Idempotenz).
+
+## Organisation/SaaS, Mailserver-Betrieb, Ende-zu-Ende-Tests, Vertragsprüfung (14.12.2026)
+- **Tarif ≠ Freigabe:** Der Pilot-Tarif enthält alle Produktfunktionen (auch `ai`, `tracking`). KI, Tracking, Marketing,
+  externer Versand, externe Weiterleitung und Registrierung bleiben eigene Freigaben; ein Test beweist, dass KI/Tracking trotz
+  Tarif gesperrt bleiben. `GET /api/features` zeigt je Funktion `entitled`, `enabled`, `blocked_by`.
+- **Registrierung** ist implementiert, aber geschlossen (`CCM_SIGNUP_OPEN`); zusätzlich Formular-Token, Honeypot und
+  Ratenbegrenzung. Öffnung erst mit Plattform-Absenderadresse und Lars' Freigabe (INBETRIEBNAHME E5).
+- **Eigene Rollen** verwenden dieselben Rechteprüfungen wie Systemrollen; zuweisbar nur Katalogrechte, nie mehr als der
+  Handelnde selbst hat; Verwaltungs-, Abrechnungs- und Exportrechte sind gesperrt (auch per Datenbank-Trigger).
+- **Aufbewahrung/Legal Hold:** endgültiges Löschen wird bei Legal Hold in der Datenbank verhindert; die Audit-Hash-Kette wird
+  von Aufbewahrungsläufen nie verändert.
+- **Abrechnung:** keine Preise in der API; Zusatzpakete werden angefragt, der Betreiber entscheidet; Rechnungs-PDFs nur über
+  signierte, 5 Minuten gültige Links plus Sitzung.
+- **Bereits eingespielte Migrationen werden nie geändert.** Korrekturen kommen als neue Datei (z. B. 196: Systemmails aus
+  Automationen/Veranstaltungen werden vom ausgeschöpften Personenlimit nicht mehr aufgehalten – gefunden durch E2E-Tests).
+- **Mailserver:** eigener Server, nur über Tailscale gesteuert; Überwachung per Statusdatei (kein neuer Port), Sicherung
+  nächtlich plus verschlüsselt extern (RPO 24 h, RTO 4 h); externe Weiterleitung bleibt aus, solange SRS nicht nachgewiesen ist;
+  Mailcow-Version wird bei der Installation fest gewählt (nie latest). Kundendomains erst nach Lars' Freigabe.
+- **Vertrag:** jede Operation trägt `x-permission`, `x-feature`, `x-gates`; alle Testaufrufe werden gegen den Vertrag geprüft;
+  `tools/apidiff.js` verhindert unabgestimmte brechende Änderungen (Freigabe nur über eine `BREAKING (abgestimmt)`-Zeile im
+  CHANGELOG). Lovable erhält eine einzige gebündelte, validierte Datei (`ryhcc-mail-openapi.yaml`).

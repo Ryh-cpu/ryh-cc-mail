@@ -14,6 +14,14 @@ sind in Tests **gemockt**. Echt geprüft ist die Integration erst nach der Inbet
 | Mandantentrennung (RLS FORCE, Definer-Funktionen mit org_guard) | ✓ | I+T | – |
 | Anmeldung SSO/OIDC, MFA-Pflicht | ✓ | I+T (Ryh Identity; Einrichtung wartet auf Token) | CCM1 |
 | Rollen owner/admin/sender/viewer, Rechte-Matrix | ✓ | I+T | Brief |
+| Eigene Rollen (nur zuweisbare Rechte, höchstens eigene Rechte) | ✓ | I+T | Brief (ccm5-saas) |
+| Organisationsregistrierung mit Slug-Prüfung, Onboarding | ✓ | I+T (Registrierung **gesperrt** bis Marktstart und Plattform-Absender) | Brief (ccm5-saas) |
+| Sicherheitsrichtlinien (Sitzungsdauer, erlaubte Domains, Anhangsrichtlinie, Weiterleitungssperre) | ✓ | I+T (externe Versandfreigabe gespeichert, Durchsetzung folgt) | Brief (ccm5-saas) |
+| Aufbewahrungsrichtlinien, Legal Hold | ✓ | I+T (Audit-Kette bleibt unberührt) | Brief (ccm5-saas) |
+| Delegation (lesen, senden als, im Auftrag) | ✓ | I+T | Brief (ccm5-nachrichten) |
+| EML-Export, ICS-Einladung in Nachrichten | ✓ | I+T | Brief (ccm5-nachrichten) |
+| Rechnungen, Zusatzpakete (Anfrage statt Kauf, keine Preise in der API) | ✓ | I+T (Abrechnungsvorbereitung; RyhPay-Anbindung O) | Brief (ccm5-saas) |
+| Support-Anfragen, Betreiber-Hinweise, Betreiber-Kontingente/-Gesundheit | ✓ | I+T | Brief (ccm5-saas) |
 | Einladungen mit Identitätsbindung | ✓ | I+T | Brief |
 | Audit-Protokoll mit Hash-Kette | ✓ | I+T | CCM1 |
 | Sitzungsverwaltung, Abmeldung anderer Geräte | ✓ | I+T | Brief |
@@ -30,7 +38,7 @@ sind in Tests **gemockt**. Echt geprüft ist die Integration erst nach der Inbet
 | Anhänge mit Virenprüfung | ✓ | I+T | CCM1 |
 | Idempotenz, Limits, Aufwärmstufen, Notbremse | teilw. | I+T | CCM1 |
 | Geplanter Versand | ✓ | I+T | Brief |
-| Verzögerter Versand mit Rückgängig | ✓ | E (Webmail-Gateway) | – |
+| Verzögerter Versand mit Rückgängig | ✓ | I+T (Rückgängig-Fenster 0–30 s, Planung; Webmail-Postausgang ebenso) | Brief |
 | Mehrere Signaturen, Org-Signatur | ✓ | I+T | Brief |
 | Vorlagen | ✓ | I+T | Brief |
 | KI: schreiben, verbessern, übersetzen, Betreff | ✓ (Zia) | I+T (standardmäßig aus; Freigabe je Org, nichts Vertrauliches ohne Zustimmung) | Brief |
@@ -42,19 +50,19 @@ sind in Tests **gemockt**. Echt geprüft ist die Integration erst nach der Inbet
 | Antworten, Allen antworten, Weiterleiten | ✓ | I+T | Brief |
 | Ordner, Archiv, Spam, Papierkorb (30 Tage) | ✓ | I+T | Brief |
 | Suche (Betreff/Absender/Vorschau) | ✓ | I+T | Brief |
-| Erweiterte Suche (Operatoren, Datum, Anhang, Größe) | ✓ | E (Webmail-Gateway) | – |
+| Erweiterte Suche (Operatoren, Datum, Anhang, Größe) | ✓ | I+T (Webmail-Gateway; echter Betrieb wartet auf den eigenen Mailserver) | Brief |
 | Sammelaktionen | ✓ | I+T | Brief |
 | Persönliche Postfächer (IMAP/SMTP, eigene Domain) | ✓ | I+T Steuerung (Mailcow gemockt) · V Server | Brief |
-| Tags/Etiketten, Favoriten (Stern) | ✓ | teilw. (eigene Ordner als Etiketten); Postfächer: E (Webmail-Gateway) | – |
-| Filter und Regeln (Sieve) | ✓ | E (Webmail-Gateway) | – |
-| Abwesenheitsassistent | ✓ | E (Webmail-Gateway, Sieve vacation) | – |
+| Tags/Etiketten, Favoriten (Stern) | ✓ | teilw. (eigene Ordner als Etiketten); Postfächer: I+T (Webmail-Gateway) | Brief |
+| Filter und Regeln (Sieve) | ✓ | I+T (Webmail-Gateway; echter Betrieb wartet auf den eigenen Mailserver) | Brief |
+| Abwesenheitsassistent | ✓ | I+T (Webmail-Gateway; echter Betrieb wartet auf den eigenen Mailserver) | Brief |
 | Automatische Weiterleitung | ✓ | I+T Postfach-Weiterleitung (Admin-Freigabe für extern) · E Sieve-Regeln | Brief |
-| Snooze | ✓ | E (Webmail-Gateway) | – |
-| Anhangsverwaltung (alle Anhänge, Suche) | ✓ | E (Webmail-Gateway) | – |
+| Snooze | ✓ | I+T (Webmail-Gateway; echter Betrieb wartet auf den eigenen Mailserver) | Brief |
+| Anhangsverwaltung (alle Anhänge, Suche) | ✓ | I+T (Webmail-Gateway; echter Betrieb wartet auf den eigenen Mailserver) | Brief |
 | Spamfilter, Quarantäne, Freigabe | ✓ | V (Rspamd im Mailserver), Org-Posteingang: DMARC-Fail → Spam I+T | – |
-| Absender-Sperrliste (eingehend) | ✓ | E (Webmail-Gateway) | – |
-| Benachrichtigungen (Web-Push, E-Mail-Digest) | ✓ | E (Webmail-Gateway) | – |
-| Sichere Offline-Nutzung | ✓ (App) | E (Webmail-Gateway: Delta-Sync-API; PWA-Cache ohne Mailinhalte im Klartext auf Geräten ohne Sperre) | – |
+| Absender-Sperrliste (eingehend) | ✓ | I+T (Webmail-Gateway; echter Betrieb wartet auf den eigenen Mailserver) | Brief |
+| Benachrichtigungen (Web-Push, E-Mail-Digest) | ✓ | I+T (Webmail-Gateway; echter Betrieb wartet auf den eigenen Mailserver) | Brief |
+| Sichere Offline-Nutzung | ✓ (App) | I+T (Delta-Sync-API; keine dauerhafte Speicherung von Mailinhalten, Anhängen oder Zugangsdaten im Browser, Antworten `no-store`) | Brief |
 | KI: Zusammenfassen, Antwortvorschlag, Suche in natürlicher Sprache | ✓ | I+T (Zusammenfassen, Antwort; Suche: O) | Brief |
 
 ## 4. Domains und Postfachverwaltung
@@ -72,10 +80,10 @@ sind in Tests **gemockt**. Echt geprüft ist die Integration erst nach der Inbet
 | Funktion | Zoho | RyhCC Mail | UI |
 |---|---|---|---|
 | Gemeinsame Postfächer | ✓ | I+T (Steuerung, Rechte je Mitglied) / V (Server) | Brief |
-| Interne Kommentare, Erwähnungen | ✓ (Streams) | E (Strang Zusammenarbeit) | – |
-| Zuweisung, Bearbeitungsstatus | ✓ | E (Strang Zusammenarbeit) | – |
-| Gemeinsame Entwürfe, Freigabeprozesse | ✓ | E (Strang Zusammenarbeit) | – |
-| Bearbeitungshistorie | ✓ | teilw. (Audit) – E (Strang Zusammenarbeit) | – |
+| Interne Kommentare, Erwähnungen | ✓ (Streams) | I+T (Zusammenarbeit) | Brief |
+| Zuweisung, Bearbeitungsstatus | ✓ | I+T (Zusammenarbeit) | Brief |
+| Gemeinsame Entwürfe, Freigabeprozesse | ✓ | I+T (Zusammenarbeit) | Brief |
+| Bearbeitungshistorie | ✓ | teilw. (Audit) – I+T (Zusammenarbeit) | Brief |
 
 ## 6. Kontakte
 | Funktion | Zoho | RyhCC Mail | UI |
@@ -100,23 +108,25 @@ sind in Tests **gemockt**. Echt geprüft ist die Integration erst nach der Inbet
 | Veranstaltungen mit Zu-/Absagen, ICS | teilw. | I+T | Brief |
 | Öffnungen/Klicks (Opt-in, datenschutzfreundlich), Berichte | ✓ | I+T | Brief |
 | Versandstatistik (Zustellung, Bounces, Beschwerden) | ✓ | I+T | Brief |
-| HTML-Import, Medienbibliothek, Inhaltsblöcke | ✓ | E (Strang Kampagnen-Ausbau) | – |
-| A/B-Tests, dynamische Inhalte, Empfängerzeitzonen | ✓ | E (Strang Kampagnen-Ausbau) | – |
-| Folgeversand, Umfragen, Präferenzcenter | ✓ | E (Strang Kampagnen-Ausbau) | – |
-| Kampagnenarchiv (Webversion), exportierbare Berichte | ✓ | E (Strang Kampagnen-Ausbau) | – |
+| HTML-Import, Medienbibliothek, Inhaltsblöcke | ✓ | I+T (Kampagnen-Ausbau) | Brief |
+| A/B-Tests, dynamische Inhalte, Empfängerzeitzonen | ✓ | I+T (Kampagnen-Ausbau) | Brief |
+| Folgeversand, Umfragen, Präferenzcenter | ✓ | I+T (Kampagnen-Ausbau) | Brief |
+| Kampagnenarchiv (Webversion), exportierbare Berichte | ✓ | I+T (Kampagnen-Ausbau) | Brief |
 | KI-Newsletter-Entwurf | ✓ | I+T | Brief |
 
 ## 8. Migration
 | Funktion | Zoho | RyhCC Mail | UI |
 |---|---|---|---|
-| Migrationscenter IMAP (Zoho, Google, Microsoft, andere) | ✓ | IA (Ziel-IMAP/Dovecot-Master wartet auf Infrastruktur, sonst `target_pending_infrastructure`; Microsoft/Google-OAuth2 V) | Brief |
-| Kontakte-Import (CSV) | ✓ | I+T; vCard und Google-/Outlook-/Zoho-CSV IA; Position/Abteilung/Telefon IA | CCM1; Brief |
-| Dublettenvermeidung, Fortschritt, Wiederaufnahme, Bericht | ✓ | IA (mit IMAP-Attrappen getestet) | Brief |
+| Migrationscenter IMAP (Zoho, Google, Microsoft, andere) | ✓ | I+T (Ziel-IMAP/Dovecot-Master wartet auf Infrastruktur, sonst `target_pending_infrastructure`; Microsoft/Google-OAuth2 V) | Brief |
+| Kontakte-Import (CSV) | ✓ | I+T; vCard und Google-/Outlook-/Zoho-CSV I+T; Position/Abteilung/Telefon I+T | CCM1; Brief |
+| Dublettenvermeidung, Fortschritt, Wiederaufnahme, Bericht | ✓ | I+T (mit IMAP-Attrappen getestet) | Brief |
 | Kalender-Umzug | teilw. | bewusst außerhalb des Umfangs (docs/MIGRATION.md) | – |
 
 ## Stufenplan
-- **Stufe 1–3 (live auf ryh-ccmail-01, Versand gesperrt):** Grundlagen, Versand, Org-Posteingang, Kontakte/Einwilligung, Kampagnen,
-  Organisation, Sicherheitskorrekturen, Betreiberkonsole, Felder/Segmente, Formulare/Automationen, Veranstaltungen,
-  Öffnungen/Klicks (Opt-in), KI (aus), Domains/Postfächer-Steuerung (wartet auf Mailserver). 227 Tests grün.
-- **Stufe 4 (in Arbeit):** Webmail-Gateway (klassische Funktionen, Offline-Delta), Zusammenarbeit, Kampagnen-Ausbau, Migrationscenter.
+- **Stufe 1–5 (live auf ryh-ccmail-01, Versand und Registrierung gesperrt):** Grundlagen, Versand, Org-Posteingang,
+  Kontakte/Einwilligung, Kampagnen, Organisation, Betreiberkonsole, Felder/Segmente, Formulare/Automationen, Veranstaltungen,
+  Öffnungen/Klicks (Opt-in), KI (aus), Domains/Postfächer-Steuerung, Webmail-Gateway, Zusammenarbeit, Kampagnen-Ausbau,
+  Migrationscenter, Nachrichten-Extras, Schutzgrenzen für Automationen/Veranstaltungen, Organisation/SaaS,
+  Ende-zu-Ende-Abläufe und Vertragsprüfung. 386 Tests grün bei jedem Deploy.
+- **Vorbereitet, nicht in Betrieb:** Mailserver-Betrieb (Installation, DNS, TLS, Sicherung, Monitoring – `docs/MAILSERVER-RUNBOOK.md`).
 - **Nach der Landung:** Mailserver (eigener Server, Port 25), Identity-Client, Resend-Schlüssel – siehe INBETRIEBNAHME.md.

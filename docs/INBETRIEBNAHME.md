@@ -32,13 +32,15 @@ Ryh Identity an (MFA einrichten), fertig. Danach Testmail an dich selbst senden;
 ## D0. Lovable den verbindlichen API-Vertrag geben (Handy, 1 Min., einmalig)
 Claude veröffentlicht nach jedem erfolgreichen Deploy automatisch den aktuellen Vertrag unter einem festen, nicht erratbaren
 Link (den Link nennt Claude im Chat; er steht bewusst nicht im Repository). Inhalt: `index.json` (Stand, Dateien, Prüfsummen),
-`openapi.yaml` + `fragments/`, `features.json` (was implementiert, eingespielt, im Tarif, durch Freigaben gesperrt oder
+**`ryhcc-mail-openapi.yaml` (alles in einer geprüften Datei – die Datei für Lovable)**, `openapi.yaml` + `fragments/`, `features.json` (was implementiert, eingespielt, im Tarif, durch Freigaben gesperrt oder
 mangels Infrastruktur noch nicht nutzbar ist), `CHANGELOG.md`, `lovable/` (alle Aufträge).
 Nachricht an Lovable (einmal einfügen):
 > Der verbindliche RyhCC-Mail-API-Vertrag liegt unter <Link aus dem Chat>. Lies vor jeder Arbeit an API-Anbindungen
-> `index.json` und `CHANGELOG.md`; übernimm `openapi.yaml` samt `fragments/` als `api/` und erzeuge daraus die Typen.
+> `index.json` und `CHANGELOG.md`; übernimm `ryhcc-mail-openapi.yaml` als `api/openapi.yaml` und erzeuge daraus die Typen.
 > Zeige Funktionen nach `features.json` an (implemented/usable_now/blocked_by_gates/infrastructure_missing) und zur Laufzeit
-> nach `GET /api/me` → `features`. Ersetze vorgeschlagene `/api/ext/*`-Aufrufe gemäß den Zuordnungstabellen in `lovable/`.
+> nach `GET /api/me` → `features`. Ersetze vorgeschlagene `/api/ext/*`- und `/api/operator/*`-Aufrufe gemäß `lovable/ccm5-mapping.md`.
+Fragt Lovable nach einer Datei zum Hochladen: Claude schickt dir `ryhcc-mail-openapi.yaml` jederzeit aufs Handy – einfach
+im Chat danach fragen.
 *(Optional, spart dir künftig jeden Schritt: dem Deploy-Schlüssel `gh-ccm-web` im Lovable-Repository Schreibrecht geben –
 dann legt Claude den Vertrag selbst als Commit in `contract/` ab.)*
 
@@ -52,7 +54,8 @@ Reihenfolge, jeweils Datei-Inhalt als Auftrag an Lovable geben (Projekt pixel-pe
 6. `docs/lovable/ccm2-betreiber.md` (Betreiberkonsole, nur für dich)
 7. `docs/lovable/ccm3-segmente.md`, `ccm3-automation.md`, `ccm3-veranstaltungen.md`, `ccm3-statistik.md`
 8. `docs/lovable/ccm4-domains-postfaecher.md`, `ccm4-ki.md` und die weiteren `ccm4-*`-Aufträge (Webmail, Zusammenarbeit,
-   Kampagnen-Ausbau, Migration), sobald Claude sie meldet
+   Kampagnen-Ausbau, Migration)
+9. `docs/lovable/ccm5-nachrichten.md`, `ccm5-saas.md` und `ccm5-mapping.md` (verbindliche Zuordnung aller bisherigen Wünsche)
 Jeder Auftrag nennt die zugehörige API-Beschreibung (`api/openapi.yaml` bzw. `api/fragments/*.yaml`).
 Nach jedem Lovable-Lauf: „Lovable fertig“ an Claude → Claude prüft den Code (keine externen Dienste, CSRF, Sandbox),
 baut und veröffentlicht die Oberfläche mit `deploy/web-deploy.sh` und testet automatisiert alle Seiten.
@@ -69,7 +72,9 @@ baut und veröffentlicht die Oberfläche mit `deploy/web-deploy.sh` und testet a
    Freigabe `deploy/ops/marketing.sh sheslays on "<dein Name>"`.
 4. **DMARC für notify.sheslays.com.vn** (empfohlen, ein TXT-Eintrag `_dmarc.notify` mit `p=none` zum Start) – nur die
    Subdomain, die Hauptdomain bleibt unberührt. Claude liefert den exakten Eintrag.
-5. **Externe Sicherungskopie** (empfohlen): Hetzner Storage Box bestellen; Claude richtet die verschlüsselte Kopie ein.
+5. **Öffnung der Registrierung (Marktstart, keine Eile):** braucht eine Plattform-Absenderadresse für Bestätigungsmails
+   (z. B. `noreply@<Plattformdomain>`, nur Subdomain) und deine Freigabe; bis dahin bleibt `CCM_SIGNUP_OPEN` aus.
+6. **Externe Sicherungskopie** (empfohlen): Hetzner Storage Box bestellen; Claude richtet die verschlüsselte Kopie ein.
 
 ## F. Betreiberzugang (nach C, 1 Min.)
 Nach deiner ersten Anmeldung trägt Claude dich als Betreiber ein (`deploy/ops/operator.sh add <deine Identity-ID> "Lars" operator_admin`).
@@ -116,8 +121,10 @@ Platzhalter: `<D>` = Plattformdomain (z. B. die Domain von RyhCC Mail), Mail-Hos
    per Freigabe E3). Änderung jederzeit über die Betreiberkonsole.
 
 ## Was bereits läuft (zur Kontrolle)
-- `https://ccmail.beryh.com` mit Oberfläche (CCM1), API und Worker; Stufe 1–3 vollständig deployt (227 automatisierte Tests
-  grün bei jedem Deploy), Versand gesperrt. Externe Dienste sind in Tests simuliert – echt geprüft wird erst ab A–C bzw. G.
+- `https://ccmail.beryh.com` mit Oberfläche (CCM1), API und Worker; Stufe 1–5 vollständig deployt (386 automatisierte Tests
+  inkl. Ende-zu-Ende-Abläufe und Vertragsprüfung bei jedem Deploy), Versand und Registrierung gesperrt. Externe Dienste sind
+  in Tests simuliert – echt geprüft wird erst ab A–C bzw. G.
+- API-Vertrag wird nach jedem Deploy automatisch veröffentlicht (D0).
 - Tägliche Sicherung 03:17 UTC, wöchentlicher Wiederherstellungstest, Rollback per Commit-Tag.
 - CI-Workflow im Repo `Ryh-cpu/ryh-cc-mail` (läuft bei jedem Push).
 - Unabhängige Sicherheitsprüfung des Gesamtstands; Befunde behoben (siehe `docs/ENTSCHEIDUNGEN.md`).
