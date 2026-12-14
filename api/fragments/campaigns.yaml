@@ -11,7 +11,10 @@ info:
       `enabled`). Sonst `reason = marketing_requires_consent` und jeder Versand endet mit 403 `marketing_locked`.
     - Empfänger sind nur Kontakte der gewählten Gruppen/Tags **mit aktiver Newsletter-Einwilligung**, die nicht gesperrt
       sind (Bounce, Beschwerde, Abmeldung). Der Server wertet das beim Start des Versands aus – bei geplanten Kampagnen
-      erst zum Termin.
+      erst zum Termin – und unmittelbar vor jeder Einzelmail erneut. Ohne Gruppe und ohne Tag gibt es keine Zielgruppe
+      (Blocker `audience_required`; keine Option „alle Kontakte“).
+    - Ändert sich die Adresse eines Kontakts nach dem Einreihen, geht an ihn keine Mail (Empfängerstatus `failed`,
+      detail `recipient_changed`).
     - Jede Mail hat List-Unsubscribe mit One-Click (RFC 8058), einen sichtbaren Abmeldelink und das Impressum der
       Organisation (`legal_name`, `legal_address`). Fehlt das Impressum, ist der Versand blockiert (`legal_info_missing`).
     - Testmodus (`sending_mode = internal_only`): nur freigegebene Testadressen erhalten Mails (die Zielgruppe wird
@@ -32,6 +35,10 @@ info:
     - `POST /api/messages/{id}/schedule` = `/send` plus `send_at` (höchstens 30 Tage voraus, mindestens 1 Minute).
       Alle Prüfungen und die Reservierung des Kontingents erfolgen **sofort** (sie zählen zum heutigen Verbrauch);
       die Mails gehen erst ab `send_at` hinaus. Abbrechen über das bestehende `POST /api/messages/{id}/cancel`.
+    - Zum Versandzeitpunkt prüft der Server erneut: Wer eingereiht hat, ist noch aktives Mitglied mit `messages.send`
+      (bei personalisiertem Versand auch `messages.send_individual`); Versandmodus nicht `locked`; im Testmodus nur
+      Testadressen. Sonst wird die Mail nicht gesendet (Empfängerstatus `failed`, detail `revalidation_failed`) und das
+      Kontingent freigegeben.
 servers:
   - url: https://ccmail.beryh.com
 security:
@@ -241,7 +248,7 @@ paths:
     parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
     post:
       tags: [campaigns]
-      summary: Laufenden Versand anhalten (`sending` → `paused`; Recht campaigns.send). Bereits begonnene Einzelmails laufen zu Ende.
+      summary: Laufenden Versand anhalten (`sending` → `paused`; Recht campaigns.send). Bereits an den Provider übergebene Einzelmails laufen zu Ende; geplante Wiederholungen warten.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsCampaign" } } } }
         "409": { $ref: "#/components/responses/CampaignsError" }
@@ -258,7 +265,7 @@ paths:
     parameters: [ { $ref: "#/components/parameters/CampaignsId" } ]
     post:
       tags: [campaigns]
-      summary: Abbrechen (`scheduled`/`sending`/`paused` → `cancelled`); noch nicht begonnene Mails entfallen, Kontingent wird frei
+      summary: Abbrechen (`scheduled`/`sending`/`paused` → `cancelled`); noch nicht begonnene Mails und wartende Wiederholungen entfallen, Kontingent wird frei
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsCampaign" } } } }
         "409": { $ref: "#/components/responses/CampaignsError" }
@@ -288,7 +295,7 @@ paths:
                         email: { type: string }
                         name: { type: [string, "null"] }
                         status: { $ref: "#/components/schemas/CampaignsRecipientStatus" }
-                        detail: { type: [string, "null"], description: "z. B. consent_withdrawn, recipient_suppressed, Bounce-Grund" }
+                        detail: { type: [string, "null"], description: "z. B. consent_withdrawn, recipient_suppressed, recipient_changed, Bounce-Grund" }
                         updated_at: { type: string, format: date-time }
                   next_cursor: { type: [string, "null"] }
 
@@ -303,6 +310,8 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsCampaignStats" } } } }
         "404": { $ref: "#/components/responses/CampaignsError" }
         "422": { $ref: "#/components/responses/CampaignsError" }
+        "429": { description: "`rate_limited` (Statistikabrufe: 60 je Stunde und Benutzer, gemeinsam mit /api/stats/overview)" }
+        "503": { description: "`stats_timeout` (Auswertung länger als 5 s)" }
 
   /api/stats/overview:
     get:
@@ -315,6 +324,8 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsOrgStats" } } } }
         "422": { description: "invalid (Zeitraum > 366 Tage, to < from, unbekannte Zeitzone)", content: { application/json: { schema: { $ref: "#/components/schemas/CampaignsErrorBody" } } } }
+        "429": { description: "`rate_limited` (60 Statistikabrufe je Stunde und Benutzer)" }
+        "503": { description: "`stats_timeout` (Auswertung länger als 5 s)" }
 
   /api/messages/{message_id}/schedule:
     parameters:
@@ -428,7 +439,7 @@ components:
           description: |
             forbidden, not_found, invalid, version_conflict, not_a_draft, invalid_state, already_sent, idempotency_key_reused,
             confirm_mismatch, send_blocked, limit_reached, rate_limited, marketing_locked, sending_locked, org_paused,
-            unsubscribe_unavailable
+            unsubscribe_unavailable, stats_timeout
         details: { type: object, additionalProperties: true }
     CampaignsStatus:
       type: string
@@ -478,6 +489,7 @@ components:
       properties:
         group_ids: { type: array, maxItems: 50, items: { type: string, format: uuid } }
         tags: { type: array, maxItems: 20, items: { type: string, maxLength: 40 } }
+      description: Gruppen ODER Tags. Beide leer = keine Zielgruppe (Blocker `audience_required`), nie „alle Kontakte“.
     CampaignsContent:
       type: object
       properties:
@@ -586,7 +598,7 @@ components:
         code:
           type: string
           enum: [permission_missing, org_paused, sending_locked, marketing_locked, sender_missing, legal_info_missing,
-                 subject_required, body_required, no_recipients, limit_reached, recipient_not_allowed_in_test_mode]
+                 audience_required, subject_required, body_required, no_recipients, limit_reached, recipient_not_allowed_in_test_mode]
         limit: { type: string, enum: [warmup, daily, monthly] }
         exceeds_daily_cap: { type: boolean, description: "true: Zielgruppe größer als ein ganzes Tageslimit" }
         required: { type: integer }

@@ -591,6 +591,10 @@ def test_migration_rerunnable(su):
     import pathlib
     sql = pathlib.Path(__file__).resolve().parent.parent / "sql" / "030_campaigns.sql"
     su.execute(sql.read_text(encoding="utf-8"))
+    # spätere Migrationen ersetzen Funktionen aus 030 (z. B. 050 claim_jobs): wieder in Reihenfolge einspielen
+    for later in sorted(sql.parent.glob("*.sql")):
+        if later.name >= "050":
+            su.execute(later.read_text(encoding="utf-8"))
     cols = [r["c"] for r in su.execute("""SELECT unnest(proargnames) AS c FROM pg_proc WHERE proname = 'claim_jobs'
                                            AND pronamespace = 'ccm'::regnamespace""").fetchall()]
     assert cols[-7:] == ["job_id", "org_id", "message_id", "kind", "recipient_norm", "provider_key", "attempts"]

@@ -21,7 +21,12 @@ info:
       Ein Entwurf im Papierkorb wird nie versendet (422 `send_blocked`, Blocker `message_in_trash`).
     - Nach 30 Tagen im Papierkorb löscht der Server endgültig. Vorher endgültig löschen nur mit Recht `mailbox.delete`
       (owner, admin) und nur aus dem Papierkorb (sonst 409 `not_in_trash`).
-    - Endgültig gelöscht werden Inhalte, Anhänge, Empfänger- und Zustelldaten. Die Verbrauchszahlen bleiben erhalten.
+    - Gesendete Nachrichten frühestens 7 Tage nach dem letzten Versand endgültig löschen (sonst 409 `too_recent`; das
+      automatische Leeren wartet ebenso): Zustellereignisse und Beschwerden kommen verzögert und müssen die Sperrliste
+      noch erreichen.
+    - Endgültig gelöscht werden Betreff, Text, Adresslisten und Anhänge; Entwürfe ganz. Von gesendeten Nachrichten bleibt
+      serverseitig eine inhaltsleere Hülle mit pseudonymisierten Empfänger-, Job- und Zustelldaten (für Sperrliste,
+      Notbremse und Limits). Die API liefert sie nicht mehr aus (404). Die Verbrauchszahlen bleiben erhalten.
 
     Eigene Ordner
     - Je Organisation, gemeinsam für alle Mitglieder. Label-Prinzip: Eine Unterhaltung bleibt in ihrem Systemordner
@@ -230,7 +235,7 @@ paths:
       responses:
         "204": { description: gelöscht }
         "404": { $ref: "#/components/responses/MailboxNotFound" }
-        "409": { description: "`not_in_trash` | `in_use`" }
+        "409": { description: "`not_in_trash` | `in_use` | `too_recent` (letzter Versand vor weniger als 7 Tagen; Nachricht bleibt im Papierkorb)" }
   /api/mailbox/trash/empty:
     post:
       tags: [mailbox]
@@ -246,7 +251,8 @@ paths:
                 properties:
                   deleted: { type: integer }
                   in_use: { type: integer, description: "Einträge, auf die noch ein anderes Modul verweist (bleiben liegen)" }
-                  remaining: { type: integer }
+                  too_recent: { type: integer, description: "Gesendete Nachrichten mit Versand vor weniger als 7 Tagen (bleiben liegen)" }
+                  remaining: { type: integer, description: "Noch löschbare Einträge (ohne too_recent)" }
 
   /api/mailbox/drafts:
     post:

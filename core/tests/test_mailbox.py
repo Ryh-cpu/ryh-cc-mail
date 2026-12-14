@@ -158,7 +158,7 @@ def test_message_trash_restore_delete(api, orgs, su):
     q = su.execute("""INSERT INTO ccm.messages(org_id, created_by, mode, classification, state) VALUES (%s,%s,'conversation','regular','queued')
                       RETURNING message_id""", (a["org"], a["user"])).fetchone()["message_id"]
     assert ca.post(f"/api/mailbox/messages/{q}/trash").json()["error"] == "message_in_progress"
-    # gesendete Nachricht: endgültig löschen samt Jobs und Empfängern; fremder Mandant 404
+    # gesendete Nachricht: endgültig löschen -> inhaltsleere Hülle (Jobs/Empfänger pseudonymisiert bleiben); fremder Mandant 404
     out_att = att(su, a, direction="out")
     mid = sent_message(su, a, atts=[out_att])
     assert api(b).post(f"/api/mailbox/messages/{mid}/trash").status_code == 404
@@ -168,8 +168,13 @@ def test_message_trash_restore_delete(api, orgs, su):
     assert api(a, "sender").delete(f"/api/mailbox/messages/{mid}").status_code == 403
     ca = api(a)
     assert ca.delete(f"/api/mailbox/messages/{mid}").status_code == 204
-    for t in ("messages", "send_jobs", "message_recipients"):
-        assert su.execute(f"SELECT count(*) AS n FROM ccm.{t} WHERE message_id = %s", (mid,)).fetchone()["n"] == 0
+    m = su.execute("SELECT subject, body_html, to_addrs, mailbox_folder FROM ccm.messages WHERE message_id = %s", (mid,)).fetchone()
+    assert (m["subject"], m["body_html"], m["to_addrs"], m["mailbox_folder"]) == ("", "", [], "deleted")
+    assert su.execute("SELECT count(*) AS n FROM ccm.send_jobs WHERE message_id = %s", (mid,)).fetchone()["n"] == 1
+    assert su.execute("SELECT email_norm FROM ccm.message_recipients WHERE message_id = %s", (mid,)).fetchone()["email_norm"] \
+        .startswith("deleted-")
+    assert ca.get(f"/api/messages/{mid}").status_code == 404
+    assert ca.delete(f"/api/mailbox/messages/{mid}").status_code == 404
     assert su.execute("SELECT count(*) AS n FROM ccm.attachments WHERE attachment_id = %s", (out_att,)).fetchone()["n"] == 0
 
 
@@ -183,7 +188,7 @@ def test_trash_empty(api, orgs, su):
         ca.post(f"/api/mailbox/messages/{m['message_id']}/trash")
     assert api(a, "sender").post("/api/mailbox/trash/empty").status_code == 403
     r = api(a).post("/api/mailbox/trash/empty").json()
-    assert r == {"deleted": 3, "in_use": 0, "remaining": 0}
+    assert r == {"deleted": 3, "in_use": 0, "too_recent": 0, "remaining": 0}
 
 
 # ------------------------------------------------------------------ Worker-Runde: endgültig nach 30 Tagen
@@ -210,7 +215,7 @@ def test_purge_due(api, orgs, su, monkeypatch):
     assert w_mailbox.purge_round() == 0          # Intervall: nicht sofort erneut
     assert su.execute("SELECT count(*) AS n FROM ccm.conversations WHERE conversation_id = %s", (old_c,)).fetchone()["n"] == 0
     assert su.execute("SELECT folder FROM ccm.conversations WHERE conversation_id = %s", (new_c,)).fetchone()["folder"] == "trash"
-    assert su.execute("SELECT count(*) AS n FROM ccm.messages WHERE message_id = %s", (old_m,)).fetchone()["n"] == 0
+    assert su.execute("SELECT mailbox_folder FROM ccm.messages WHERE message_id = %s", (old_m,)).fetchone()["mailbox_folder"] == "deleted"
     assert su.execute("SELECT count(*) AS n FROM ccm.audit WHERE action = 'mailbox.purged' AND target_id = ANY(%s)",
                       ([str(old_c), str(old_m)],)).fetchone()["n"] == 2
     with connect("ccm_worker") as c:

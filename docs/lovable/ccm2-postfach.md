@@ -91,6 +91,7 @@ Pro Zeile wie bisher (Absender, Betreff, Vorschau, Zeit, Anhang-Symbol, ungelese
 - Bestätigung „Delete all items in Trash forever? This cannot be undone.“
 - `POST /api/mailbox/trash/empty` so lange wiederholen, wie `remaining > 0` und `deleted > 0` (Fortschritt anzeigen).
 - `in_use > 0` → Hinweis „{n} items are still used elsewhere and were kept.“
+- `too_recent > 0` → Hinweis „{n} sent messages were kept: they can be deleted 7 days after sending.“
 
 **Tastatur (Desktop):** `#` oder `Entf` = Delete, `e` = Archive, `v` = Move to folder, `Shift+U` = unread, `r` = Reply, `a` = Reply all, `f` = Forward, `/` = Suche. Keine Kürzel in Eingabefeldern.
 
@@ -207,6 +208,7 @@ Zusätzlich zu CCM1 (gleiche Behandlung, Texte in i18n):
 |---|---|---|
 | `not_in_trash` | 409 | „This item is not in Trash anymore.“ (Liste neu laden) |
 | `in_use` | 409 | „This item is still used elsewhere and can't be deleted.“ |
+| `too_recent` | 409 | „Sent messages can be deleted forever 7 days after sending (delivery reports may still arrive). It stays in Trash until then.“ |
 | `message_in_progress` | 409 | „Sending in progress – cancel first.“ |
 | `not_sent` | 409 | „Only sent messages can be forwarded.“ |
 | `folder_exists` | 409 | „A folder with this name already exists.“ |

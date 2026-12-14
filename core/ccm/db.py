@@ -18,6 +18,7 @@ STATUS = {
     "not_found": 404, "forbidden": 403, "no_membership": 403, "account_disabled": 403, "org_paused": 403,
     "sending_locked": 403, "marketing_locked": 403, "already_sent": 409, "version_conflict": 409,
     "idempotency_key_reused": 409, "confirm_mismatch": 409, "send_blocked": 422, "limit_reached": 429,
+    "requires_double_opt_in": 409, "too_recent": 409,
 }
 
 

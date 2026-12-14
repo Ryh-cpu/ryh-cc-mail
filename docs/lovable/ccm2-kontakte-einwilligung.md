@@ -76,7 +76,8 @@ Kontaktdetail neu als eigene Seite: `/contacts/:contactId` (statt nur Seitenleis
 
 ### 4.2 Gruppen (`/contacts/groups`, `/contacts/groups/:groupId`)
 
-- **Liste** `GET /api/contact-groups` (Suche `q`, „Load more“): Name, Beschreibung, `member_count`, `marketing_allowed_count` mit Erklärung im Tooltip: „Members who may receive newsletters (consent given, not blocked).“
+- **Liste** `GET /api/contact-groups` (Suche `q`, „Load more“): Name, Beschreibung, `member_count`. `marketing_allowed_count` ist in der Liste immer `null` – nicht anzeigen.
+- **Gruppendetail** zeigt `marketing_allowed_count` aus `GET /api/contact-groups/{id}` mit Erklärung im Tooltip: „Members who may receive newsletters (consent given, not blocked).“
 - **Anlegen/Bearbeiten** (Recht `contacts.write`): Dialog mit Name (1–80, Pflicht) und Beschreibung (max. 300). `409 group_exists` → am Feld „A group with this name already exists.“
 - **Löschen** mit Bestätigung: „Delete group “{name}”? The contacts stay in your contact list.“
 - **Gruppendetail**: Kopf mit Name, Beschreibung, Zahlen. Darunter Mitglieder `GET /api/contact-groups/{id}/members` (Suche `q`, „Load more“) mit denselben Spalten wie die Kontaktliste und „Added“ (`added_at`).
@@ -90,11 +91,13 @@ Daten: `GET /api/contacts/{id}/activity` (enthält Kontakt, Gruppen, Einwilligun
 
 **Kopf:** Name (oder E-Mail), E-Mail, Anrede, Organisation, Beziehung, Tags, Sprache, Herkunft. Knöpfe „Edit“ (Seitenleiste aus CCM1), „Write email“ (öffnet `/compose` mit dieser Adresse in To), Menü „…“ mit „Download data“ und „Forget this contact“ (4.7).
 
+Ändert jemand beim Bearbeiten die **E-Mail-Adresse** eines Kontakts mit Einwilligung (`granted`/`pending`), vor dem Speichern warnen: „The newsletter consent belongs to the old address and will end. Send a confirmation request to the new address afterwards.“ Der Server setzt dann einen Widerruf mit Methode `address_changed`.
+
 **Reiter** (am Handy untereinander als aufklappbare Abschnitte):
 
 1. **Activity**
    - Kennzahlen aus `stats`: gesendet, zugestellt, fehlgeschlagen, als Spam markiert.
-   - Tabelle der Nachrichten (`messages.items`, „Load more“ über `messages.next_cursor`): Betreff, Versandart, Klassifizierung, Rolle (To/Cc/Bcc/Individual), Status-Etikett mit Farben aus CCM1, Zeit. Klick öffnet `/messages/:id`.
+   - Tabelle der Nachrichten (`messages.items`, „Load more“ über `messages.next_cursor`): Betreff, Versandart, Klassifizierung, Rolle (To/Cc/Bcc/Individual), Status-Etikett mit Farben aus CCM1, Zeit. Klick öffnet `/messages/:id`; Newsletter-Zeilen haben `message_id = null` und `campaign_id`/`campaign_name` – Klick öffnet `/campaigns/:campaignId`.
    - „Received from this contact“ (`inbound`, max. 20): Betreff, Datum; Klick öffnet die Unterhaltung (nur wenn `features.inbox.enabled`).
    - Gruppen als Chips; „Manage groups“ öffnet einen Dialog mit Checkboxen aller Gruppen (Hinzufügen/Entfernen über die Gruppen-Endpunkte mit genau dieser `contact_id`).
 2. **Newsletter consent** (4.4)
@@ -128,6 +131,7 @@ Daten: `GET /api/contacts/{id}/consents`.
    - Methode (Pflicht): „Signed form or written statement“ (`form`), „Documented existing consent (e.g. from another system)“ (`imported_evidence`).
    - Version des Einwilligungstextes (Pflicht).
    - Wann eingewilligt (Datum + Uhrzeit, Standard jetzt, nicht in der Zukunft) → `obtained_at`.
+   - Hat sich die Person abgemeldet (jüngster Verlauf: Widerruf mit Methode `unsubscribe`, oder Sperre `unsubscribed`), diesen Knopf deaktivieren mit Hinweis „This person unsubscribed. Only a new confirmation request can subscribe them again.“ (Server: 409 `requires_double_opt_in`).
    - „How was consent given?“ (`note`, Pflicht, 3–500 Zeichen, mehrzeilig), Platzhalter „e.g. Paper form signed at the member meeting on 12 Nov 2026“.
    - „Where is the evidence kept?“ (`evidence_ref`, optional, max. 200), Platzhalter „e.g. Folder ‘Consents 2026’, no. 14“.
    - Checkbox (Pflicht): „I confirm that this person consented and that we can show the evidence if asked.“
@@ -145,6 +149,7 @@ Daten: `GET /api/contacts/{id}/consents`.
 | `imported_evidence` | Documented existing consent | Dokumentierte bestehende Einwilligung | Sự đồng ý có sẵn đã được ghi nhận |
 | `unsubscribe` | Unsubscribed via link | Über Abmeldelink abgemeldet | Hủy đăng ký qua liên kết |
 | `manual_withdrawal` | Withdrawal recorded by team | Widerruf vom Team erfasst | Nhóm đã ghi nhận việc rút lại đồng ý |
+| `address_changed` | Ended: email address changed | Beendet: E-Mail-Adresse geändert | Đã kết thúc: địa chỉ email đã thay đổi |
 
 ### 4.5 Gesperrte Adressen (`/contacts/suppressions`)
 
@@ -165,7 +170,8 @@ Daten: `GET /api/suppressions` (Filter `reason`, `scope`; Suche `q` = **genaue**
 - **„Block address“** (Recht `suppressions.manage`): Dialog mit E-Mail und Geltung → `POST /api/suppressions`. `created = false` → Hinweis „This address was already blocked.“
 - **„Import list“** (Recht `suppressions.manage`): CSV mit Kopfzeile und Spalte `email`, Geltung wählen → `POST /api/suppressions/import?scope=…`. Ergebnis: „{added} blocked, {already_suppressed} were already blocked, {duplicates_in_file} duplicates, {invalid} invalid rows.“
 - **Entsperren** nur, wenn `removable = true` (Recht `suppressions.manage`). Bei `complaint` und `hard_bounce` keinen Knopf zeigen, sondern Hinweis „Cannot be unblocked: sending again would harm your delivery reputation.“
-  - Dialog mit Pflicht-Checkbox: „The person has asked to receive emails again, or the block was a mistake.“ Bei `unsubscribed` zusätzlich deutlich: „Unblocking does not restore newsletter consent. The person must give consent again (e.g. confirmation request).“
+  - Dialog mit Pflicht-Checkbox: „The person has asked to receive emails again, or the block was a mistake.“
+  - Bei `unsubscribed`: Nur die Person selbst kann eine Abmeldung aufheben – per Bestätigungsanfrage (Double-Opt-in); die Bestätigung entfernt die Sperre automatisch. Statt „Unblock“ Hinweis „Send a confirmation request from the contact's consent tab.“ Der Server lehnt das Entsperren sonst ab (409 `requires_double_opt_in`).
   - `POST /api/suppressions/remove { ref, scope, confirm: true }`.
 
 ### 4.6 Export (Dialog)
@@ -210,6 +216,7 @@ Alle übrigen Texte dieses Auftrags (Knöpfe, Überschriften, Toasts, Tooltips) 
 | `consent_already_granted` | 409 | „This person has already confirmed.“ |
 | `suppressed` | 409 | „This address is blocked ({details.reason}).“ |
 | `suppression_not_removable` | 409 | „Spam reports and non-existent addresses cannot be unblocked.“ |
+| `requires_double_opt_in` | 409 | „This person unsubscribed. Only a new confirmation request (double opt-in) can subscribe them again.“ |
 | `send_blocked` mit `recipient_not_allowed_in_test_mode` | 422 | „Test mode: confirmation requests can only go to approved test addresses.“ |
 | `sending_locked` | 403 | „Sending is not yet enabled for your organisation.“ |
 | `rate_limited` | 429 | Beim Double-Opt-in: „A request was sent a few minutes ago. Please wait before sending another.“ Sonst wie CCM1. |

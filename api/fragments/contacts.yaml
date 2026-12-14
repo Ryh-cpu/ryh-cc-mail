@@ -18,8 +18,14 @@ info:
     - Newsletter/Werbung nur, wenn `marketing_allowed = true`: jüngster Status `granted` UND keine Sperre (scope `all` oder
       `marketing`) für die Adresse. Serverseitig: `ccm.marketing_allowed(_org text, _contact uuid) RETURNS boolean` und
       `ccm.marketing_audience(_org text, _group_ids uuid[], _tags text[]) RETURNS TABLE(contact_id uuid, email text,
-      email_norm text, first_name text, last_name text, salutation text, locale text)` (Gruppen ODER Tags; beide leer = alle
-      Kontakte; nur mit Einwilligung, ohne Sperren, eindeutig je email_norm).
+      email_norm text, first_name text, last_name text, salutation text, locale text)` (Gruppen ODER Tags; beide leer =
+      niemand, es gibt keine Option „alle Kontakte“; nur mit Einwilligung, ohne Sperren, eindeutig je email_norm).
+    - Die Einwilligung gilt der Adresse: Ändert sich die Adresse eines Kontakts (email_norm), setzt der Server einen
+      Widerruf mit Methode `address_changed`, macht offene Bestätigungslinks ungültig und hält wartende Bestätigungsmails
+      an. Für die neue Adresse braucht es eine neue Einwilligung (Double-Opt-in).
+    - Abmeldung (Link/One-Click) ist nur durch die Person selbst umkehrbar: per erneutem Double-Opt-in. Eine manuell erfasste
+      Einwilligung (`form`, `imported_evidence`) nach einer Abmeldung lehnt der Server ab (409 `requires_double_opt_in`);
+      die Bestätigung eines Double-Opt-in hebt die Abmeldesperre (reason `unsubscribed`) auf.
     - Nachweis: Methode, Zeitpunkt, Version des Einwilligungstextes, IP-Präfix (nur bei Bestätigung durch die Person),
       Belege (`evidence`). Rechtliche Prüfung (DSGVO, VN Dekret 13/2023/NĐ-CP, Dekret 91/2020/NĐ-CP) steht aus.
 
@@ -31,7 +37,9 @@ paths:
   /api/contact-groups:
     get:
       tags: [contacts]
-      summary: Kontaktgruppen mit Mitgliederzahl und Zahl der Mitglieder, die Newsletter erhalten dürfen. Recht `contacts.read`.
+      summary: |
+        Kontaktgruppen mit Mitgliederzahl. `marketing_allowed_count` ist in der Liste immer `null` (teuer: Einwilligung und
+        Sperrliste je Mitglied); die Zahl liefert nur `GET /api/contact-groups/{group_id}`. Recht `contacts.read`.
       parameters:
         - { in: query, name: q, schema: { type: string, maxLength: 80 }, description: Suche im Namen }
         - { $ref: "#/components/parameters/limit" }
@@ -144,13 +152,15 @@ paths:
       summary: |
         Einwilligung mit Nachweis erfassen (z. B. unterschriebenes Formular, Anmeldeformular mit Beleg, nachweisbarer Altbestand).
         Nur `status: granted`, Methode `form` oder `imported_evidence`; `text_version` und `note` sind Pflicht.
-        `obtained_at` = Zeitpunkt der Einwilligung (Standard: jetzt, nicht in der Zukunft). Recht `contacts.consent`.
+        `obtained_at` = Zeitpunkt der Einwilligung (Standard: jetzt; bis 5 Minuten in der Zukunft wird auf jetzt gekürzt,
+        mehr ist 422). Nach einer Abmeldung (Link/One-Click) nicht zulässig: dann nur Double-Opt-in. Recht `contacts.consent`.
       requestBody:
         content: { application/json: { schema: { $ref: "#/components/schemas/ContactsConsentInput" } } }
       responses:
         "201": { content: { application/json: { schema: { $ref: "#/components/schemas/ContactsConsentView" } } } }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "`requires_double_opt_in`: die Person hat sich abgemeldet; nur ein neuer Double-Opt-in hebt das auf" }
         "422": { $ref: "#/components/responses/Invalid" }
   /api/contacts/{contact_id}/consents/withdraw:
     parameters: [ { $ref: "#/components/parameters/contact_id" } ]
@@ -194,7 +204,7 @@ paths:
                   locale: { type: string, enum: [en, de, vi] }
         "403": { description: "`forbidden`, `sending_locked` (Versand gesperrt oder kein bestätigter Absender)" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { description: "`suppressed` (details.reason) oder `consent_already_granted`" }
+        "409": { description: "`suppressed` (details.reason; eine Abmeldesperre `unsubscribed` blockiert nicht) oder `consent_already_granted`" }
         "422": { description: "`invalid` oder `send_blocked` mit blockers[recipient_not_allowed_in_test_mode]" }
         "429": { description: "`rate_limited`: für diesen Kontakt wurde vor weniger als 10 Minuten angefragt" }
 
@@ -227,7 +237,9 @@ paths:
       tags: [contacts]
       summary: |
         Kontakt vergessen: löscht Kontakt, Einwilligungen und Gruppenzugehörigkeiten und ersetzt die Adresse im Versand- und
-        Eingangsverlauf durch `deleted@invalid`. Eine bestehende Sperre (nur Hash) bleibt. Nicht umkehrbar.
+        Eingangsverlauf durch `deleted@invalid`. Noch nicht vergebene Versandjobs an die Adresse (geplante Nachrichten,
+        Kampagnen) werden abgebrochen und ihr Limit freigegeben (`anonymised.cancelled_jobs`). Eine bestehende Sperre
+        (nur Hash) bleibt. Nicht umkehrbar.
         Bestätigung: `confirm_email` muss der Adresse des Kontakts entsprechen. `suppress: true` sperrt die Adresse vorher dauerhaft
         (verhindert erneutes Anschreiben nach Neuimport). Recht `contacts.delete`. Protokolliert (ohne Adresse).
       requestBody:
@@ -290,8 +302,9 @@ paths:
       tags: [contacts]
       summary: |
         Sperre aufheben – nur reason `manual` oder `unsubscribed`, nur mit `confirm: true`. Beschwerden und harte Bounces
-        nie (409). Eine aufgehobene Abmeldung erlaubt noch keinen Newsletter; dafür braucht es eine neue Einwilligung.
-        Recht `suppressions.manage`.
+        nie (409). Eine Abmeldung (`unsubscribed`) nur, wenn die Person danach per Double-Opt-in bestätigt hat (sonst 409
+        `requires_double_opt_in`; die Bestätigung hebt die Sperre ohnehin selbst auf). Recht `suppressions.manage`.
+        Protokolliert ohne Adresse und ohne Hash.
       requestBody:
         content:
           application/json:
@@ -306,7 +319,7 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { type: object, properties: { removed: { type: boolean } } } } } }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { description: "`suppression_not_removable` (details.reason)" }
+        "409": { description: "`suppression_not_removable` (details.reason) oder `requires_double_opt_in`" }
         "422": { $ref: "#/components/responses/Invalid" }
   /api/suppressions/import:
     post:
@@ -337,7 +350,7 @@ components:
     ContactsGroupId: { in: path, name: group_id, required: true, schema: { type: string, format: uuid } }
   schemas:
     ContactsConsentStatus: { type: string, enum: [none, pending, granted, withdrawn] }
-    ContactsConsentMethod: { type: string, enum: [double_opt_in, form, imported_evidence, unsubscribe, manual_withdrawal] }
+    ContactsConsentMethod: { type: string, enum: [double_opt_in, form, imported_evidence, unsubscribe, manual_withdrawal, address_changed], description: "address_changed: Widerruf durch den Server, weil sich die Adresse des Kontakts geändert hat" }
     ContactsSuppressionReason: { type: string, enum: [hard_bounce, complaint, unsubscribed, manual] }
     ContactsSuppressionScope: { type: string, enum: [all, marketing], default: all }
     ContactsIdList:
@@ -357,7 +370,7 @@ components:
         name: { type: string }
         description: { type: [string, "null"] }
         member_count: { type: integer }
-        marketing_allowed_count: { type: integer, description: "Mitglieder mit Einwilligung und ohne Sperre (Newsletter-Empfänger)" }
+        marketing_allowed_count: { type: [integer, "null"], description: "Mitglieder mit Einwilligung und ohne Sperre (Newsletter-Empfänger); nur in GET /api/contact-groups/{group_id}, sonst null" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     ContactsGroupPage:
@@ -463,9 +476,11 @@ components:
               items:
                 type: object
                 properties:
-                  message_id: { type: string, format: uuid }
+                  message_id: { type: [string, "null"], format: uuid, description: "null bei Kampagnen" }
+                  campaign_id: { type: [string, "null"], format: uuid }
+                  campaign_name: { type: [string, "null"] }
                   subject: { type: string }
-                  mode: { type: string, enum: [conversation, individual] }
+                  mode: { type: [string, "null"], enum: [conversation, individual, null], description: "null bei Kampagnen" }
                   classification: { type: [string, "null"], enum: [regular, marketing, null] }
                   message_state: { type: string }
                   role: { type: string, enum: [to, cc, bcc, individual] }

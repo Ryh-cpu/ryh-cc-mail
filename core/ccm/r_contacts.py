@@ -47,6 +47,19 @@ def _h(org_id: str, email_norm: str) -> bytes:
     return hashlib.sha256(f"{org_id}:{email_norm}".encode()).digest()
 
 
+def _unsubscribed(cur, org_id: str, k: dict) -> bool:
+    """Hat sich die Person abgemeldet (Abmeldesperre oder Widerruf per Abmeldelink nach dem letzten Double-Opt-in)?
+    Dann ist nur ein neuer Double-Opt-in zulässig, keine manuell erfasste Einwilligung."""
+    cur.execute("""SELECT EXISTS (SELECT 1 FROM ccm.suppressions WHERE email_hash = %s AND reason = 'unsubscribed')
+                       OR EXISTS (SELECT 1 FROM ccm.consents w WHERE w.contact_id = %s AND w.purpose = 'marketing'
+                                     AND w.status = 'withdrawn' AND w.method = 'unsubscribe'
+                                     AND w.at > coalesce((SELECT max(d.at) FROM ccm.consents d WHERE d.contact_id = w.contact_id
+                                                            AND d.purpose = 'marketing' AND d.status = 'granted'
+                                                            AND d.method = 'double_opt_in'), '-infinity')) AS u""",
+                (_h(org_id, k["email_norm"]), k["contact_id"]))
+    return cur.fetchone()["u"]
+
+
 def _str(d: dict, f: str, mn: int, mx: int, required: bool, errs: dict) -> str | None:
     v = d.get(f)
     if v is None or (isinstance(v, str) and not v.strip()):
@@ -89,10 +102,13 @@ def _ip(req: Request) -> str | None:
 
 
 # ================================================================= Kontaktgruppen
+# marketing_allowed_count ist teuer (Einwilligung + Sperrliste je Mitglied): nur in GET /api/contact-groups/{id}, sonst null
 GROUP_SELECT = """SELECT g.group_id, g.name, g.description, g.created_at, g.updated_at,
        (SELECT count(*) FROM ccm.contact_group_members m WHERE m.group_id = g.group_id) AS member_count,
-       (SELECT count(*) FROM ccm.marketing_audience(%s, ARRAY[g.group_id], NULL::text[])) AS marketing_allowed_count
+       {mac} AS marketing_allowed_count
   FROM ccm.contact_groups g"""
+GROUP_MAC = "(SELECT count(*) FROM ccm.marketing_audience(%s, ARRAY[g.group_id], NULL::text[]))"
+GROUP_SELECT_LIST = GROUP_SELECT.format(mac="NULL::bigint")
 
 
 def _group_input(d: dict, partial: bool) -> dict:
@@ -106,8 +122,11 @@ def _group_input(d: dict, partial: bool) -> dict:
     return out
 
 
-def _group(cur, org_id: str, group_id) -> dict:
-    cur.execute(GROUP_SELECT + " WHERE g.group_id = %s", (org_id, group_id))
+def _group(cur, org_id: str, group_id, counts: bool = False) -> dict:
+    if counts:
+        cur.execute(GROUP_SELECT.format(mac=GROUP_MAC) + " WHERE g.group_id = %s", (org_id, group_id))
+    else:
+        cur.execute(GROUP_SELECT_LIST + " WHERE g.group_id = %s", (group_id,))
     g = cur.fetchone()
     if not g:
         raise Fail(404, "not_found")
@@ -119,7 +138,7 @@ def groups_list(req: Request, q: str = "", limit: int = 50, cursor: str | None =
     c = ctx(req)
     need(c, "contacts.read")
     cur_ = dec_cursor(cursor)
-    where, args = ["TRUE"], [c["org_id"]]
+    where, args = ["TRUE"], []
     if q:
         where.append("lower(g.name) LIKE %s")
         args.append("%" + q.lower().replace("%", "").replace("_", "")[:80] + "%")
@@ -128,7 +147,7 @@ def groups_list(req: Request, q: str = "", limit: int = 50, cursor: str | None =
         args += list(cur_)
     n = lim(limit)
     with db.tenant(c["org_id"]) as cur:
-        cur.execute(f"{GROUP_SELECT} WHERE {' AND '.join(where)} ORDER BY g.created_at DESC, g.group_id DESC LIMIT %s", args + [n + 1])
+        cur.execute(f"{GROUP_SELECT_LIST} WHERE {' AND '.join(where)} ORDER BY g.created_at DESC, g.group_id DESC LIMIT %s", args + [n + 1])
         rows = cur.fetchall()
     more = len(rows) > n
     rows = rows[:n]
@@ -157,7 +176,7 @@ def groups_get(req: Request, group_id: uuid.UUID):
     c = ctx(req)
     need(c, "contacts.read")
     with db.tenant(c["org_id"]) as cur:
-        return _group(cur, c["org_id"], group_id)
+        return _group(cur, c["org_id"], group_id, counts=True)
 
 
 @router.patch("/api/contact-groups/{group_id}")
@@ -404,12 +423,18 @@ def consents_record(req: Request, contact_id: uuid.UUID, raw: bytes = Depends(ra
                 at = at.replace(tzinfo=timezone.utc)
             if at > datetime.now(timezone.utc) + timedelta(minutes=5) or at.year < 2000:
                 errs["obtained_at"] = "invalid"
+            # Uhrabweichung (bis 5 Minuten) tolerieren, aber nie in der Zukunft speichern: sonst „überholt“ die Einwilligung
+            # einen späteren Widerruf (Status = jüngster Eintrag)
+            at = min(at, datetime.now(timezone.utc))
         except ValueError:
             errs["obtained_at"] = "invalid"
     if errs:
         raise Fail(422, "invalid", {"fields": errs})
     with db.tenant(c["org_id"]) as cur:
         k = _contact(cur, contact_id)
+        # Nach einer Abmeldung nur per Double-Opt-in wieder anmelden (Trigger ccm.consents_guard prüft ebenso)
+        if _unsubscribed(cur, c["org_id"], k):
+            raise Fail(409, "requires_double_opt_in")
         evidence = {"note": note, "evidence_ref": ref, "recorded_by": str(c["user_id"]),
                     "recorded_at": datetime.now(timezone.utc).isoformat(), "obtained_at": at.isoformat()}
         cur.execute("""INSERT INTO ccm.consents(org_id, contact_id, purpose, status, at, method, text_version, evidence)
@@ -470,7 +495,10 @@ def consents_doi(req: Request, contact_id: uuid.UUID, raw: bytes = Depends(raw_b
             cur.execute("SELECT 1 FROM ccm.test_recipients WHERE email_norm = %s", (k["email_norm"],))
             if not cur.fetchone():
                 raise Fail(422, "send_blocked", {"blockers": [{"code": "recipient_not_allowed_in_test_mode", "count": 1}]})
-        cur.execute("SELECT reason FROM ccm.suppressions WHERE email_hash = %s LIMIT 1", (_h(org, k["email_norm"]),))
+        # Abmeldung (reason 'unsubscribed') blockiert die Bestätigungsanfrage nicht: nur so kann sich jemand wieder anmelden.
+        # Bestätigt die Person, hebt ccm.doi_confirm die Abmeldesperre auf.
+        cur.execute("SELECT reason FROM ccm.suppressions WHERE email_hash = %s AND reason <> 'unsubscribed' LIMIT 1",
+                    (_h(org, k["email_norm"]),))
         s = cur.fetchone()
         if s:
             raise Fail(409, "suppressed", {"reason": s["reason"]})
@@ -509,15 +537,23 @@ def contact_activity(req: Request, contact_id: uuid.UUID, limit: int = 50, curso
         k = _contact(cur, contact_id)
         where, args = ["(r.contact_id = %s OR r.email_norm = %s)"], [contact_id, k["email_norm"]]
         if cur_:
-            where.append("(r.updated_at, r.message_id) < (%s, %s::uuid)")
+            where.append("(r.updated_at, r.job_id) < (%s, %s::uuid)")
             args += list(cur_)
-        cur.execute(f"""SELECT r.message_id, m.subject, m.mode, m.classification, m.state AS message_state, r.role, r.status, r.detail,
-                               m.queued_at, r.updated_at
-                          FROM ccm.message_recipients r JOIN ccm.messages m USING (message_id)
-                         WHERE {' AND '.join(where)} ORDER BY r.updated_at DESC, r.message_id DESC LIMIT %s""", args + [n + 1])
+        # Kampagnenempfänger haben keine message_id (nur campaign_id): LEFT JOIN auf beide
+        cur.execute(f"""SELECT r.message_id, r.campaign_id, coalesce(m.subject, ca.subject) AS subject, m.mode,
+                               CASE WHEN r.campaign_id IS NOT NULL THEN 'marketing' ELSE m.classification END AS classification,
+                               coalesce(m.state, ca.status) AS message_state, ca.name AS campaign_name, r.role, r.status, r.detail,
+                               coalesce(m.queued_at, ca.started_at) AS queued_at, r.updated_at, r.job_id
+                          FROM ccm.message_recipients r LEFT JOIN ccm.messages m ON m.message_id = r.message_id
+                          LEFT JOIN ccm.campaigns ca ON ca.campaign_id = r.campaign_id
+                         WHERE {' AND '.join(where)} ORDER BY r.updated_at DESC, r.job_id DESC LIMIT %s""", args + [n + 1])
         rows = cur.fetchall()
         more = len(rows) > n
         rows = rows[:n]
+        last = rows[-1] if rows else None
+        last_job = last["job_id"] if last else None     # Cursor: (updated_at, job_id), eindeutig auch ohne message_id
+        for r in rows:
+            r.pop("job_id")
         cur.execute("""SELECT count(*) FILTER (WHERE status = 'delivered') AS delivered, count(*) FILTER (WHERE status IN ('bounced','failed')) AS failed,
                               count(*) FILTER (WHERE status = 'complained') AS complained, count(*) AS total
                          FROM ccm.message_recipients WHERE contact_id = %s OR email_norm = %s""", (contact_id, k["email_norm"]))
@@ -532,7 +568,7 @@ def contact_activity(req: Request, contact_id: uuid.UUID, limit: int = 50, curso
         out = _contact_out(cur, [k], c["org_id"])[0]
     consent.pop("items")
     return {"contact": out, "groups": groups, "consent": consent, "stats": stats, "inbound": inbound,
-            "messages": {"items": rows, "next_cursor": enc_cursor(rows[-1]["updated_at"], rows[-1]["message_id"]) if more else None}}
+            "messages": {"items": rows, "next_cursor": enc_cursor(last["updated_at"], last_job) if more else None}}
 
 
 @router.get("/api/contacts/{contact_id}/data-export")
@@ -553,9 +589,13 @@ def contact_data_export(req: Request, contact_id: uuid.UUID):
         groups = cur.fetchall()
         cur.execute("SELECT reason, scope, at FROM ccm.suppressions WHERE email_hash = %s", (_h(org, k["email_norm"]),))
         sup = cur.fetchall()
-        cur.execute("""SELECT r.message_id, m.subject, m.mode, m.classification, r.email, r.role, r.status, r.detail, m.queued_at, r.updated_at
-                         FROM ccm.message_recipients r JOIN ccm.messages m USING (message_id)
-                        WHERE r.contact_id = %s OR r.email_norm = %s ORDER BY r.updated_at""", (contact_id, k["email_norm"]))
+        cur.execute("""SELECT r.message_id, r.campaign_id, coalesce(m.subject, ca.subject) AS subject, m.mode,
+                              CASE WHEN r.campaign_id IS NOT NULL THEN 'marketing' ELSE m.classification END AS classification,
+                              ca.name AS campaign_name, r.email, r.role, r.status, r.detail,
+                              coalesce(m.queued_at, ca.started_at) AS queued_at, r.updated_at
+                         FROM ccm.message_recipients r LEFT JOIN ccm.messages m ON m.message_id = r.message_id
+                         LEFT JOIN ccm.campaigns ca ON ca.campaign_id = r.campaign_id
+                        WHERE r.contact_id = %s OR r.email_norm = %s ORDER BY r.updated_at, r.job_id""", (contact_id, k["email_norm"]))
         messages = cur.fetchall()
         cur.execute("""SELECT inbound_id, subject, from_email, from_name, received_at FROM ccm.inbound_messages
                         WHERE lower(from_email) = %s ORDER BY received_at""", (k["email_norm"],))
@@ -676,7 +716,8 @@ def suppressions_add(req: Request, raw: bytes = Depends(raw_body)):
                        ON CONFLICT DO NOTHING RETURNING 1""", (c["org_id"], h, scope))
         created = cur.fetchone() is not None
         if created:
-            audit(cur, c, "suppression.added", "suppression", h.hex()[:12], {"scope": scope, "reason": "manual"}, req)
+            # kein Hash-Präfix im Protokoll: wäre über bekannte Adressen rückrechenbar
+            audit(cur, c, "suppression.added", "suppression", None, {"scope": scope, "reason": "manual"}, req)
         cur.execute(f"{SUP_SELECT} WHERE s.email_hash = %s AND s.scope = %s", (h, scope))
         item = _sup_item(cur.fetchone())
     return JSONResponse(jsonable_encoder({"created": created, "item": item}), status_code=201 if created else 200)
@@ -711,8 +752,12 @@ def suppressions_remove(req: Request, raw: bytes = Depends(raw_body)):
             raise Fail(404, "not_found")
         if r["reason"] not in ("manual", "unsubscribed"):
             raise Fail(409, "suppression_not_removable", {"reason": r["reason"]})
-        cur.execute("DELETE FROM ccm.suppressions WHERE email_hash = %s AND scope = %s", (h, scope))
-        audit(cur, c, "suppression.removed", "suppression", h.hex()[:12], {"scope": scope, "reason": r["reason"]}, req)
+        # Eine Abmeldung hebt nur die Person selbst auf: per bestätigtem Double-Opt-in nach der Abmeldung
+        # (ccm.doi_confirm entfernt die Sperre dann selbst). Die Richtlinie app_delete_rules erzwingt das ebenso.
+        cur.execute("DELETE FROM ccm.suppressions WHERE email_hash = %s AND scope = %s RETURNING 1", (h, scope))
+        if not cur.fetchone():
+            raise Fail(409, "requires_double_opt_in")
+        audit(cur, c, "suppression.removed", "suppression", None, {"scope": scope, "reason": r["reason"]}, req)
     return {"removed": True}
 
 

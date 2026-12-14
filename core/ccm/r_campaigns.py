@@ -470,13 +470,25 @@ def campaigns_recipients(req: Request, campaign_id: uuid.UUID, status: str = "",
 
 
 # ---------------------------------------------------------------- Statistik
+# Auswertungen sind teuer: je Benutzer begrenzt (60/h) und je Abfrage höchstens 5 s (sonst 503 stats_timeout)
+def _stats(cur, sql: str, args: tuple):
+    cur.execute("SET LOCAL statement_timeout = '5s'")
+    try:
+        cur.execute(sql, args)
+    except psycopg.errors.QueryCanceled:
+        raise Fail(503, "stats_timeout") from None
+    r = cur.fetchone()["r"]
+    cur.execute("SET LOCAL statement_timeout = 0")
+    return r
+
+
 @router.get("/api/campaigns/{campaign_id}/stats")
 def campaigns_stats(req: Request, campaign_id: uuid.UUID, tz: str = DEFAULT_TZ):
     c = ctx(req)
     need(c, "campaigns.read")
+    LIMIT.check(f"stats:{c['user_id']}", 60, 3600)
     with _tenant(c["org_id"]) as cur:
-        cur.execute("SELECT ccm.campaign_stats(%s,%s,%s) AS r", (c["org_id"], campaign_id, tz[:64]))
-        return cur.fetchone()["r"]
+        return _stats(cur, "SELECT ccm.campaign_stats(%s,%s,%s) AS r", (c["org_id"], campaign_id, tz[:64]))
 
 
 @router.get("/api/stats/overview")
@@ -490,9 +502,9 @@ def stats_overview(req: Request, tz: str = DEFAULT_TZ):
         d_from = date.fromisoformat(qp.get("from") or (d_to - timedelta(days=29)).isoformat())
     except ValueError:
         raise Fail(422, "invalid", {"fields": {"from": "invalid"}}) from None
+    LIMIT.check(f"stats:{c['user_id']}", 60, 3600)
     with _tenant(c["org_id"]) as cur:
-        cur.execute("SELECT ccm.org_stats(%s,%s,%s,%s) AS r", (c["org_id"], d_from, d_to, tz[:64]))
-        return cur.fetchone()["r"]
+        return _stats(cur, "SELECT ccm.org_stats(%s,%s,%s,%s) AS r", (c["org_id"], d_from, d_to, tz[:64]))
 
 
 # ---------------------------------------------------------------- Geplanter Versand regulärer Nachrichten

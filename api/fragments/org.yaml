@@ -23,6 +23,9 @@ info:
     4. Hatte die Identität bei der Anmeldung keine Mitgliedschaft, setzt der Server für 15 Minuten eine ausstehende
        Identität (Cookie `__Host-ccm-pending`). Dann nimmt `POST /api/invitations/{token}/accept` an und setzt die Sitzung.
        Fehlgeschlagene Anmeldung mit Einladung leitet auf `/invite/<token>?error=<code>` zurück.
+    Das Token steht bewusst in Pfad bzw. Query (`?invite=`): Es ist nur ein Annahme-Ausweis (7 Tage, einmal nutzbar, bindet
+    nur eine Identität mit bestätigter, gleicher E-Mail). Server und Proxy schreiben keine Zugriffsprotokolle (uvicorn
+    `--no-access-log`, Caddy ohne `log`); die Seiten setzen `Referrer-Policy: no-referrer`.
 
     Fehlercodes dieses Strangs
     | Code | Status | Bedeutung |
@@ -32,7 +35,7 @@ info:
     | `invite_not_open` | 409 | Einladung ist angenommen oder widerrufen |
     | `request_exists` | 409 | Es gibt schon einen offenen Antrag dieser Art |
     | `request_closed` | 409 | Antrag ist nicht mehr offen |
-    | `limit_reached` | 429 | Kontingent erschöpft; `details.kind` (`members`, …), `details.limit`, `details.used` |
+    | `limit_reached` | 429 | Kontingent erschöpft; `details` = `{kind, limit, used, adding, allowed}`. `kind`: `members` (Einladen, Reaktivieren), `contacts` (`POST /api/contacts`, Importübernahme: zählt nur neue Adressen), `storage_bytes` (`POST /api/attachments`) |
     | `invite_invalid`, `invite_used`, `invite_expired` | 410 | Einladung unbekannt/widerrufen, verbraucht, abgelaufen |
     | `invite_email_unverified` | 403 | E-Mail in Ryh Identity nicht bestätigt |
     | `invite_email_mismatch` | 403 | Angemeldet mit einer anderen E-Mail als eingeladen |
@@ -170,6 +173,7 @@ paths:
       summary: |
         Rolle ändern und/oder (de)aktivieren (Recht `org.members`). admin ändert keine owner und vergibt keine owner-Rolle.
         Der letzte aktive owner bleibt (`last_owner`). Deaktivieren beendet alle Sitzungen des Mitglieds in dieser Organisation.
+        Reaktivieren zählt gegen das Kontingent `members` (aktive Mitglieder + offene Einladungen).
         Liste der Mitglieder: `GET /api/org/members` (openapi.yaml).
       requestBody:
         content:
@@ -185,6 +189,7 @@ paths:
         "403": { $ref: "#/components/responses/OrgForbidden" }
         "404": { $ref: "#/components/responses/OrgNotFound" }
         "409": { description: "`last_owner`" }
+        "429": { description: "`limit_reached` mit `details.kind = members` (Reaktivierung über das Kontingent)" }
     delete:
       tags: [org]
       summary: Mitglied entfernen (gleiche Regeln; beendet Sitzungen). Das Ryh-Identity-Konto bleibt unberührt.
