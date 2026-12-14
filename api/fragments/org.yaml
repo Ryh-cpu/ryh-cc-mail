@@ -1,0 +1,511 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment Organisation
+  version: 1.0.0-org
+  description: |
+    Strang Organisation: Einstellungen (Branding, Sprache inkl. de, Zeitzone, Impressum), Rollenmatrix, Einladungen über
+    Ryh Identity, Mitgliederverwaltung, Tarif und Kontingente, Monatsverbrauch, Änderungsanträge (Absender, Tarif,
+    Löschung), Datenexport, eigene Sitzungen.
+
+    Ergänzt `api/openapi.yaml` (gleiche Grundregeln: Cookie-Sitzung `__Host-ccm`, `X-CCM-Request: 1` bei jedem
+    schreibenden Aufruf, Fehler `{ error, details? }`, Mandant nur aus der Sitzung).
+    Schema `Locale` erweitert sich auf `en | de | vi` (siehe `OrgLocale`); `PATCH /api/me/preferences` und
+    `PATCH /api/org` akzeptieren `de` nach Einspielen von `docs/patches/app-invite.patch`.
+
+    Einladungsablauf
+    1. owner/admin legt an: `POST /api/org/invitations` → Antwort enthält `invite_url`
+       (`https://ccmail.beryh.com/auth/login?invite=<token>`) und `landing_url` (`/invite/<token>`). Das Token wird nur
+       einmal ausgegeben (nur sein Hash ist gespeichert); `renew` erzeugt ein neues. Zustellung: Link teilen (`delivery: share_link`).
+    2. Landeseite `/invite/:token` liest `GET /api/invitations/{token}` (öffentlich) und führt zu `login_url`.
+    3. Nach der Anmeldung bindet der Server die Identität (issuer + subject), wenn: Einladung offen und nicht abgelaufen,
+       `email_verified = true` und E-Mail gleich der eingeladenen (ohne Groß/Klein), und – falls der Organisation eine
+       Zitadel-Organisation zugeordnet ist – `urn:zitadel:iam:user:resourceowner:id` gleich dieser.
+    4. Hatte die Identität bei der Anmeldung keine Mitgliedschaft, setzt der Server für 15 Minuten eine ausstehende
+       Identität (Cookie `__Host-ccm-pending`). Dann nimmt `POST /api/invitations/{token}/accept` an und setzt die Sitzung.
+       Fehlgeschlagene Anmeldung mit Einladung leitet auf `/invite/<token>?error=<code>` zurück.
+
+    Fehlercodes dieses Strangs
+    | Code | Status | Bedeutung |
+    |---|---|---|
+    | `last_owner` | 409 | Letzter aktiver owner kann nicht herabgestuft, deaktiviert oder entfernt werden |
+    | `invite_exists` | 409 | Für diese Adresse gibt es schon eine offene Einladung (→ renew) |
+    | `invite_not_open` | 409 | Einladung ist angenommen oder widerrufen |
+    | `request_exists` | 409 | Es gibt schon einen offenen Antrag dieser Art |
+    | `request_closed` | 409 | Antrag ist nicht mehr offen |
+    | `limit_reached` | 429 | Kontingent erschöpft; `details.kind` (`members`, …), `details.limit`, `details.used` |
+    | `invite_invalid`, `invite_used`, `invite_expired` | 410 | Einladung unbekannt/widerrufen, verbraucht, abgelaufen |
+    | `invite_email_unverified` | 403 | E-Mail in Ryh Identity nicht bestätigt |
+    | `invite_email_mismatch` | 403 | Angemeldet mit einer anderen E-Mail als eingeladen |
+    | `invite_org_mismatch` | 403 | Konto gehört nicht zur Ryh-Identity-Organisation der Organisation |
+    | `account_disabled` | 403 | Konto gesperrt |
+    | `forbidden` | 403 | auch `details.reason = admin_cannot_manage_owner` |
+paths:
+  /api/invitations/{token}:
+    parameters: [ { $ref: "#/components/parameters/OrgInviteToken" } ]
+    get:
+      tags: [org]
+      security: []
+      summary: Öffentliche Angaben zur Einladung (Landeseite). Unbekanntes oder ungültiges Token → 404.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/OrgInvitationPublic" } } } }
+        "404": { $ref: "#/components/responses/OrgNotFound" }
+  /api/invitations/{token}/accept:
+    parameters: [ { $ref: "#/components/parameters/OrgInviteToken" } ]
+    post:
+      tags: [org]
+      security: []
+      summary: |
+        Einladung mit der ausstehenden Identität (Cookie `__Host-ccm-pending`) annehmen. Erfolg setzt die Sitzung
+        (`__Host-ccm`) in der einladenden Organisation. Ohne ausstehende Identität 401 mit `details.login_url`.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, org_id, role]
+                properties:
+                  ok: { type: boolean, const: true }
+                  org_id: { type: string }
+                  role: { $ref: "#/components/schemas/OrgRole" }
+        "401": { description: "`unauthenticated`, `details.login_url` = `/auth/login?invite=<token>`" }
+        "403": { description: "`invite_email_unverified`, `invite_email_mismatch`, `invite_org_mismatch`, `account_disabled`" }
+        "410": { description: "`invite_invalid`, `invite_used`, `invite_expired`" }
+        "429": { description: "`limit_reached` (Mitgliederzahl des Tarifs) oder `rate_limited`" }
+
+  /api/org/settings:
+    get:
+      tags: [org]
+      summary: Alle Einstellungen der Organisation (lesen für alle Mitglieder).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/OrgSettings" } } } }
+    patch:
+      tags: [org]
+      summary: Einstellungen ändern (Recht `org.settings`). Nur gesendete Felder ändern sich; `null`/leer löscht optionale Felder.
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/OrgSettingsPatch" } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/OrgSettings" } } } }
+        "422": { description: "`invalid`, Feldfehler in `details.fields` (`invalid` | `required`)" }
+  /api/org/roles:
+    get:
+      tags: [org]
+      summary: Rollenmatrix (nur lesen, alle Mitglieder). Rollen sind fest; Anzeige-Namen liefert die Oberfläche.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, permissions, my_role]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        role: { $ref: "#/components/schemas/OrgRole" }
+                        permissions: { type: array, items: { type: string } }
+                  permissions: { type: array, items: { type: string }, description: "alle bekannten Rechte, sortiert" }
+                  my_role: { $ref: "#/components/schemas/OrgRole" }
+
+  /api/org/invitations:
+    get:
+      tags: [org]
+      summary: Einladungen (Recht `org.members`), neueste zuerst, max. 200.
+      parameters:
+        - { in: query, name: status, schema: { type: string, enum: [pending, accepted, revoked, expired] } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/OrgInvitation" } }
+                  next_cursor: { type: "null" }
+    post:
+      tags: [org]
+      summary: |
+        Einladen (Recht `org.members`). admin darf keine owner einladen. Prüft das Kontingent `members`
+        (aktive Mitglieder + offene Einladungen). Der Link erscheint nur in dieser Antwort.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                role: { $ref: "#/components/schemas/OrgRole" }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/OrgInvitationCreated" } } } }
+        "403": { $ref: "#/components/responses/OrgForbidden" }
+        "409": { description: "`invite_exists`" }
+        "422": { description: "`invalid` (email, role)" }
+        "429": { description: "`limit_reached` mit `details.kind = members`" }
+  /api/org/invitations/{invitation_id}/renew:
+    parameters: [ { $ref: "#/components/parameters/OrgInvitationId" } ]
+    post:
+      tags: [org]
+      summary: Neues Token und neue Frist (7 Tage) für eine offene oder abgelaufene Einladung. Altes Token wird ungültig.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/OrgInvitationCreated" } } } }
+        "404": { $ref: "#/components/responses/OrgNotFound" }
+        "409": { description: "`invite_not_open`, `invite_exists`" }
+  /api/org/invitations/{invitation_id}:
+    parameters: [ { $ref: "#/components/parameters/OrgInvitationId" } ]
+    delete:
+      tags: [org]
+      summary: Einladung widerrufen.
+      responses:
+        "204": { description: widerrufen }
+        "404": { $ref: "#/components/responses/OrgNotFound" }
+        "409": { description: "`invite_not_open`" }
+
+  /api/org/members/{user_id}:
+    parameters: [ { $ref: "#/components/parameters/OrgUserId" } ]
+    patch:
+      tags: [org]
+      summary: |
+        Rolle ändern und/oder (de)aktivieren (Recht `org.members`). admin ändert keine owner und vergibt keine owner-Rolle.
+        Der letzte aktive owner bleibt (`last_owner`). Deaktivieren beendet alle Sitzungen des Mitglieds in dieser Organisation.
+        Liste der Mitglieder: `GET /api/org/members` (openapi.yaml).
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                role: { $ref: "#/components/schemas/OrgRole" }
+                status: { type: string, enum: [active, disabled] }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/OrgMember" } } } }
+        "403": { $ref: "#/components/responses/OrgForbidden" }
+        "404": { $ref: "#/components/responses/OrgNotFound" }
+        "409": { description: "`last_owner`" }
+    delete:
+      tags: [org]
+      summary: Mitglied entfernen (gleiche Regeln; beendet Sitzungen). Das Ryh-Identity-Konto bleibt unberührt.
+      responses:
+        "204": { description: entfernt }
+        "403": { $ref: "#/components/responses/OrgForbidden" }
+        "404": { $ref: "#/components/responses/OrgNotFound" }
+        "409": { description: "`last_owner`" }
+  /api/org/members/{user_id}/sessions/revoke:
+    parameters: [ { $ref: "#/components/parameters/OrgUserId" } ]
+    post:
+      tags: [org]
+      summary: Alle Sitzungen des Mitglieds in dieser Organisation beenden (Recht `org.members`; admin nicht für owner).
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { revoked: { type: integer } } } } } }
+
+  /api/org/plan:
+    get:
+      tags: [org]
+      summary: Tarif und Kontingente (Recht `usage.read`). `limit = null` heißt unbegrenzt.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/OrgPlan" } } } }
+  /api/org/usage/monthly:
+    get:
+      tags: [org]
+      summary: Verbrauch je Monat (UTC), neuester zuerst, inkl. laufendem Monat (Recht `usage.read`).
+      parameters:
+        - { in: query, name: months, schema: { type: integer, minimum: 1, maximum: 24, default: 12 } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/OrgUsageMonth" } }
+                  next_cursor: { type: "null" }
+
+  /api/org/change-requests:
+    get:
+      tags: [org]
+      summary: Anträge an den Betreiber (Recht `org.settings`), neueste zuerst.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/OrgChangeRequest" } }
+                  next_cursor: { type: "null" }
+    post:
+      tags: [org]
+      summary: |
+        Antrag stellen (Recht `org.settings`): Absenderänderung (`sender_change`: from_name, reply_to, note) oder
+        Tarifwechsel (`plan_change`: plan_id). Der Betreiber prüft und übernimmt (`deploy/ops/change-requests.sh`).
+        Je Art nur ein offener Antrag.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [kind, payload]
+                  properties:
+                    kind: { const: sender_change }
+                    payload:
+                      type: object
+                      minProperties: 1
+                      properties:
+                        from_name: { type: string, minLength: 1, maxLength: 80, description: "ohne < > \" und Zeilenumbruch" }
+                        reply_to: { type: string, format: email, description: "leer = Reply-To entfernen" }
+                        note: { type: string, maxLength: 500 }
+                - type: object
+                  required: [kind, payload]
+                  properties:
+                    kind: { const: plan_change }
+                    payload: { type: object, required: [plan_id], properties: { plan_id: { type: string } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/OrgChangeRequest" } } } }
+        "409": { description: "`request_exists`" }
+        "422": { description: "`invalid`" }
+  /api/org/change-requests/{request_id}:
+    parameters: [ { in: path, name: request_id, required: true, schema: { type: string, format: uuid } } ]
+    delete:
+      tags: [org]
+      summary: Offenen Antrag zurückziehen (Löschantrag nur durch owner).
+      responses:
+        "204": { description: zurückgezogen }
+        "404": { $ref: "#/components/responses/OrgNotFound" }
+        "409": { description: "`request_closed`" }
+  /api/org/deletion-request:
+    post:
+      tags: [org]
+      summary: |
+        Löschung der Organisation beantragen (nur owner, Recht `org.delete`). Zur Bestätigung die eigene `org_id` senden.
+        Der Betreiber beendet die Organisation; die Daten werden nach der Aufbewahrungsfrist gelöscht. Vorher Export empfohlen.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm_org_id]
+              properties:
+                confirm_org_id: { type: string }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/OrgChangeRequest" } } } }
+        "403": { $ref: "#/components/responses/OrgForbidden" }
+        "409": { description: "`request_exists`" }
+        "422": { description: "`invalid` (`confirm_org_id: mismatch`)" }
+  /api/org/export:
+    get:
+      tags: [org]
+      summary: |
+        Datenexport der Organisation als JSON-Datei (nur owner, Recht `org.export`, max. 10 je Stunde, protokolliert):
+        Einstellungen, Limits, Absender, Mitglieder, Einladungen, Anzahl Kontakte/Gruppen, Verbrauch 24 Monate, Anträge.
+        Kontakte selbst exportiert der Strang Kontakte.
+      responses:
+        "200":
+          headers: { Content-Disposition: { schema: { type: string }, description: "attachment; filename=\"ryhcc-mail-<org>-export.json\"" } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/OrgExport" } } }
+
+  /api/me/sessions:
+    get:
+      tags: [me]
+      summary: Eigene aktive Sitzungen (alle Organisationen).
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/OrgSession" } }
+                  next_cursor: { type: "null" }
+  /api/me/sessions/{session_id}:
+    parameters: [ { in: path, name: session_id, required: true, schema: { type: string, pattern: "^[0-9a-f]{32}$" } } ]
+    delete:
+      tags: [me]
+      summary: Eine andere eigene Sitzung beenden (die aktuelle → `POST /auth/logout`).
+      responses:
+        "204": { description: beendet }
+        "404": { $ref: "#/components/responses/OrgNotFound" }
+  /api/me/sessions/revoke-others:
+    post:
+      tags: [me]
+      summary: Alle anderen eigenen Sitzungen beenden.
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { revoked: { type: integer } } } } } }
+
+components:
+  parameters:
+    OrgInviteToken: { in: path, name: token, required: true, schema: { type: string, pattern: "^[A-Za-z0-9_-]{32,128}$" } }
+    OrgInvitationId: { in: path, name: invitation_id, required: true, schema: { type: string, format: uuid } }
+    OrgUserId: { in: path, name: user_id, required: true, schema: { type: string, format: uuid } }
+  responses:
+    OrgForbidden: { description: "`forbidden` (ggf. `details.reason = admin_cannot_manage_owner`)" }
+    OrgNotFound: { description: "`not_found` (auch für Daten fremder Organisationen)" }
+  schemas:
+    OrgRole: { type: string, enum: [owner, admin, sender, viewer] }
+    OrgLocale: { type: string, enum: [en, de, vi] }
+    OrgInvitationPublic:
+      type: object
+      required: [org, role, state, expired, expires_at, email_hint, login_url, pending_identity]
+      properties:
+        org:
+          type: object
+          properties:
+            display_name: { type: string }
+            logo_url: { type: [string, "null"] }
+            primary_color: { type: string }
+            default_locale: { $ref: "#/components/schemas/OrgLocale" }
+        role: { $ref: "#/components/schemas/OrgRole" }
+        state: { type: string, enum: [valid, expired, used, revoked] }
+        expired: { type: boolean }
+        expires_at: { type: string, format: date-time }
+        email_hint: { type: string, description: "maskiert, z. B. l***@example.com" }
+        login_url: { type: string, description: "/auth/login?invite=<token>" }
+        pending_identity: { type: boolean, description: "Browser hat eine ausstehende Identität → direkt annehmen möglich" }
+    OrgInvitation:
+      type: object
+      properties:
+        invitation_id: { type: string, format: uuid }
+        email: { type: string }
+        role: { $ref: "#/components/schemas/OrgRole" }
+        status: { type: string, enum: [pending, accepted, revoked, expired] }
+        created_by: { type: [string, "null"], format: uuid }
+        created_by_label: { type: [string, "null"], description: "'operator' bei Einladung durch den Betreiber" }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        accepted_at: { type: [string, "null"], format: date-time }
+        revoked_at: { type: [string, "null"], format: date-time }
+    OrgInvitationCreated:
+      allOf:
+        - $ref: "#/components/schemas/OrgInvitation"
+        - type: object
+          required: [invite_url, landing_url, delivery]
+          properties:
+            invite_url: { type: string, description: "https://ccmail.beryh.com/auth/login?invite=<token> – nur jetzt sichtbar" }
+            landing_url: { type: string, description: "https://ccmail.beryh.com/invite/<token>" }
+            delivery: { type: string, enum: [share_link], description: "Der Link wird von der einladenden Person weitergegeben" }
+    OrgMember:
+      type: object
+      properties:
+        user_id: { type: string, format: uuid }
+        display_name: { type: string }
+        email: { type: [string, "null"] }
+        role: { $ref: "#/components/schemas/OrgRole" }
+        status: { type: string, enum: [active, disabled] }
+        last_login: { type: [string, "null"], format: date-time }
+        is_me: { type: boolean }
+    OrgSettings:
+      type: object
+      properties:
+        org_id: { type: string }
+        name: { type: string }
+        display_name: { type: string }
+        status: { type: string, enum: [onboarding, active, paused, ended] }
+        sending_mode: { type: string, enum: [locked, internal_only, live] }
+        marketing_enabled: { type: boolean }
+        primary_color: { type: string, pattern: "^#[0-9a-fA-F]{6}$" }
+        secondary_color: { type: [string, "null"], pattern: "^#[0-9a-fA-F]{6}$" }
+        default_locale: { $ref: "#/components/schemas/OrgLocale" }
+        timezone: { type: string, description: "IANA, Standard Asia/Ho_Chi_Minh" }
+        footer_text: { type: [string, "null"] }
+        legal_name: { type: [string, "null"] }
+        legal_address: { type: [string, "null"] }
+        legal_email: { type: [string, "null"] }
+        legal_website: { type: [string, "null"] }
+        legal_register: { type: [string, "null"] }
+        plan_id: { type: string }
+        identity_linked: { type: boolean, description: "Organisation ist einer Ryh-Identity-Organisation zugeordnet" }
+        logo_url: { type: [string, "null"] }
+        locales: { type: array, items: { $ref: "#/components/schemas/OrgLocale" } }
+    OrgSettingsPatch:
+      type: object
+      properties:
+        display_name: { type: string, minLength: 1, maxLength: 80 }
+        primary_color: { type: string, pattern: "^#[0-9a-fA-F]{6}$" }
+        secondary_color: { type: [string, "null"], pattern: "^#[0-9a-fA-F]{6}$" }
+        default_locale: { $ref: "#/components/schemas/OrgLocale" }
+        timezone: { type: string, maxLength: 64, description: "IANA-Name, z. B. Europe/Berlin; geprüft gegen die Zeitzonen der Datenbank" }
+        footer_text: { type: [string, "null"], maxLength: 1000 }
+        legal_name: { type: [string, "null"], maxLength: 200, description: einzeilig }
+        legal_address: { type: [string, "null"], maxLength: 500, description: mehrzeilig erlaubt }
+        legal_email: { type: [string, "null"], format: email }
+        legal_website: { type: [string, "null"], pattern: "^https://", maxLength: 200 }
+        legal_register: { type: [string, "null"], maxLength: 200, description: "Register/Steuernummer, einzeilig" }
+    OrgQuota:
+      type: object
+      properties:
+        limit: { type: [integer, "null"] }
+        used: { type: integer }
+    OrgPlan:
+      type: object
+      properties:
+        plan:
+          type: object
+          properties:
+            plan_id: { type: string }
+            name: { type: string }
+            monthly_cap: { type: integer }
+            max_members: { type: [integer, "null"] }
+            max_contacts: { type: [integer, "null"] }
+            storage_bytes: { type: [integer, "null"] }
+            features: { type: object }
+        quotas:
+          type: object
+          properties:
+            members: { $ref: "#/components/schemas/OrgQuota" }
+            contacts: { $ref: "#/components/schemas/OrgQuota" }
+            storage_bytes: { $ref: "#/components/schemas/OrgQuota" }
+            emails_month: { $ref: "#/components/schemas/OrgQuota" }
+        pending_plan_change:
+          type: [object, "null"]
+          properties:
+            request_id: { type: string, format: uuid }
+            plan_id: { type: string }
+            requested_at: { type: string, format: date-time }
+    OrgUsageMonth:
+      type: object
+      properties:
+        period: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" }
+        emails_sent: { type: integer }
+        emails_received: { type: integer }
+        emails_reserved: { type: integer, description: "reserviert minus freigegeben (Grundlage der Limits)" }
+        closed: { type: boolean, description: Monat abgeschlossen }
+        billing_status: { type: [string, "null"], enum: [pending, exported, acked, null] }
+    OrgChangeRequest:
+      type: object
+      properties:
+        request_id: { type: string, format: uuid }
+        kind: { type: string, enum: [sender_change, plan_change, org_deletion] }
+        payload: { type: object }
+        status: { type: string, enum: [pending, applied, rejected, cancelled] }
+        requested_by: { type: [string, "null"], format: uuid }
+        requested_at: { type: string, format: date-time }
+        decided_at: { type: [string, "null"], format: date-time }
+        decision_note: { type: [string, "null"] }
+    OrgSession:
+      type: object
+      properties:
+        session_id: { type: string, pattern: "^[0-9a-f]{32}$" }
+        org_id: { type: string }
+        org_name: { type: string }
+        created_at: { type: string, format: date-time }
+        last_seen: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        ip_prefix: { type: [string, "null"], description: "gekürzt (/24 bzw. /48)" }
+        is_current: { type: boolean }
+    OrgExport:
+      type: object
+      properties:
+        format: { const: ryhcc-mail.org-export.v1 }
+        generated_at: { type: string }
+        org: { $ref: "#/components/schemas/OrgSettings" }
+        limits: { type: object }
+        senders: { type: array, items: { type: object } }
+        members: { type: array, items: { type: object } }
+        invitations: { type: array, items: { $ref: "#/components/schemas/OrgInvitation" } }
+        counts: { type: object, properties: { contacts: { type: integer }, contact_groups: { type: integer } } }
+        usage_monthly: { type: array, items: { $ref: "#/components/schemas/OrgUsageMonth" } }
+        change_requests: { type: array, items: { $ref: "#/components/schemas/OrgChangeRequest" } }
