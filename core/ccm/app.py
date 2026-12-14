@@ -292,8 +292,7 @@ def _features(o: dict, sender_ok: bool) -> dict:
     return {"send": f(send_ok, send_reason), "send_individual": f(send_ok, send_reason),
             "attachments": f(os.environ.get("CCM_ATTACHMENTS", "1") == "1", "attachments_scanner_down"),
             "contacts_import": f(True), "inbox": f(o["inbox_enabled"], "not_available_yet"),
-            "marketing": f(False, "marketing_requires_consent"), "templates": f(False, "not_available_yet"),
-            "signatures": f(False, "not_available_yet")}
+            "marketing": f(False, "marketing_requires_consent"), "templates": f(True), "signatures": f(True)}
 
 
 @app.get("/api/me")
@@ -710,7 +709,7 @@ def messages_list(req: Request, folder: str = "sent", q: str = "", limit: int = 
     need(c, "messages.read")
     if folder not in FOLDERS:
         raise Fail(422, "invalid")
-    where, args = ["state = ANY(%s)"], [list(FOLDERS[folder])]
+    where, args = ["state = ANY(%s)", "mailbox_folder = 'main'"], [list(FOLDERS[folder])]   # Papierkorb: /api/mailbox/messages?folder=trash
     if q:
         where.append("lower(subject) LIKE %s"); args.append("%" + q.lower().replace("%", "").replace("_", "")[:100] + "%")
     cur_ = dec_cursor(cursor)
