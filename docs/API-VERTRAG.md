@@ -168,6 +168,8 @@ Für die Oberfläche maßgeblich im Bündel:
 | `csv_too_many_rows` | 422 | CSV hat zu viele Zeilen | CSV has too many rows |
 | `cursor_expired` | 409 | Blättermarke veraltet (Ordner geändert) – Liste neu laden | Cursor expired (folder changed) – reload list |
 | `custom_invalid` | 422 | Wert eines Kontaktfelds ungültig | Custom field value invalid |
+| `document_immutable` | 409 | Dokument/Vertrag ab Veröffentlichung bzw. Unterschrift unveränderlich (details.status) | Document/contract immutable once published or signed (details.status) |
+| `document_not_released` | 409 | Dokumentversion nicht veröffentlicht – Annahme/Vertrag nicht möglich (details.missing) | Document version not released – acceptance/contract not possible (details.missing) |
 | `domain_blocked` | 422 | Domain nicht zulässig | Domain not allowed |
 | `domain_exists` | 409 | Domain bereits angelegt | Domain already exists |
 | `domain_in_use` | 409 | Domain wird noch verwendet | Domain still in use |
@@ -175,7 +177,7 @@ Für die Oberfläche maßgeblich im Bündel:
 | `domain_taken` | 409 | Domain gehört einer anderen Organisation | Domain belongs to another organisation |
 | `draft_locked` | 409 | Entwurf wird gerade von jemand anderem bearbeitet (details.lock) | Draft is locked by someone else (details.lock) |
 | `draft_not_shared` | 403 | Entwurf ist nicht geteilt | Draft is not shared |
-| `dynamic_content_invalid` | 422 | Feldgrund bei invalid (details.fields): dynamischer Inhalt ungültig | Field reason for invalid (details.fields): dynamic content invalid |
+| `dynamic_content_invalid` | 400, 422 | Feldgrund bei invalid (details.fields): dynamischer Inhalt ungültig | Field reason for invalid (details.fields): dynamic content invalid |
 | `edit_window_closed` | 409 | Bearbeitungszeitraum abgelaufen | Edit window closed |
 | `error` | 400 | Allgemeiner Fehler (Protokollfehler, unerwarteter Status) | Generic error (protocol error, unexpected status) |
 | `external_forwarding_disabled` | 403 | Weiterleitung an externe Adressen nicht erlaubt | Forwarding to external addresses disabled |
@@ -194,7 +196,7 @@ Für die Oberfläche maßgeblich im Bündel:
 | `folder_not_found` | 404 | Ordner nicht gefunden | Folder not found |
 | `forbidden` | 403 | Recht fehlt | Missing permission |
 | `group_exists` | 409 | Gruppe existiert bereits | Group already exists |
-| `https_required` | 422 | Feldgrund bei invalid (details.fields): Adresse muss mit https:// beginnen | Field reason for invalid (details.fields): URL must use https:// |
+| `https_required` | 400, 422 | Feldgrund bei invalid (details.fields): Adresse muss mit https:// beginnen | Field reason for invalid (details.fields): URL must use https:// |
 | `idempotency_key_reused` | 409 | Idempotency-Key bereits für andere Aktion verwendet | Idempotency key reused for another action |
 | `import_already_committed` | 409 | Import bereits übernommen oder verworfen | Import already committed or discarded |
 | `in_use` | 409 | Wird noch verwendet | Still in use |
@@ -216,6 +218,7 @@ Für die Oberfläche maßgeblich im Bündel:
 | `job_not_paused` | 409 | Auftrag ist nicht pausiert (details.status) | Job is not paused (details.status) |
 | `last_owner` | 409 | Letzte Eigentümerrolle kann nicht entfernt werden | Cannot remove the last owner |
 | `legal_hold` | 409 | Aufbewahrungssperre (Legal Hold) aktiv – Löschen nicht möglich | Legal hold active – deletion not possible |
+| `legal_not_ready` | 409 | Rechtliche Voraussetzungen fehlen (Annahmen, AVV gegengezeichnet; details.missing) | Legal prerequisites missing (acceptances, countersigned DPA; details.missing) |
 | `limit_reached` | 409, 429 | Limit oder Kontingent erreicht (details: Art, Grenze) | Limit or quota reached (details: kind, limit) |
 | `link_expired` | 403 | Link abgelaufen oder ungültig | Link expired or invalid |
 | `mail_infrastructure_pending` | 503 | Mailserver für die Organisation noch nicht eingerichtet | Mail infrastructure not set up yet |
@@ -235,7 +238,7 @@ Für die Oberfläche maßgeblich im Bündel:
 | `no_folders_selected` | 409 | Keine Ordner ausgewählt | No folders selected |
 | `no_membership` | 403 | Keine Mitgliedschaft in dieser Organisation | No membership in this organisation |
 | `not_a_draft` | 409 | Kein Entwurf mehr | Not a draft anymore |
-| `not_allowed_in_columns` | 422 | Feldgrund bei invalid (details.fields): Baustein in Spalten nicht erlaubt | Field reason for invalid (details.fields): block not allowed in columns |
+| `not_allowed_in_columns` | 400, 422 | Feldgrund bei invalid (details.fields): Baustein in Spalten nicht erlaubt | Field reason for invalid (details.fields): block not allowed in columns |
 | `not_available_yet` | 403 | Funktion (noch) nicht verfügbar, z. B. Posteingang | Feature not available yet, e.g. inbox |
 | `not_found` | 404, 405 | Nicht gefunden (auch fremde Daten) | Not found (also other tenants' data) |
 | `not_in_trash` | 409 | Nicht im Papierkorb | Not in trash |
@@ -258,7 +261,7 @@ Für die Oberfläche maßgeblich im Bündel:
 | `registration_closed` | 403 | Registrierung geschlossen | Registration closed |
 | `request_closed` | 409 | Anfrage bereits entschieden | Request already decided |
 | `request_exists` | 409 | Offene Anfrage existiert bereits | Open request already exists |
-| `required` | 422 | Feldgrund bei invalid (details.fields): Pflichtangabe fehlt | Field reason for invalid (details.fields): required |
+| `required` | 400, 422 | Feldgrund bei invalid (details.fields): Pflichtangabe fehlt | Field reason for invalid (details.fields): required |
 | `requires_double_opt_in` | 409 | Einwilligung verlangt Double-Opt-in | Consent requires double opt-in |
 | `role_in_use` | 409 | Rolle ist noch Mitgliedern zugewiesen (details.members) | Role still assigned to members (details.members) |
 | `segment_exists` | 409 | Segment existiert bereits | Segment already exists |
@@ -278,18 +281,18 @@ Für die Oberfläche maßgeblich im Bündel:
 | `token_invalid` | 422 | Formular-Token ungültig oder abgelaufen | Form token invalid or expired |
 | `too_large` | 413 | Anfrage zu groß | Request too large |
 | `too_late` | 409 | Zu spät – bereits in Bearbeitung oder versendet (details.state) | Too late – already processing or sent (details.state) |
-| `too_long` | 422 | Feldgrund bei invalid (details.fields): zu lang | Field reason for invalid (details.fields): too long |
+| `too_long` | 400, 422 | Feldgrund bei invalid (details.fields): zu lang | Field reason for invalid (details.fields): too long |
 | `too_many_contacts` | 422 | Zu viele Kontakte (details.max) | Too many contacts (details.max) |
 | `too_many_external_recipients` | 422 | Zu viele externe Empfänger (details.limit) | Too many external recipients (details.limit) |
 | `too_many_folders` | 409 | Zu viele Ordner | Too many folders |
 | `too_many_recipients` | 422 | Zu viele Empfänger (details.limit) | Too many recipients (details.limit) |
 | `too_many_signatures` | 409 | Zu viele Signaturen | Too many signatures |
 | `too_recent` | 409 | Zu kurz nach der letzten Aktion | Too soon after the last action |
-| `two_or_three_required` | 422 | Feldgrund bei invalid (details.fields): zwei oder drei Spalten nötig | Field reason for invalid (details.fields): two or three columns required |
+| `two_or_three_required` | 400, 422 | Feldgrund bei invalid (details.fields): zwei oder drei Spalten nötig | Field reason for invalid (details.fields): two or three columns required |
 | `unauthenticated` | 401 | Nicht angemeldet | Not signed in |
 | `unavailable` | 503 | Vorübergehend nicht verfügbar | Temporarily unavailable |
 | `unsubscribe_unavailable` | 503 | Abmeldelinks nicht konfiguriert – Versand nicht möglich | Unsubscribe links not configured – cannot send |
 | `unsupported_media_type` | 415 | Medientyp nicht unterstützt | Unsupported media type |
-| `url_invalid` | 422 | Feldgrund bei invalid (details.fields): Adresse ungültig | Field reason for invalid (details.fields): URL invalid |
+| `url_invalid` | 400, 422 | Feldgrund bei invalid (details.fields): Adresse ungültig | Field reason for invalid (details.fields): URL invalid |
 | `version_conflict` | 409 | Zwischenzeitlich geändert (Version veraltet) | Changed meanwhile (stale version) |
 <!-- ERRORCODES:END -->

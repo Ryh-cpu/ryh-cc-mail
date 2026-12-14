@@ -12,6 +12,7 @@ import pytest
 from psycopg.rows import dict_row
 
 from .conftest import _dsn, connect, make_org
+from .legal_helpers import make_legal_ready
 
 
 def h(tok: str) -> bytes:
@@ -172,6 +173,7 @@ def test_sending_mode_marketing_warmup_limits(su, orgs, opc):
     a, b = orgs
     c, _ = opc()
     base = f"/api/admin/orgs/{b['org']}"
+    make_legal_ready(su, b)          # 199: Gate legal_ready zusätzlich zu den bisherigen Bedingungen
     r = c.post(f"{base}/sending-mode", json={"reason": REASON, "mode": "live", "approved_by": "Stefan"})
     assert r.status_code == 409 and r.json()["error"] == "confirm_mismatch" and r.json()["details"]["expected"] == f"LIVE {b['org']}"
     r = c.post(f"{base}/sending-mode", json={"reason": REASON, "mode": "live", "confirm": f"LIVE {b['org']}"})

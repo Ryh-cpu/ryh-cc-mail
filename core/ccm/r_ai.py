@@ -217,7 +217,14 @@ def ai_dpa(req: Request):
     return {"version": A.DPA_VERSION, "provider": "anthropic", "subprocessor": "Anthropic PBC", "processing_region": "USA",
             "retention": "none", "training_on_customer_data": False,
             "verify": ["zero_data_retention_agreement", "data_residency_options", "dpa_signed_with_provider"],
-            "document_url": "/legal/ai-data-processing"}
+            "document_url": "/legal/ai-data-processing",
+            # 199 (Recht): AVV mit dem Anbieter und Zero Data Retention sind vertraglich noch nicht bestätigt. retention/
+            # training_on_customer_data beschreiben die beabsichtigte Einstellung, keine bestätigte Zusage.
+            "contract_status": "unconfirmed", "retention_confirmed": False, "training_exclusion_confirmed": False,
+            "notice": {"de": "Auftragsverarbeitungsvertrag mit dem KI-Anbieter und Zero Data Retention sind noch nicht vertraglich "
+                             "bestätigt. Angaben zu Speicherung und Training sind beabsichtigt, nicht zugesichert.",
+                       "en": "The data processing agreement with the AI provider and zero data retention are not yet contractually "
+                             "confirmed. Statements on retention and training are intended, not guaranteed."}}
 
 
 @router.get("/api/ai/usage")

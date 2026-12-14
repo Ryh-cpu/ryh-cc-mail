@@ -1,0 +1,47 @@
+Patch (nicht angewendet) – Strang Recht: KI-Funktionen verweigern Inhalte von Personen mit Einschränkung der Verarbeitung
+(Art. 18 DSGVO). Nutzt ccm.privacy_ai_blocked aus core/sql/199_legal.sql. Neuer Fehlercode `processing_restricted` (409)
+müsste zusätzlich in api/fragments/errors.yaml und in den Antworten der KI-Operationen (api/fragments/ai.yaml) ergänzt werden.
+Anwenden: git apply docs/patches/legal-ai-restricted.patch  (danach Tests in core/tests/test_ai.py ergänzen)
+
+diff --git a/core/ccm/r_ai.py b/core/ccm/r_ai.py
+index d59e658..008ff0f 100644
+--- a/core/ccm/r_ai.py
++++ b/core/ccm/r_ai.py
+@@ -283,8 +283,11 @@ def _thread(cur, conversation_id: str) -> tuple[str, str]:
+                    SELECT coalesce(queued_at, updated_at), 'us', '', coalesce(body_html, ''), 'out'
+                      FROM ccm.messages WHERE conversation_id = %s AND state <> 'draft'
+                     ORDER BY 1 LIMIT 200""", (conversation_id, conversation_id))
++    rows = cur.fetchall()
++    cur.execute("SELECT org_id FROM ccm.conversations WHERE conversation_id = %s", (conversation_id,))
++    _restricted(cur, cur.fetchone()["org_id"], [r["addr"] for r in rows if r["dir"] == "in"])
+     parts = []
+-    for r in cur.fetchall():
++    for r in rows:
+         body = r["t"] if r["dir"] == "in" else C.html_to_text(r["t"])
+         head = f"--- {'Incoming from ' + (r['who'] + ' ' + r['addr']).strip() if r['dir'] == 'in' else 'Sent by us'}, {r['at']:%Y-%m-%d %H:%M} UTC"
+         parts.append(f"{head}\n{body.strip()}")
+@@ -295,12 +298,22 @@ def _thread(cur, conversation_id: str) -> tuple[str, str]:
+     return conv["subject"], text
+ 
+ 
++def _restricted(cur, org_id: str, emails: list[str]):
++    """Art. 18 DSGVO: Inhalte eingeschränkter Personen gehen nicht an den KI-Anbieter (199_legal.sql, privacy_ai_blocked)."""
++    emails = [e for e in emails if e]
++    if emails:
++        cur.execute("SELECT ccm.privacy_ai_blocked(%s, %s) AS b", (org_id, emails))
++        if cur.fetchone()["b"]:
++            raise Fail(409, "processing_restricted")
++
++
+ def _inbound(cur, inbound_id: str) -> tuple[str, str]:
+-    cur.execute("SELECT subject, coalesce(body_text, '') AS t FROM ccm.inbound_messages WHERE inbound_id = %s AND fetch_status = 'fetched'",
+-                (inbound_id,))
++    cur.execute("SELECT subject, coalesce(body_text, '') AS t, org_id, from_email FROM ccm.inbound_messages "
++                "WHERE inbound_id = %s AND fetch_status = 'fetched'", (inbound_id,))
+     r = cur.fetchone()
+     if not r:
+         raise Fail(404, "not_found")
++    _restricted(cur, r["org_id"], [r["from_email"]])
+     return r["subject"], r["t"][:_max_chars()]
+ 
+ 

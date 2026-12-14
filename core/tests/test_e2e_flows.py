@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
+from .legal_helpers import make_legal_ready
 from .e2e_helpers import (EICAR, REASON, WEBHOOK_SECRET, Worker, assert_audit_clean, audit_actions, codes, csv_rows, err, idem,
                           link, lock_all_orgs, member, new_contact, new_org, ok, operator, path_of, public_client, webhook)
 
@@ -162,6 +163,7 @@ def test_e2e_recipient_selection(su, api, wk):
     o = new_org(su, "sel", test_recipients=tests)
     org = o["org"]
     owner = api(o)
+    make_legal_ready(su, o)          # 199: Gate legal_ready
     assert ok(_op(su, org, "marketing", enabled=True, approved_by="E2E", confirm=f"MARKETING {org}"))
     ok(owner.patch("/api/org/settings", json={"legal_name": "Netzwerk e.V.", "legal_address": "Hauptstr. 1, 10115 Berlin"}))
     g = ok(owner.post("/api/contact-groups", json={"name": "Vorstand"}), 201)["group_id"]
@@ -415,6 +417,7 @@ def test_e2e_newsletter(su, api, wk):
 
     # Betreiber schaltet Marketing frei (mit Bestätigungstext), Organisation ergänzt das Impressum
     err(_op(su, org, "marketing", enabled=True, approved_by="E2E"), 409, "confirm_mismatch")
+    make_legal_ready(su, org)        # 199: Gate legal_ready
     ok(_op(su, org, "marketing", enabled=True, approved_by="E2E", confirm=f"MARKETING {org}"))
     ok(owner.patch("/api/org/settings", json={"legal_name": "Netzwerk e.V.", "legal_address": "Hauptstr. 1, 10115 Berlin"}))
     f = ok(owner.get("/api/campaigns/features"))
@@ -797,6 +800,7 @@ def test_e2e_cross_tenant(su, api, wk):
     ca, cb = api(a), api(b)
     A, B = a["org"], b["org"]
     wk.watch(a, b)
+    make_legal_ready(su, a)          # 199: Gate legal_ready
     ok(_op(su, A, "marketing", enabled=True, approved_by="E2E", confirm=f"MARKETING {A}"))
     k = new_contact(ca, "iso@example.org", first_name="Iso", tags=["club"])["contact_id"]
     g = ok(ca.post("/api/contact-groups", json={"name": "A-Gruppe"}), 201)["group_id"]

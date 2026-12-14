@@ -64,6 +64,8 @@ components:
         - csv_too_many_rows
         - cursor_expired
         - custom_invalid
+        - document_immutable
+        - document_not_released
         - domain_blocked
         - domain_exists
         - domain_in_use
@@ -112,6 +114,7 @@ components:
         - job_not_paused
         - last_owner
         - legal_hold
+        - legal_not_ready
         - limit_reached
         - link_expired
         - mail_infrastructure_pending
@@ -229,6 +232,8 @@ components:
         csv_too_many_rows: { status: 422, de: "CSV hat zu viele Zeilen", en: "CSV has too many rows" }
         cursor_expired: { status: 409, de: "Blättermarke veraltet (Ordner geändert) – Liste neu laden", en: "Cursor expired (folder changed) – reload list" }
         custom_invalid: { status: 422, de: "Wert eines Kontaktfelds ungültig", en: "Custom field value invalid" }
+        document_immutable: { status: 409, de: "Dokument/Vertrag ab Veröffentlichung bzw. Unterschrift unveränderlich (details.status)", en: "Document/contract immutable once published or signed (details.status)" }
+        document_not_released: { status: 409, de: "Dokumentversion nicht veröffentlicht – Annahme/Vertrag nicht möglich (details.missing)", en: "Document version not released – acceptance/contract not possible (details.missing)" }
         domain_blocked: { status: 422, de: "Domain nicht zulässig", en: "Domain not allowed" }
         domain_exists: { status: 409, de: "Domain bereits angelegt", en: "Domain already exists" }
         domain_in_use: { status: 409, de: "Domain wird noch verwendet", en: "Domain still in use" }
@@ -236,7 +241,7 @@ components:
         domain_taken: { status: 409, de: "Domain gehört einer anderen Organisation", en: "Domain belongs to another organisation" }
         draft_locked: { status: 409, de: "Entwurf wird gerade von jemand anderem bearbeitet (details.lock)", en: "Draft is locked by someone else (details.lock)" }
         draft_not_shared: { status: 403, de: "Entwurf ist nicht geteilt", en: "Draft is not shared" }
-        dynamic_content_invalid: { status: 422, de: "Feldgrund bei invalid (details.fields): dynamischer Inhalt ungültig", en: "Field reason for invalid (details.fields): dynamic content invalid" }
+        dynamic_content_invalid: { status: [400, 422], de: "Feldgrund bei invalid (details.fields): dynamischer Inhalt ungültig", en: "Field reason for invalid (details.fields): dynamic content invalid" }
         edit_window_closed: { status: 409, de: "Bearbeitungszeitraum abgelaufen", en: "Edit window closed" }
         error: { status: 400, de: "Allgemeiner Fehler (Protokollfehler, unerwarteter Status)", en: "Generic error (protocol error, unexpected status)" }
         external_forwarding_disabled: { status: 403, de: "Weiterleitung an externe Adressen nicht erlaubt", en: "Forwarding to external addresses disabled" }
@@ -255,7 +260,7 @@ components:
         folder_not_found: { status: 404, de: "Ordner nicht gefunden", en: "Folder not found" }
         forbidden: { status: 403, de: "Recht fehlt", en: "Missing permission" }
         group_exists: { status: 409, de: "Gruppe existiert bereits", en: "Group already exists" }
-        https_required: { status: 422, de: "Feldgrund bei invalid (details.fields): Adresse muss mit https:// beginnen", en: "Field reason for invalid (details.fields): URL must use https://" }
+        https_required: { status: [400, 422], de: "Feldgrund bei invalid (details.fields): Adresse muss mit https:// beginnen", en: "Field reason for invalid (details.fields): URL must use https://" }
         idempotency_key_reused: { status: 409, de: "Idempotency-Key bereits für andere Aktion verwendet", en: "Idempotency key reused for another action" }
         import_already_committed: { status: 409, de: "Import bereits übernommen oder verworfen", en: "Import already committed or discarded" }
         in_use: { status: 409, de: "Wird noch verwendet", en: "Still in use" }
@@ -277,6 +282,7 @@ components:
         job_not_paused: { status: 409, de: "Auftrag ist nicht pausiert (details.status)", en: "Job is not paused (details.status)" }
         last_owner: { status: 409, de: "Letzte Eigentümerrolle kann nicht entfernt werden", en: "Cannot remove the last owner" }
         legal_hold: { status: 409, de: "Aufbewahrungssperre (Legal Hold) aktiv – Löschen nicht möglich", en: "Legal hold active – deletion not possible" }
+        legal_not_ready: { status: 409, de: "Rechtliche Voraussetzungen fehlen (Annahmen, AVV gegengezeichnet; details.missing)", en: "Legal prerequisites missing (acceptances, countersigned DPA; details.missing)" }
         limit_reached: { status: [409, 429], de: "Limit oder Kontingent erreicht (details: Art, Grenze)", en: "Limit or quota reached (details: kind, limit)" }
         link_expired: { status: 403, de: "Link abgelaufen oder ungültig", en: "Link expired or invalid" }
         mail_infrastructure_pending: { status: 503, de: "Mailserver für die Organisation noch nicht eingerichtet", en: "Mail infrastructure not set up yet" }
@@ -296,7 +302,7 @@ components:
         no_folders_selected: { status: 409, de: "Keine Ordner ausgewählt", en: "No folders selected" }
         no_membership: { status: 403, de: "Keine Mitgliedschaft in dieser Organisation", en: "No membership in this organisation" }
         not_a_draft: { status: 409, de: "Kein Entwurf mehr", en: "Not a draft anymore" }
-        not_allowed_in_columns: { status: 422, de: "Feldgrund bei invalid (details.fields): Baustein in Spalten nicht erlaubt", en: "Field reason for invalid (details.fields): block not allowed in columns" }
+        not_allowed_in_columns: { status: [400, 422], de: "Feldgrund bei invalid (details.fields): Baustein in Spalten nicht erlaubt", en: "Field reason for invalid (details.fields): block not allowed in columns" }
         not_available_yet: { status: 403, de: "Funktion (noch) nicht verfügbar, z. B. Posteingang", en: "Feature not available yet, e.g. inbox" }
         not_found: { status: [404, 405], de: "Nicht gefunden (auch fremde Daten)", en: "Not found (also other tenants' data)" }
         not_in_trash: { status: 409, de: "Nicht im Papierkorb", en: "Not in trash" }
@@ -319,7 +325,7 @@ components:
         registration_closed: { status: 403, de: "Registrierung geschlossen", en: "Registration closed" }
         request_closed: { status: 409, de: "Anfrage bereits entschieden", en: "Request already decided" }
         request_exists: { status: 409, de: "Offene Anfrage existiert bereits", en: "Open request already exists" }
-        required: { status: 422, de: "Feldgrund bei invalid (details.fields): Pflichtangabe fehlt", en: "Field reason for invalid (details.fields): required" }
+        required: { status: [400, 422], de: "Feldgrund bei invalid (details.fields): Pflichtangabe fehlt", en: "Field reason for invalid (details.fields): required" }
         requires_double_opt_in: { status: 409, de: "Einwilligung verlangt Double-Opt-in", en: "Consent requires double opt-in" }
         role_in_use: { status: 409, de: "Rolle ist noch Mitgliedern zugewiesen (details.members)", en: "Role still assigned to members (details.members)" }
         segment_exists: { status: 409, de: "Segment existiert bereits", en: "Segment already exists" }
@@ -339,17 +345,17 @@ components:
         token_invalid: { status: 422, de: "Formular-Token ungültig oder abgelaufen", en: "Form token invalid or expired" }
         too_large: { status: 413, de: "Anfrage zu groß", en: "Request too large" }
         too_late: { status: 409, de: "Zu spät – bereits in Bearbeitung oder versendet (details.state)", en: "Too late – already processing or sent (details.state)" }
-        too_long: { status: 422, de: "Feldgrund bei invalid (details.fields): zu lang", en: "Field reason for invalid (details.fields): too long" }
+        too_long: { status: [400, 422], de: "Feldgrund bei invalid (details.fields): zu lang", en: "Field reason for invalid (details.fields): too long" }
         too_many_contacts: { status: 422, de: "Zu viele Kontakte (details.max)", en: "Too many contacts (details.max)" }
         too_many_external_recipients: { status: 422, de: "Zu viele externe Empfänger (details.limit)", en: "Too many external recipients (details.limit)" }
         too_many_folders: { status: 409, de: "Zu viele Ordner", en: "Too many folders" }
         too_many_recipients: { status: 422, de: "Zu viele Empfänger (details.limit)", en: "Too many recipients (details.limit)" }
         too_many_signatures: { status: 409, de: "Zu viele Signaturen", en: "Too many signatures" }
         too_recent: { status: 409, de: "Zu kurz nach der letzten Aktion", en: "Too soon after the last action" }
-        two_or_three_required: { status: 422, de: "Feldgrund bei invalid (details.fields): zwei oder drei Spalten nötig", en: "Field reason for invalid (details.fields): two or three columns required" }
+        two_or_three_required: { status: [400, 422], de: "Feldgrund bei invalid (details.fields): zwei oder drei Spalten nötig", en: "Field reason for invalid (details.fields): two or three columns required" }
         unauthenticated: { status: 401, de: "Nicht angemeldet", en: "Not signed in" }
         unavailable: { status: 503, de: "Vorübergehend nicht verfügbar", en: "Temporarily unavailable" }
         unsubscribe_unavailable: { status: 503, de: "Abmeldelinks nicht konfiguriert – Versand nicht möglich", en: "Unsubscribe links not configured – cannot send" }
         unsupported_media_type: { status: 415, de: "Medientyp nicht unterstützt", en: "Unsupported media type" }
-        url_invalid: { status: 422, de: "Feldgrund bei invalid (details.fields): Adresse ungültig", en: "Field reason for invalid (details.fields): URL invalid" }
+        url_invalid: { status: [400, 422], de: "Feldgrund bei invalid (details.fields): Adresse ungültig", en: "Field reason for invalid (details.fields): URL invalid" }
         version_conflict: { status: 409, de: "Zwischenzeitlich geändert (Version veraltet)", en: "Changed meanwhile (stale version)" }

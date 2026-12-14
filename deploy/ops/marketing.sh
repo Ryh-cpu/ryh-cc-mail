@@ -17,6 +17,7 @@ fi
 $C exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d ccm -q -v org="$ORG" -v on="$([ "$MODE" = on ] && echo true || echo false)" \
   -v by="$BY" <<'SQL'
 BEGIN;
+SELECT CASE WHEN :'on'::boolean THEN ccm.legal_assert_ready(:'org') END;   -- 199: Recht zusätzlich (nur beim Einschalten)
 UPDATE ccm.orgs SET marketing_enabled = :'on'::boolean,
        marketing_approved_by = CASE WHEN :'on'::boolean THEN :'by' END,
        marketing_approved_at = CASE WHEN :'on'::boolean THEN now() END
