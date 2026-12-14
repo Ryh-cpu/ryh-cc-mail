@@ -1,0 +1,62 @@
+Strang Domains/Postfächer – Änderungen an gemeinsamen Dateien (nicht eingespielt; Freigabe durch den Integrator).
+- deploy/compose.yml: Mailcow-/DNS-Variablen für api und worker (leer = Mailserver fehlt, alles bleibt pending_infrastructure)
+- deploy/set-secret.sh: MAILCOW_API_KEY verdeckt setzbar
+- docs/ENTWICKLUNG.md: Zeile für den Strang
+Einspielen im Repo-Wurzelverzeichnis: git apply docs/patches/domains-integration.patch
+
+diff --git a/deploy/compose.yml b/deploy/compose.yml
+index ed10339..e4682a6 100644
+--- a/deploy/compose.yml
++++ b/deploy/compose.yml
+@@ -34,6 +34,13 @@ services:
+       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
+       CCM_ATTACHMENTS: ${CCM_ATTACHMENTS:-1}
+       CCM_UNSUB_KEY: ${CCM_UNSUB_KEY:?}
++      # Business-Mail (docs/MAILSERVER.md): leer = Mailserver noch nicht vorhanden (pending_infrastructure)
++      MAILCOW_API_URL: ${MAILCOW_API_URL:-}
++      MAILCOW_API_KEY: ${MAILCOW_API_KEY:-}
++      CCM_MAIL_HOST: ${CCM_MAIL_HOST:-}
++      CCM_MAIL_SPF_INCLUDE: ${CCM_MAIL_SPF_INCLUDE:-}
++      CCM_DMARC_RUA: ${CCM_DMARC_RUA:-}
++      CCM_DNS_RESOLVERS: ${CCM_DNS_RESOLVERS:-1.1.1.1,9.9.9.9,8.8.8.8}
+     depends_on:
+       postgres: { condition: service_healthy }
+     healthcheck:
+@@ -53,6 +60,8 @@ services:
+       CCM_UNSUB_KEY: ${CCM_UNSUB_KEY:?}
+       CCM_CLAMD_HOST: clamav
+       RESEND_RECEIVING_KEY: ${RESEND_RECEIVING_KEY:-}   # nur Lesen eingegangener Mails (Team RyhCC Mail External)
++      MAILCOW_API_URL: ${MAILCOW_API_URL:-}            # Abgleich mit Mailcow (nur über Tailscale)
++      MAILCOW_API_KEY: ${MAILCOW_API_KEY:-}
+     depends_on:
+       postgres: { condition: service_healthy }
+       api: { condition: service_started }
+diff --git a/deploy/set-secret.sh b/deploy/set-secret.sh
+index d5cd4f5..93d342e 100644
+--- a/deploy/set-secret.sh
++++ b/deploy/set-secret.sh
+@@ -1,10 +1,10 @@
+ #!/bin/bash
+-# Geheimnis verdeckt eingeben und in /opt/ryh-ccmail/.env setzen. Nur für: RESEND_WEBHOOK_SECRET, RESEND_RECEIVING_KEY, CCM_OIDC_CLIENT_ID,
++# Geheimnis verdeckt eingeben und in /opt/ryh-ccmail/.env setzen. Nur für: RESEND_WEBHOOK_SECRET, RESEND_RECEIVING_KEY, CCM_OIDC_CLIENT_ID, MAILCOW_API_KEY,
+ # CCM_OIDC_CLIENT_SECRET. Den Resend-API-Schlüssel eines Mandanten nicht hier, sondern mit set-sender-key.sh (verschlüsselt in der DB).
+ #   bash set-secret.sh RESEND_WEBHOOK_SECRET
+ set -euo pipefail
+ N=${1:?Name fehlt}
+-case "$N" in RESEND_WEBHOOK_SECRET|RESEND_RECEIVING_KEY|CCM_OIDC_CLIENT_ID|CCM_OIDC_CLIENT_SECRET) ;; *) echo "nicht erlaubt: $N"; exit 1;; esac
++case "$N" in RESEND_WEBHOOK_SECRET|RESEND_RECEIVING_KEY|CCM_OIDC_CLIENT_ID|CCM_OIDC_CLIENT_SECRET|MAILCOW_API_KEY) ;; *) echo "nicht erlaubt: $N"; exit 1;; esac
+ F=/opt/ryh-ccmail/.env
+ if [ -n "${VALUE_FILE:-}" ]; then V=$(cat "$VALUE_FILE"); else read -r -s -p "$N: " V; echo; fi
+ [ -n "$V" ] || { echo "leer"; exit 1; }
+diff --git a/docs/ENTWICKLUNG.md b/docs/ENTWICKLUNG.md
+index b5e0de3..447df78 100644
+--- a/docs/ENTWICKLUNG.md
++++ b/docs/ENTWICKLUNG.md
+@@ -20,6 +20,7 @@
+ | Formulare/Automationen | `070_automation.sql` | `r_automation.py` | `w_automation.py` | `test_automation.py` | `automation.yaml` | `ccm3-automation.md` |
+ | Öffnungen/Klicks |`100_tracking.sql` | `r_tracking.py` | `w_tracking.py` | `test_tracking.py` | `tracking.yaml` | `ccm3-statistik.md` |
+ | Veranstaltungen | `080_events.sql` | `r_events.py` | `w_events.py` | `test_events.py` | `events.yaml` | `ccm3-veranstaltungen.md` |
++| Domains/Postfächer (Mailcow) | `110_domains.sql` | `r_domains.py` (+ `mailcow.py`, `dnscheck.py`) | `w_domains.py` | `test_domains.py` | `domains.yaml` | `ccm4-domains-postfaecher.md` |
+ Ausnahme: Strang Kampagnen darf in `core/ccm/worker.py` nur `build_payload` erweitern (List-Unsubscribe, Planung).
+ Bestehende Migrationen 001–006 nie ändern; Änderungen an bestehenden Funktionen per `CREATE OR REPLACE` in der eigenen Migration.
+ 

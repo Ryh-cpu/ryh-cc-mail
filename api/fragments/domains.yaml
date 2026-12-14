@@ -1,0 +1,662 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment Domains und Postfächer (Business-Mail)
+  version: 1.0.0-domains
+  description: |
+    Strang Domains/Postfächer: eigene Domains (Eigentumsnachweis, DNS-Assistent, DNS-Prüfung), persönliche und gemeinsame
+    Postfächer, Mitglieder mit Rechten, Weiterleitungen, Aliasse, Verteiler, App-Passwörter für Mail-Clients, Speicherübersicht.
+    Architektur und Betrieb: `docs/MAILSERVER.md`. Business-Mail läuft auf einem eigenen Mailcow-Server; Resend bleibt nur für
+    Marketing auf Subdomains.
+
+    **Infrastruktur ausstehend:** Solange der Mailserver nicht konfiguriert ist, werden alle Objekte gespeichert, aber nicht
+    angewendet: `sync_state = pending_infrastructure`, `GET /api/mail/infrastructure` → `state = pending_infrastructure`,
+    App-Passwörter → `503 pending_infrastructure`. Die Oberfläche zeigt das deutlich an und täuscht keine funktionierenden
+    Postfächer vor.
+
+    Gleiche Grundregeln wie `api/openapi.yaml`: Cookie-Sitzung `__Host-ccm`, `X-CCM-Request: 1` bei jedem schreibenden Aufruf,
+    Fehler `{ error, details? }`, Mandant nur aus der Sitzung, fremde IDs → 404.
+
+    Rechte: `domains.manage` (owner, admin), `mailboxes.manage` (owner, admin), `mailboxes.read` (alle Rollen).
+    Zusätzlich je Postfach `my_rights` (persönlich: Inhaber; gemeinsam: Mitgliedsrechte `read`, `send_as`, `manage`).
+
+    Abgleichzustand `sync_state` (Domain, Postfach, Alias, Verteiler):
+    `not_required` (nichts abzugleichen), `pending_infrastructure` (Mailserver fehlt), `pending` (wartet), `synced`,
+    `error` (siehe `last_error`, wird automatisch wiederholt), `unsupported` (z. B. moderierter Verteiler – Listen-Prozessor fehlt).
+
+    Ablauf Domain
+    1. `POST /api/domains { domain, purpose }` → Status `pending_dns`.
+    2. `GET /api/domains/{id}/dns` → Einträge mit kopierfertigen Werten (`host` relativ, `name` voll), `explain` = i18n-Schlüssel.
+    3. `POST /api/domains/{id}/verify` (nur TXT-Eigentumsnachweis) oder `POST /api/domains/{id}/check` (alles; bestätigt dabei
+       auch das Eigentum) → Status `verified`. Erst dann Postfächer/Aliasse/Verteiler.
+    4. Der Server legt die Domain im Mailserver an und holt den DKIM-Schlüssel; der Assistent zeigt danach den DKIM-Eintrag.
+    5. Stimmen MX, SPF, DKIM → Status `active`.
+
+    Fehlercodes dieses Strangs
+    | Code | Status | Bedeutung |
+    |---|---|---|
+    | `domain_blocked` | 422 | öffentlicher Anbieter (gmail.com …) oder reservierte Domain, auch Subdomains |
+    | `domain_taken` | 409 | Domain (oder übergeordnete bestätigte Domain) gehört einer anderen Organisation |
+    | `domain_exists` | 409 | Domain ist in dieser Organisation schon angelegt |
+    | `domain_not_verified` | 409 | Eigentum noch nicht bestätigt (`details.status`) |
+    | `domain_in_use` | 409 | Domain hat noch Postfächer/Aliasse/Verteiler |
+    | `purpose_mismatch` | 422 | Marketing-Domain kann keine Postfächer haben |
+    | `address_taken` | 409 | Adresse ist schon Postfach, Alias oder Verteiler |
+    | `external_forwarding_disabled` | 403 | externe Ziele nicht freigegeben (`details.count`) |
+    | `limit_reached` | 429 | `details.kind = storage_bytes` (Speicher), `app_passwords` (10 je Postfach/Benutzer) oder `domains` (50) |
+    | `mailbox_not_ready` | 409 | Postfach noch nicht im Mailserver (`details.sync_state`) |
+    | `mailbox_deleting` / `not_restorable` | 409 | Postfach in Löschfrist / nicht in Löschfrist |
+    | `not_shared` | 422 | Mitglieder nur bei gemeinsamen Postfächern |
+    | `pending_infrastructure` | 503 | Mailserver noch nicht eingerichtet |
+    | `mailcow_error` | 502 | Mailserver lehnt ab/ist nicht erreichbar (`details.code`) |
+    | `rate_limited` | 429 | zu viele Prüfungen/Anfragen |
+    | `invalid` | 422 | `details.fields.<feld>` = `invalid`, `required`, `reserved`, `self`, `unknown_mailbox`, `not_a_member`, `below_usage`, `send_not_allowed` |
+paths:
+  /api/mail/infrastructure:
+    get:
+      tags: [domains]
+      summary: Zustand der Mailserver-Infrastruktur und Client-Einstellungen (IMAP/SMTP).
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsInfrastructure" } } } }
+  /api/mail/settings:
+    get:
+      tags: [domains]
+      summary: Einstellungen der Organisation für Business-Mail.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsSettings" } } } }
+    patch:
+      tags: [domains]
+      summary: Externe Weiterleitung erlauben/verbieten (nur domains.manage, protokolliert). Ausschalten entfernt externe Ziele beim nächsten Abgleich.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [external_forwarding], properties: { external_forwarding: { type: boolean } } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsSettings" } } } }
+        "403": { $ref: "#/components/responses/DomainsForbidden" }
+  /api/domains:
+    get:
+      tags: [domains]
+      summary: Domains der Organisation.
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/DomainsDomain" } }, next_cursor: { type: "null" } } } } } }
+    post:
+      tags: [domains]
+      summary: Domain beanspruchen (Punycode wird erzeugt). Rate-Limit 20/h je Organisation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [domain]
+              properties:
+                domain: { type: string, examples: ["kunde.vn"] }
+                purpose: { type: string, enum: [business, marketing], default: business }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsDomain" } } } }
+        "409": { description: "`domain_taken`, `domain_exists`" }
+        "422": { description: "`domain_blocked`, `invalid`" }
+  /api/domains/{domain_id}:
+    parameters: [ { $ref: "#/components/parameters/DomainsDomainId" } ]
+    get:
+      tags: [domains]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsDomain" } } } }
+        "404": { $ref: "#/components/responses/DomainsNotFound" }
+    patch:
+      tags: [domains]
+      summary: DMARC-Vorschlag und optionale Einträge (MTA-STS, TLS-RPT).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dmarc_policy: { type: string, enum: [none, quarantine, reject] }
+                dmarc_rua: { type: [string, "null"], format: email }
+                mta_sts: { type: boolean }
+                tls_rpt: { type: boolean }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsDomain" } } } }
+    delete:
+      tags: [domains]
+      summary: Domain löschen (nur leer). Nie angelegt → sofort; sonst Entfernen im Mailserver.
+      responses:
+        "204": { description: gelöscht bzw. Löschung eingeleitet }
+        "409": { description: "`domain_in_use`" }
+  /api/domains/{domain_id}/dns:
+    parameters: [ { $ref: "#/components/parameters/DomainsDomainId" } ]
+    get:
+      tags: [domains]
+      summary: Erwartete DNS-Einträge (kopierfertig) mit Erklärungsschlüsseln für den Assistenten.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  domain_id: { type: string, format: uuid }
+                  domain: { type: string }
+                  purpose: { type: string, enum: [business, marketing] }
+                  status: { $ref: "#/components/schemas/DomainsStatus" }
+                  infrastructure_pending: { type: boolean }
+                  records: { type: array, items: { $ref: "#/components/schemas/DomainsDnsRecord" } }
+  /api/domains/{domain_id}/verify:
+    parameters: [ { $ref: "#/components/parameters/DomainsDomainId" } ]
+    post:
+      tags: [domains]
+      summary: Eigentumsnachweis prüfen (TXT `_ryhcc-verify.<domain>`). Rate-Limit 30 je 5 min.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  verified: { type: boolean }
+                  ownership: { oneOf: [ { $ref: "#/components/schemas/DomainsCheckResult" }, { type: "null" } ] }
+                  domain: { $ref: "#/components/schemas/DomainsDomain" }
+        "409": { description: "`domain_taken` (übergeordnete Domain inzwischen von anderer Organisation bestätigt)" }
+  /api/domains/{domain_id}/check:
+    parameters: [ { $ref: "#/components/parameters/DomainsDomainId" } ]
+    post:
+      tags: [domains]
+      summary: Vollständige DNS-Prüfung (öffentliche Resolver, Timeouts). Ergebnis wird gespeichert.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/DomainsCheck" }
+                  - type: object
+                    properties:
+                      ready: { type: boolean, description: "Pflichteinträge stimmen (Domain kann aktiv werden)" }
+                      domain: { $ref: "#/components/schemas/DomainsDomain" }
+        "429": { description: "`rate_limited`" }
+  /api/domains/{domain_id}/checks:
+    parameters: [ { $ref: "#/components/parameters/DomainsDomainId" } ]
+    get:
+      tags: [domains]
+      summary: Letzte Prüfungen (neueste zuerst, höchstens 50).
+      parameters: [ { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 50, default: 10 } } ]
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/DomainsCheck" } }, next_cursor: { type: "null" } } } } } }
+  /api/mail/mailboxes:
+    get:
+      tags: [domains]
+      summary: Postfächer (Verzeichnis, alle Rollen).
+      parameters:
+        - { in: query, name: domain_id, schema: { type: string, format: uuid } }
+        - { in: query, name: kind, schema: { type: string, enum: [personal, shared] } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { in: query, name: cursor, schema: { type: string } }
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/DomainsMailbox" } }, next_cursor: { type: [string, "null"] } } } } } }
+    post:
+      tags: [domains]
+      summary: Postfach anlegen (mailboxes.manage). Domain muss bestätigt sein; Kontingent gegen Tarif-Speicher.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [domain_id, local_part, kind, display_name]
+              properties:
+                domain_id: { type: string, format: uuid }
+                local_part: { type: string, pattern: "^[a-z0-9]([a-z0-9._+-]{0,62}[a-z0-9])?$" }
+                kind: { type: string, enum: [personal, shared] }
+                display_name: { type: string, maxLength: 120 }
+                owner_user_id: { type: string, format: uuid, description: "Pflicht bei personal (aktives Mitglied), verboten bei shared" }
+                quota_bytes: { type: integer, minimum: 52428800, maximum: 1099511627776, default: 1073741824, description: "Vielfaches von 1 MiB" }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsMailbox" } } } }
+        "409": { description: "`domain_not_verified`, `address_taken`" }
+        "422": { description: "`invalid`, `purpose_mismatch`" }
+        "429": { description: "`limit_reached` (storage_bytes)" }
+  /api/mail/mailboxes/{mailbox_id}:
+    parameters: [ { $ref: "#/components/parameters/DomainsMailboxId" } ]
+    get:
+      tags: [domains]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsMailbox" } } } }
+    patch:
+      tags: [domains]
+      summary: Anzeigename, Kontingent (nicht unter Verbrauch), Status active/disabled.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name: { type: string, maxLength: 120 }
+                quota_bytes: { type: integer }
+                status: { type: string, enum: [active, disabled] }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsMailbox" } } } }
+    delete:
+      tags: [domains]
+      summary: Löschen. Nie im Mailserver → sofort; sonst 30 Tage deaktiviert (wiederherstellbar), danach endgültig.
+      responses:
+        "204": { description: gelöscht bzw. in Löschfrist }
+  /api/mail/mailboxes/{mailbox_id}/restore:
+    parameters: [ { $ref: "#/components/parameters/DomainsMailboxId" } ]
+    post:
+      tags: [domains]
+      summary: Postfach in der Löschfrist wiederherstellen.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsMailbox" } } } }
+        "409": { description: "`not_restorable`" }
+  /api/mail/mailboxes/{mailbox_id}/forwarding:
+    parameters: [ { $ref: "#/components/parameters/DomainsMailboxId" } ]
+    put:
+      tags: [domains]
+      summary: "Weiterleitung setzen (leere Liste = aus). Persönlich: Inhaber oder Admin; gemeinsam: Mitglied mit manage oder Admin."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                addresses: { type: array, maxItems: 10, items: { type: string, format: email } }
+                keep_copy: { type: boolean, default: true }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsMailbox" } } } }
+        "403": { description: "`forbidden`, `external_forwarding_disabled`" }
+  /api/mail/mailboxes/{mailbox_id}/members:
+    parameters: [ { $ref: "#/components/parameters/DomainsMailboxId" } ]
+    get:
+      tags: [domains]
+      summary: Mitglieder eines gemeinsamen Postfachs.
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/DomainsMember" } }, next_cursor: { type: "null" } } } } } }
+        "422": { description: "`not_shared`" }
+  /api/mail/mailboxes/{mailbox_id}/members/{user_id}:
+    parameters: [ { $ref: "#/components/parameters/DomainsMailboxId" }, { $ref: "#/components/parameters/DomainsUserId" } ]
+    put:
+      tags: [domains]
+      summary: Mitglied hinzufügen/Rechte setzen (Admin oder Mitglied mit manage). send_as/manage verlangen read.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                can_read: { type: boolean, default: true }
+                can_send_as: { type: boolean, default: false }
+                can_manage: { type: boolean, default: false }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsMember" } } } }
+        "404": { description: "Benutzer ist kein aktives Mitglied der Organisation" }
+    delete:
+      tags: [domains]
+      summary: Mitglied entfernen (widerruft dessen App-Passwörter für dieses Postfach).
+      responses:
+        "204": { description: entfernt }
+  /api/mail/mailboxes/{mailbox_id}/app-passwords:
+    parameters: [ { $ref: "#/components/parameters/DomainsMailboxId" } ]
+    get:
+      tags: [domains]
+      summary: Eigene aktive App-Passwörter (Admins sehen alle). Nie das Passwort selbst.
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/DomainsAppPassword" } }, next_cursor: { type: "null" } } } } } }
+    post:
+      tags: [domains]
+      summary: |
+        App-Passwort erzeugen (persönlich: Inhaber; gemeinsam: Mitglied mit read; smtp nur mit Senderecht). Das Passwort steht
+        **nur in dieser Antwort**; es wird nie gespeichert und kann nicht erneut angezeigt werden.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 60, examples: ["iPhone", "Outlook Büro"] }
+                protocols: { type: array, items: { type: string, enum: [imap, smtp, dav] }, default: [imap, smtp] }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsAppPasswordCreated" } } } }
+        "409": { description: "`mailbox_not_ready`" }
+        "502": { description: "`mailcow_error`" }
+        "503": { description: "`pending_infrastructure`" }
+  /api/mail/mailboxes/{mailbox_id}/app-passwords/{app_password_id}:
+    parameters:
+      - { $ref: "#/components/parameters/DomainsMailboxId" }
+      - { in: path, name: app_password_id, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [domains]
+      summary: App-Passwort widerrufen (eigenes oder als Admin).
+      responses:
+        "204": { description: widerrufen }
+  /api/mail/aliases:
+    get:
+      tags: [domains]
+      parameters: [ { in: query, name: domain_id, schema: { type: string, format: uuid } } ]
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/DomainsAlias" } }, next_cursor: { type: "null" } } } } } }
+    post:
+      tags: [domains]
+      summary: Alias anlegen (mailboxes.manage). Ziele = Postfächer und/oder Adressen; externe Adressen nur mit Freigabe.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [domain_id, local_part]
+              properties:
+                domain_id: { type: string, format: uuid }
+                local_part: { type: string }
+                target_mailbox_ids: { type: array, maxItems: 50, items: { type: string, format: uuid } }
+                target_addresses: { type: array, maxItems: 20, items: { type: string, format: email } }
+                description: { type: [string, "null"], maxLength: 200 }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsAlias" } } } }
+  /api/mail/aliases/{alias_id}:
+    parameters: [ { in: path, name: alias_id, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      tags: [domains]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsAlias" } } } }
+    patch:
+      tags: [domains]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                target_mailbox_ids: { type: array, items: { type: string, format: uuid } }
+                target_addresses: { type: array, items: { type: string, format: email } }
+                description: { type: [string, "null"] }
+                status: { type: string, enum: [active, disabled] }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsAlias" } } } }
+    delete:
+      tags: [domains]
+      responses:
+        "204": { description: gelöscht }
+  /api/mail/lists:
+    get:
+      tags: [domains]
+      parameters: [ { in: query, name: domain_id, schema: { type: string, format: uuid } } ]
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/DomainsList" } }, next_cursor: { type: "null" } } } } } }
+    post:
+      tags: [domains]
+      summary: Verteiler anlegen. Moderation/Absenderbeschränkung → `requires_list_processor` (noch nicht verfügbar, `sync_state = unsupported`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [domain_id, local_part, display_name]
+              properties:
+                domain_id: { type: string, format: uuid }
+                local_part: { type: string }
+                display_name: { type: string, maxLength: 120 }
+                moderation: { type: string, enum: [none, members_only, moderated], default: none }
+                allowed_senders: { type: array, maxItems: 50, items: { type: string, format: email } }
+                members: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/DomainsListMemberInput" } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsList" } } } }
+  /api/mail/lists/{list_id}:
+    parameters: [ { in: path, name: list_id, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      tags: [domains]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsList" } } } }
+    patch:
+      tags: [domains]
+      summary: Felder ändern; `members` ersetzt die Mitgliederliste vollständig.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name: { type: string }
+                moderation: { type: string, enum: [none, members_only, moderated] }
+                allowed_senders: { type: array, items: { type: string, format: email } }
+                status: { type: string, enum: [active, disabled] }
+                members: { type: array, items: { $ref: "#/components/schemas/DomainsListMemberInput" } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsList" } } } }
+    delete:
+      tags: [domains]
+      responses:
+        "204": { description: gelöscht }
+  /api/mail/storage:
+    get:
+      tags: [domains]
+      summary: Speicher der Organisation (Tarif) – Anhänge, zugeteilte Postfach-Kontingente, Verbrauch je Postfach.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DomainsStorage" } } } }
+components:
+  parameters:
+    DomainsDomainId: { in: path, name: domain_id, required: true, schema: { type: string, format: uuid } }
+    DomainsMailboxId: { in: path, name: mailbox_id, required: true, schema: { type: string, format: uuid } }
+    DomainsUserId: { in: path, name: user_id, required: true, schema: { type: string, format: uuid } }
+  responses:
+    DomainsForbidden: { description: "`forbidden`" }
+    DomainsNotFound: { description: "`not_found` (auch für Daten fremder Organisationen)" }
+  schemas:
+    DomainsStatus: { type: string, enum: [pending_dns, verified, active, suspended] }
+    DomainsSyncState: { type: string, enum: [not_required, pending_infrastructure, pending, synced, error, unsupported] }
+    DomainsInfrastructure:
+      type: object
+      properties:
+        state: { type: string, enum: [ready, pending_infrastructure] }
+        mailcow_configured: { type: boolean }
+        mail_host: { type: [string, "null"] }
+        clients:
+          type: [object, "null"]
+          properties:
+            imap: { type: object, properties: { host: { type: string }, port: { type: integer }, security: { type: string } } }
+            smtp: { type: array, items: { type: object, properties: { host: { type: string }, port: { type: integer }, security: { type: string, enum: [ssl, starttls] } } } }
+    DomainsSettings:
+      type: object
+      properties:
+        external_forwarding: { type: boolean }
+        updated_at: { type: [string, "null"], format: date-time }
+    DomainsDomain:
+      type: object
+      properties:
+        domain_id: { type: string, format: uuid }
+        domain: { type: string, description: "ASCII/Punycode" }
+        purpose: { type: string, enum: [business, marketing] }
+        status: { $ref: "#/components/schemas/DomainsStatus" }
+        verified_at: { type: [string, "null"], format: date-time }
+        suspended_reason: { type: [string, "null"] }
+        dkim_selector: { type: string }
+        dkim_ready: { type: boolean }
+        dmarc_policy: { type: string, enum: [none, quarantine, reject] }
+        dmarc_rua: { type: [string, "null"] }
+        mta_sts: { type: boolean }
+        tls_rpt: { type: boolean }
+        last_check_at: { type: [string, "null"], format: date-time }
+        last_check_overall: { type: [string, "null"], enum: [ok, warning, error, null] }
+        sync_state: { $ref: "#/components/schemas/DomainsSyncState" }
+        last_error: { type: [string, "null"] }
+        mailcow_synced_at: { type: [string, "null"], format: date-time }
+        deleting: { type: boolean }
+        infrastructure_pending: { type: boolean }
+        mailbox_count: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DomainsDnsRecord:
+      type: object
+      properties:
+        key: { type: string, description: "ownership, mx, spf, dkim, dmarc, autodiscover, autoconfig, mta_sts, mta_sts_host, tls_rpt, marketing_<n>, marketing_pending" }
+        type: { type: [string, "null"], enum: [TXT, MX, CNAME, null] }
+        host: { type: [string, "null"], description: "relativ zur Domain, '@' = Domain selbst (für Anbieter-Oberflächen)" }
+        name: { type: string, description: "voller Name (FQDN)" }
+        value: { type: [string, "null"], description: "kopierfertig; null solange ausstehend" }
+        priority: { type: [integer, "null"], description: "nur MX" }
+        required: { type: boolean }
+        ttl: { type: [integer, "null"] }
+        pending: { type: boolean, description: "Wert steht noch nicht fest (Mailserver/DKIM ausstehend)" }
+        explain: { type: string, description: "i18n-Schlüssel, z. B. dns.explain.spf" }
+        suggestion: { type: [string, "null"], description: "i18n-Schlüssel, z. B. dns.suggest.dmarc_quarantine" }
+    DomainsCheckResult:
+      type: object
+      properties:
+        key: { type: string }
+        status: { type: string, enum: [ok, missing, mismatch, warning] }
+        code: { type: string, description: "z. B. spf_ok, spf_multiple_records, spf_too_many_lookups, dkim_key_pending, dmarc_policy_none, mx_wrong_host, ownership_missing, dns_error" }
+        codes: { type: array, items: { type: string }, description: "alle gefundenen Codes (bei mehreren)" }
+        found: { type: array, items: { type: string }, description: "gefundene Werte (gekürzt)" }
+        required: { type: boolean }
+        details: { type: object, description: "z. B. { lookups } bei SPF, { policy, rua, pct } bei DMARC" }
+    DomainsCheck:
+      type: object
+      properties:
+        check_id: { type: string, format: uuid }
+        checked_at: { type: string, format: date-time }
+        kind: { type: string, enum: [full, ownership] }
+        overall: { type: string, enum: [ok, warning, error] }
+        results: { type: array, items: { $ref: "#/components/schemas/DomainsCheckResult" } }
+    DomainsMailbox:
+      type: object
+      properties:
+        mailbox_id: { type: string, format: uuid }
+        domain_id: { type: string, format: uuid }
+        local_part: { type: string }
+        address: { type: string }
+        kind: { type: string, enum: [personal, shared] }
+        display_name: { type: string }
+        owner_user_id: { type: [string, "null"], format: uuid }
+        quota_bytes: { type: integer }
+        used_bytes: { type: [integer, "null"] }
+        usage_at: { type: [string, "null"], format: date-time }
+        status: { type: string, enum: [active, disabled, deleting] }
+        forward_to: { type: array, items: { type: string } }
+        forward_keep_copy: { type: boolean }
+        external_forwarding_targets: { type: array, items: { type: string }, description: "externe Ziele (wirksam nur mit Freigabe)" }
+        sync_state: { $ref: "#/components/schemas/DomainsSyncState" }
+        last_error: { type: [string, "null"] }
+        mailcow_synced_at: { type: [string, "null"], format: date-time }
+        delete_after: { type: [string, "null"], format: date-time, description: "Ende der Löschfrist" }
+        infrastructure_pending: { type: boolean }
+        my_rights:
+          type: object
+          properties:
+            read: { type: boolean }
+            send_as: { type: boolean }
+            manage: { type: boolean }
+            forwarding: { type: boolean }
+            members: { type: boolean }
+            app_passwords: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DomainsMember:
+      type: object
+      properties:
+        user_id: { type: string, format: uuid }
+        display_name: { type: [string, "null"] }
+        email: { type: [string, "null"] }
+        member_status: { type: [string, "null"] }
+        can_read: { type: boolean }
+        can_send_as: { type: boolean }
+        can_manage: { type: boolean }
+        added_at: { type: string, format: date-time }
+    DomainsAppPassword:
+      type: object
+      properties:
+        app_password_id: { type: string, format: uuid }
+        mailbox_id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        name: { type: string }
+        protocols: { type: array, items: { type: string, enum: [imap, smtp, dav] } }
+        provisioned: { type: boolean }
+        created_at: { type: string, format: date-time }
+        revoked_at: { type: [string, "null"], format: date-time }
+    DomainsAppPasswordCreated:
+      allOf:
+        - { $ref: "#/components/schemas/DomainsAppPassword" }
+        - type: object
+          required: [password, username]
+          properties:
+            password: { type: string, description: "nur einmal sichtbar, nie gespeichert" }
+            username: { type: string, description: "Postfach-Adresse (Benutzername im Mail-Client)" }
+            clients:
+              type: [object, "null"]
+              properties:
+                imap: { type: object, properties: { host: { type: string }, port: { type: integer }, security: { type: string } } }
+                smtp: { type: object, properties: { host: { type: string }, port: { type: integer }, security: { type: string } } }
+    DomainsAlias:
+      type: object
+      properties:
+        alias_id: { type: string, format: uuid }
+        domain_id: { type: string, format: uuid }
+        local_part: { type: string }
+        address: { type: string }
+        target_mailbox_ids: { type: array, items: { type: string, format: uuid } }
+        target_addresses: { type: array, items: { type: string } }
+        external_targets: { type: array, items: { type: string } }
+        description: { type: [string, "null"] }
+        status: { type: string, enum: [active, disabled] }
+        sync_state: { $ref: "#/components/schemas/DomainsSyncState" }
+        last_error: { type: [string, "null"] }
+        mailcow_synced_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DomainsListMemberInput:
+      oneOf:
+        - { type: object, required: [mailbox_id], properties: { mailbox_id: { type: string, format: uuid } } }
+        - { type: object, required: [email], properties: { email: { type: string, format: email } } }
+    DomainsList:
+      type: object
+      properties:
+        list_id: { type: string, format: uuid }
+        domain_id: { type: string, format: uuid }
+        local_part: { type: string }
+        address: { type: string }
+        display_name: { type: string }
+        moderation: { type: string, enum: [none, members_only, moderated] }
+        allowed_senders: { type: array, items: { type: string } }
+        requires_list_processor: { type: boolean }
+        members:
+          type: array
+          items:
+            type: object
+            properties:
+              member_id: { type: string, format: uuid }
+              mailbox_id: { type: [string, "null"], format: uuid }
+              address: { type: string }
+              external: { type: boolean }
+        status: { type: string, enum: [active, disabled] }
+        sync_state: { $ref: "#/components/schemas/DomainsSyncState" }
+        last_error: { type: [string, "null"], description: "list_processor_required bei unsupported" }
+        mailcow_synced_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DomainsStorage:
+      type: object
+      properties:
+        kind: { type: string, enum: [storage_bytes] }
+        limit: { type: [integer, "null"], description: "Tarif-Speicher; null = unbegrenzt" }
+        attachments_bytes: { type: integer }
+        mailbox_allocated_bytes: { type: integer }
+        mailbox_used_bytes: { type: integer }
+        available_bytes: { type: [integer, "null"] }
+        usage_source: { type: string, enum: [mailcow, none] }
+        mailboxes:
+          type: array
+          items:
+            type: object
+            properties:
+              mailbox_id: { type: string, format: uuid }
+              address: { type: string }
+              kind: { type: string }
+              quota_bytes: { type: integer }
+              used_bytes: { type: [integer, "null"] }
+              usage_at: { type: [string, "null"], format: date-time }
+              status: { type: string }
