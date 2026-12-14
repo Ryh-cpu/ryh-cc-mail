@@ -6,6 +6,19 @@ Brechende Änderungen nur nach Abstimmung mit der Oberfläche (Lovable) und nur 
 
     - BREAKING (abgestimmt): `<kennung>` – Begründung, mit wem/wann abgestimmt
 
+## 2.5.0 – 2026-12-15 (neue Operationen Controlling, neues Feld → MINOR)
+
+- **Neu: Controlling in der Betreiberkonsole** (`api/fragments/controlling.yaml`, 27 Operationen unter
+  `/api/admin/controlling/*`): Verbrauch je Organisation und Monat (alle Betreiberrollen), Kosten- und Ergebnisrechnung
+  (JSON und CSV), versionierte Einkaufspreise, Wechselkurse, Einstellungen/Schwellen, Verkaufspreise je Tarif/Zusatzpaket
+  mit Freigabe, individuelle Vereinbarungen, Preisprofile, Anbieterrechnungen und Warnungen (nur `operator_admin`).
+  Oberfläche: docs/lovable/ccm6-controlling.md. Keine Buchung, keine Zahlungsabwicklung.
+- `GET /api/org/plan`: neues Feld `price` (additiv) – Preis des Tarifs bzw. der individuellen Vereinbarung, nur wenn vom
+  Betreiber freigegeben, sonst `null`. Ganzzahlig in der kleinsten Einheit der Währung.
+- `GET /api/admin/plans` (`AdminPlan`): Felder `visibility` und `bookable` (immer `false`) dokumentiert.
+- Keine neuen Fehlercodes; genutzt werden `not_found`, `mfa_required`, `forbidden`, `invalid`, `confirm_mismatch`,
+  `invalid_state`, `append_only`.
+
 ## 2.4.0 – 2026-12-15 (additiv → MINOR)
 
 - **Neu: serverbestätigte Vorlagenkollektionen.** `GET /api/me` liefert `collection_grants`

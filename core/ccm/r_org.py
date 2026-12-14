@@ -357,7 +357,9 @@ def plan_get(req: Request):
         cur.execute("SELECT request_id, payload->>'plan_id' AS plan_id, requested_at FROM ccm.change_requests "
                     "WHERE kind = 'plan_change' AND status = 'pending'")
         pending = cur.fetchone()
-    return {"plan": plan, "quotas": quotas, "pending_plan_change": pending}
+        cur.execute("SELECT ccm.org_plan_price(%s) AS p", (c["org_id"],))     # nur ausdrücklich freigegebene Preise (198)
+        price = cur.fetchone()["p"]
+    return {"plan": plan, "quotas": quotas, "pending_plan_change": pending, "price": price}
 
 
 def _monthly(cur, months: int) -> list[dict]:
