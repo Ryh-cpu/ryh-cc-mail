@@ -1,0 +1,622 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment Formulare und Automationen
+  version: 1.0.0-automation
+  description: |
+    Strang Formulare/Automationen (Migration `core/sql/070_automation.sql`, Module `core/ccm/r_automation.py`,
+    `core/ccm/w_automation.py`).
+
+    Ergänzt `api/openapi.yaml` (gleiche Grundregeln: Cookie-Sitzung `__Host-ccm`, `X-CCM-Request: 1` bei jedem
+    schreibenden Aufruf unter `/api`, Fehler `{ error, details? }`, Mandant nur aus der Sitzung, Listen `{ items, next_cursor }`).
+
+    Rechte: `automation.read` (alle Rollen: Formulare und Automationen lesen), `automation.write` (owner, admin),
+    `forms.write` (owner, admin). Funktionsfreigabe je Tarif: `ccm.org_feature(org, 'automation')` (bis zum Strang
+    Tarife Platzhalter = immer frei); gesperrt → `feature_disabled` beim Aktivieren, Läufe warten.
+
+    Anmeldeformulare (öffentlich, ohne Sitzung, Pfad `/f/*` – Caddy: `docs/patches/automation-caddy.patch`)
+    - `GET /f/{org}/{form_id}[?lang=en|de|vi]`: eigenständige HTML-Seite (keine externen Quellen, keine Skripte),
+      CSP `default-src 'none'; style-src 'nonce-…'; img-src 'self'; form-action 'self'; frame-ancestors 'self' <allowed_origins>`.
+    - `POST /f/{org}/{form_id}` (application/x-www-form-urlencoded): Felder `email`, `first_name`, `last_name`, `locale`,
+      `consent=1`, `lang`, `ts` (signierter Zeitstempel aus der Seite), `website` (Honeypot, leer lassen).
+      Herkunft: ohne `Origin`, `Origin: null`, eigene Adresse oder `allowed_origins`; sonst 403.
+      Ohne gültigen Zeitstempel (z. B. einfacher HTML-Code von `embed.html_form`) zeigt die Seite die Angaben erneut,
+      die Person bestätigt mit einem Klick.
+    - JSON: `GET /f/{org}/{form_id}/token` → `{ token, min_fill_seconds, … }`; frühestens nach `min_fill_seconds`
+      `POST /f/{org}/{form_id}/submit` mit `application/json`. CORS (`Access-Control-Allow-Origin`) nur für `allowed_origins`;
+      ohne erlaubte `Origin` 403.
+    - Missbrauchsschutz: Honeypot, Mindest-Ausfüllzeit 3 s (Token 2 h gültig), IP-Begrenzung (10 Einsendungen / 10 min,
+      60 Aufrufe / 5 min), Tagesgrenze je Formular (`daily_cap`), Syntaxprüfung. Honeypot und zu schnelle Einsendungen
+      erhalten dieselbe Erfolgsantwort. Die Antwort verrät nie, ob eine Adresse existiert, gesperrt oder schon angemeldet ist.
+    - Wirkung: Kontakt anlegen (Herkunft `form`) bzw. nur leere Felder ergänzen; Einwilligung `pending` mit Textversion,
+      Double-Opt-in-Mail über den Mechanismus aus 020 (Bestätigung `/c/{org}/{token}`). Gruppen und Schlagworte des Formulars
+      erst nach Bestätigung (Kontakte mit erteilter Einwilligung: sofort, keine neue Mail). Gesperrte Adressen (jede Sperre):
+      keine Mail. Testmodus (`internal_only`): Mail nur an freigegebene Testadressen. Versand gesperrt oder Formular pausiert → Seite 503.
+
+    Automationen
+    - Auslöser: `contact_added_to_group` (`trigger_config.group_id`), `consent_granted`, `birthday` (`contacts.birthday`,
+      täglich ab `send_hour`, Standard 9 Uhr, in der Zeitzone der Organisation, sonst Asia/Ho_Chi_Minh; 29.02. im Nicht-Schaltjahr
+      am 28.02.), `date_field` (`contacts.custom.<field>` aus Strang Segmente, `offset_days`; nur wenn die Spalte existiert),
+      `scheduled_for_contact` (Datenbankschnittstelle, s. u.), `manual` (`POST …/enroll`).
+      Erkennung per Prüfpunkt je Automation; nur Ereignisse ab Aktivierung (keine Nachholung beim Reaktivieren).
+    - Ein Lauf je (Automation, Kontakt, Instanzschlüssel): `group:<group_id>`, `consent:<consent_id>`, `birthday:<jahr>`,
+      `date:<feld>:<datum>`, `sched:<context.key|termin>`, `manual:<key|datum>`.
+    - Schritte (max. 20): `send_email` (subject, body_html, locale_variants en/de/vi; Platzhalter `{{first_name}}` usw. und
+      `{{ctx.<key>}}` aus dem Kontext), `wait` (`duration {days,hours,minutes}` oder `until {weekdays: ISO 1–7, time "HH:MM"}`
+      in der Zeitzone der Organisation), `condition` (`consent_granted` | `in_group` | `field_equals`, `on_false: "end" | {goto: n}`
+      nur vorwärts), `add_to_group`, `remove_from_group`, `end`.
+    - Versand: `regular` → Einzelnachricht (`messages.mode = individual`, `automation_id`) über `ccm.enqueue_message` im Namen
+      des verantwortlichen Benutzers (`owner_user_id`; zur Versandzeit geprüft: aktive Mitgliedschaft, `messages.send` und
+      `messages.send_individual`), Idempotenz `md5('auto:<run_id>:<step>')`. Es gelten alle Prüfungen von `enqueue_message`
+      inkl. Beziehung des Kontakts, Kontingente und `per_user_hourly_sends`.
+      `marketing` → Einzel-Kampagne (`campaigns.automation_id`, ein Empfänger) mit denselben Prüfungen wie `enqueue_campaign`
+      (`campaign_blockers`: Impressum, Absender, Kontingente; `marketing_enabled`, Einwilligung, Sperrliste; Abmeldelink und Fußzeile
+      durch den Kampagnen-Worker). Verantwortlicher braucht `campaigns.send`.
+    - Versandmodus: `locked` → Lauf wartet (`blocked`, Grund `sending_locked`, neuer Versuch stündlich); `internal_only` → nur
+      freigegebene Testadressen, sonst Schritt übersprungen (Grund `recipient_not_allowed_in_test_mode`). Verantwortlicher ohne
+      Rechte → Automation wird pausiert (`paused_reason = owner_not_permitted|owner_not_member`). Wartet ein Lauf länger als
+      72 Versuche → `failed` (`blocked_too_long:<grund>`).
+
+    Datenbankschnittstelle für andere Stränge (z. B. Veranstaltungen):
+    `ccm.automation_enqueue(_org text, _automation_id uuid, _contact_id uuid, _due timestamptz, _context jsonb) → run_id uuid`
+    (ccm_app mit gesetztem `ccm.org_id`, oder ccm_worker). Nur Automationen mit Auslöser `scheduled_for_contact` in Status
+    `active` oder `paused`. `_context` ≤ 4000 Byte, `_context.key` = Instanzschlüssel (gleicher Schlüssel → gleicher Lauf; noch
+    nicht begonnene Läufe übernehmen den neuen Termin). `_due` höchstens 400 Tage in der Zukunft. Fehler: `forbidden`,
+    `not_found`, `invalid_state`, `invalid`.
+
+    Fehlercodes dieses Strangs
+    | Code | Status | Bedeutung |
+    |---|---|---|
+    | `invalid` | 422 | Eingabe ungültig; `details.fields` (z. B. `steps.2.subject`, `steps: send_email_required`, `allowed_origins: https_origin_required`) |
+    | `owner_not_permitted` | 422 | Verantwortlicher ungeeignet; `details.reason = owner_not_member | owner_not_permitted` |
+    | `automation_active` | 409 | Aktive Automation zuerst pausieren (ändern, löschen) |
+    | `invalid_state` | 409 | Statuswechsel nicht möglich (z. B. Entwurf pausieren, Lauf schon beendet) |
+    | `version_conflict` | 409 | `version` veraltet |
+    | `feature_disabled` | 403 | Tarif ohne Automationen |
+    | `marketing_locked` | 403 | Marketing-Automation ohne Marketing-Freischaltung |
+    | `send_blocked` | 422 | Testversand: Adresse ist keine freigegebene Testadresse u. a. (`details.blockers`) |
+    | `limit_reached` | 409/429 | Höchstzahl Formulare (50) / Automationen (100) bzw. Kontingent |
+paths:
+  /api/forms:
+    get:
+      tags: [forms]
+      summary: Formulare (automation.read), neueste Änderung zuerst
+      parameters:
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { in: query, name: cursor, schema: { type: string } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AutomationFormList" } } } }
+    post:
+      tags: [forms]
+      summary: Formular anlegen (forms.write). Double-Opt-in ist immer an.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AutomationFormInput" } } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/AutomationForm" } } } }
+        "403": { $ref: "#/components/responses/AutomationForbidden" }
+        "422": { $ref: "#/components/responses/AutomationInvalid" }
+  /api/forms/preview:
+    post:
+      tags: [forms]
+      summary: Live-Vorschau (auch ungespeichert) als vollständiges HTML für ein sandbox-iframe (`srcdoc`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/AutomationFormInput" }
+                - { type: object, properties: { lang: { $ref: "#/components/schemas/AutomationLocale" } } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  lang: { $ref: "#/components/schemas/AutomationLocale" }
+                  languages: { type: array, items: { $ref: "#/components/schemas/AutomationLocale" } }
+                  html: { type: string }
+  /api/forms/{form_id}:
+    parameters: [ { $ref: "#/components/parameters/AutomationFormId" } ]
+    get:
+      tags: [forms]
+      summary: Formular mit Statistik der letzten 30 Tage
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AutomationForm" } } } }
+        "404": { $ref: "#/components/responses/AutomationNotFound" }
+    patch:
+      tags: [forms]
+      summary: Formular ändern (forms.write); `status` active|paused
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AutomationFormInput" } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AutomationForm" } } } }
+        "404": { $ref: "#/components/responses/AutomationNotFound" }
+        "422": { $ref: "#/components/responses/AutomationInvalid" }
+    delete:
+      tags: [forms]
+      summary: Formular löschen (forms.write). Bestehende Kontakte/Einwilligungen bleiben.
+      responses:
+        "204": { description: gelöscht }
+        "404": { $ref: "#/components/responses/AutomationNotFound" }
+  /api/forms/{form_id}/embed:
+    parameters: [ { $ref: "#/components/parameters/AutomationFormId" } ]
+    get:
+      tags: [forms]
+      summary: Einbettungscode (iframe und einfaches HTML-Formular) und Adressen der JSON-Variante
+      parameters: [ { in: query, name: lang, schema: { $ref: "#/components/schemas/AutomationLocale" } } ]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AutomationFormEmbed" } } } }
+
+  /f/{org}/{form_id}:
+    parameters: [ { $ref: "#/components/parameters/AutomationPublicOrg" }, { $ref: "#/components/parameters/AutomationPublicFormId" } ]
+    get:
+      tags: [forms-public]
+      security: []
+      summary: Öffentliche Formularseite (HTML). 404 unbekannt, 503 pausiert bzw. Versand gesperrt.
+      parameters: [ { in: query, name: lang, schema: { $ref: "#/components/schemas/AutomationLocale" } } ]
+      responses:
+        "200": { description: HTML, content: { text/html: {} } }
+    post:
+      tags: [forms-public]
+      security: []
+      summary: Einsendung als Formular-Post (HTML-Antwort). Kein `X-CCM-Request` nötig.
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [email, consent]
+              properties:
+                email: { type: string, maxLength: 254 }
+                first_name: { type: string, maxLength: 80 }
+                last_name: { type: string, maxLength: 80 }
+                locale: { $ref: "#/components/schemas/AutomationLocale" }
+                consent: { type: string, enum: ["1"] }
+                lang: { $ref: "#/components/schemas/AutomationLocale" }
+                ts: { type: string, description: signierter Zeitstempel aus der Seite bzw. `/token` }
+                website: { type: string, description: Honeypot – muss leer sein }
+      responses:
+        "200": { description: Erfolgsseite (auch bei verworfenen Einsendungen) oder Seite zur erneuten Bestätigung, content: { text/html: {} } }
+        "403": { description: Herkunft nicht erlaubt }
+        "422": { description: Eingabefehler, Seite mit Fehlermeldungen }
+        "429": { description: Zu viele Einsendungen (IP oder Tagesgrenze) }
+  /f/{org}/{form_id}/token:
+    parameters: [ { $ref: "#/components/parameters/AutomationPublicOrg" }, { $ref: "#/components/parameters/AutomationPublicFormId" } ]
+    get:
+      tags: [forms-public]
+      security: []
+      summary: Zeitstempel-Token und Formularangaben für eigene Formulare (CORS für allowed_origins)
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  min_fill_seconds: { type: integer }
+                  fields: { $ref: "#/components/schemas/AutomationFormFields" }
+                  languages: { type: array, items: { $ref: "#/components/schemas/AutomationLocale" } }
+                  text_version: { type: string }
+                  consent_text: { $ref: "#/components/schemas/AutomationLocaleTexts" }
+        "403": { description: "`origin_not_allowed`" }
+        "404": { description: "`not_found`" }
+  /f/{org}/{form_id}/submit:
+    parameters: [ { $ref: "#/components/parameters/AutomationPublicOrg" }, { $ref: "#/components/parameters/AutomationPublicFormId" } ]
+    post:
+      tags: [forms-public]
+      security: []
+      summary: Einsendung als JSON (nur mit `Origin` aus allowed_origins; CORS)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, consent, token]
+              properties:
+                email: { type: string }
+                first_name: { type: string }
+                last_name: { type: string }
+                locale: { $ref: "#/components/schemas/AutomationLocale" }
+                consent: { type: boolean, const: true }
+                token: { type: string }
+                lang: { $ref: "#/components/schemas/AutomationLocale" }
+                website: { type: string, description: Honeypot }
+      responses:
+        "202":
+          description: angenommen (gleiche Antwort für jede gültige Einsendung)
+          content: { application/json: { schema: { type: object, properties: { status: { const: accepted }, message: { type: string } } } } }
+        "403": { description: "`origin_not_allowed`" }
+        "404": { description: "`not_found` (unbekannt, pausiert, Versand gesperrt)" }
+        "415": { description: "`unsupported_media_type`" }
+        "422": { description: "`invalid` (details.fields) oder `token_invalid` (details.reason missing|invalid|expired)" }
+        "429": { description: "`rate_limited`" }
+
+  /api/automations/features:
+    get:
+      tags: [automations]
+      summary: Freigaben und Auswahllisten für die Oberfläche
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AutomationFeatures" } } } }
+  /api/automations/templates:
+    get:
+      tags: [automations]
+      summary: Vorlagen welcome, birthday, reminder (Texte en/de/vi)
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key: { type: string, enum: [welcome, birthday, reminder] }
+                        name: { $ref: "#/components/schemas/AutomationLocaleTexts" }
+                        trigger_type: { $ref: "#/components/schemas/AutomationTriggerType" }
+                        trigger_config: { type: object }
+                        classification: { $ref: "#/components/schemas/AutomationClassification" }
+                        steps: { type: array, items: { $ref: "#/components/schemas/AutomationStep" } }
+  /api/automations:
+    get:
+      tags: [automations]
+      summary: Automationen mit Kurzstatistik
+      parameters:
+        - { in: query, name: status, schema: { type: string, description: "kommagetrennt: draft,active,paused" } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { in: query, name: cursor, schema: { type: string } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Automation" } }
+                  next_cursor: { type: [string, "null"] }
+    post:
+      tags: [automations]
+      summary: Automation anlegen (automation.write), Status draft
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AutomationInput" } } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/Automation" } } } }
+        "403": { $ref: "#/components/responses/AutomationForbidden" }
+        "422": { $ref: "#/components/responses/AutomationInvalid" }
+  /api/automations/{automation_id}:
+    parameters: [ { $ref: "#/components/parameters/AutomationId" } ]
+    get:
+      tags: [automations]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Automation" } } } }
+        "404": { $ref: "#/components/responses/AutomationNotFound" }
+    patch:
+      tags: [automations]
+      summary: Ändern nur in draft/paused (sonst 409 automation_active); optional `version`
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/AutomationInput" }
+                - { type: object, properties: { version: { type: integer } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Automation" } } } }
+        "409": { description: "`automation_active`, `version_conflict`" }
+        "422": { $ref: "#/components/responses/AutomationInvalid" }
+    delete:
+      tags: [automations]
+      summary: Löschen (nicht aktiv); Läufe werden mitgelöscht, versendete Nachrichten bleiben
+      responses:
+        "204": { description: gelöscht }
+        "409": { description: "`automation_active`" }
+  /api/automations/{automation_id}/activate:
+    parameters: [ { $ref: "#/components/parameters/AutomationId" } ]
+    post:
+      tags: [automations]
+      summary: Aktivieren (aus draft oder paused). Prüft Funktionsfreigabe, Verantwortlichen, Marketing-Freischaltung, Versandschritt.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Automation" } } } }
+        "403": { description: "`feature_disabled`, `marketing_locked`, `forbidden`" }
+        "409": { description: "`invalid_state`" }
+        "422": { description: "`owner_not_permitted`, `invalid` (steps: send_email_required)" }
+  /api/automations/{automation_id}/pause:
+    parameters: [ { $ref: "#/components/parameters/AutomationId" } ]
+    post:
+      tags: [automations]
+      summary: Pausieren (laufende Läufe warten; Wartezeiten laufen weiter)
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Automation" } } } }
+        "409": { description: "`invalid_state`" }
+  /api/automations/{automation_id}/stats:
+    parameters: [ { $ref: "#/components/parameters/AutomationId" } ]
+    get:
+      tags: [automations]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/AutomationStats" } } } }
+  /api/automations/{automation_id}/runs:
+    parameters: [ { $ref: "#/components/parameters/AutomationId" } ]
+    get:
+      tags: [automations]
+      summary: Läufe, neueste Einschreibung zuerst
+      parameters:
+        - { in: query, name: status, schema: { type: string, description: "kommagetrennt: active,blocked,completed,failed,cancelled" } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { in: query, name: cursor, schema: { type: string } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AutomationRun" } }
+                  next_cursor: { type: [string, "null"] }
+  /api/automations/{automation_id}/runs/{run_id}/cancel:
+    parameters: [ { $ref: "#/components/parameters/AutomationId" }, { in: path, name: run_id, required: true, schema: { type: string, format: uuid } } ]
+    post:
+      tags: [automations]
+      summary: Lauf abbrechen (active/blocked)
+      responses:
+        "200": { content: { application/json: { schema: { type: object } } } }
+        "409": { description: "`invalid_state`" }
+  /api/automations/{automation_id}/enroll:
+    parameters: [ { $ref: "#/components/parameters/AutomationId" } ]
+    post:
+      tags: [automations]
+      summary: Kontakte manuell einschreiben (Auslöser manual; nicht im Entwurf)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contact_ids]
+              properties:
+                contact_ids: { type: array, minItems: 1, maxItems: 1000, items: { type: string, format: uuid } }
+                key: { type: string, pattern: "^[A-Za-z0-9_.:-]{1,60}$", description: "Instanzschlüssel; Standard: heutiges Datum (UTC)" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { enrolled: { type: integer }, already_enrolled: { type: integer }, not_found: { type: integer } }
+        "409": { description: "`invalid_state` (Entwurf oder anderer Auslöser)" }
+  /api/automations/{automation_id}/test:
+    parameters: [ { $ref: "#/components/parameters/AutomationId" } ]
+    post:
+      tags: [automations]
+      summary: Testversand eines Versandschritts an eine freigegebene Testadresse (20 je Stunde und Person)
+      description: |
+        regular: Nachricht „[Test] …“ im Namen der aufrufenden Person (`messages.send` nötig), Platzhalter aus dem Kontakt zur
+        Testadresse bzw. „Test“; `{{ctx.x}}` wird als `[x]` gezeigt. marketing: Test-Kampagne über `campaign_test_send`
+        (`campaigns.write` nötig) mit Abmeldelink und Impressum.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string }
+                step_index: { type: integer, description: Standard erster send_email-Schritt }
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  queued: { type: integer }
+                  step_index: { type: integer }
+                  message_id: { type: [string, "null"], format: uuid }
+                  campaign_id: { type: [string, "null"], format: uuid }
+        "422": { description: "`send_blocked` (recipient_not_allowed_in_test_mode u. a.), `invalid`" }
+
+components:
+  parameters:
+    AutomationId: { in: path, name: automation_id, required: true, schema: { type: string, format: uuid } }
+    AutomationFormId: { in: path, name: form_id, required: true, schema: { type: string, format: uuid } }
+    AutomationPublicOrg: { in: path, name: org, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{1,39}$" } }
+    AutomationPublicFormId: { in: path, name: form_id, required: true, schema: { type: string, format: uuid } }
+  responses:
+    AutomationForbidden: { description: "`forbidden` (Recht fehlt)" }
+    AutomationNotFound: { description: "`not_found` (auch für Daten fremder Organisationen)" }
+    AutomationInvalid: { description: "`invalid` mit `details.fields`" }
+  schemas:
+    AutomationLocale: { type: string, enum: [en, de, vi] }
+    AutomationLocaleTexts:
+      type: object
+      properties: { en: { type: string }, de: { type: string }, vi: { type: string } }
+      additionalProperties: false
+    AutomationFieldMode: { type: string, enum: ["off", optional, required] }
+    AutomationFormFields:
+      type: object
+      description: E-Mail ist immer Pflicht
+      properties:
+        first_name: { $ref: "#/components/schemas/AutomationFieldMode" }
+        last_name: { $ref: "#/components/schemas/AutomationFieldMode" }
+        locale: { $ref: "#/components/schemas/AutomationFieldMode" }
+    AutomationFormTexts:
+      type: object
+      description: Eigene Texte je Sprache; leer = Standardtext
+      additionalProperties:
+        type: object
+        properties:
+          title: { type: string, maxLength: 120 }
+          intro: { type: string, maxLength: 1000 }
+          button: { type: string, maxLength: 40 }
+          success: { type: string, maxLength: 1000 }
+    AutomationFormInput:
+      type: object
+      description: "POST: name, consent_text, text_version Pflicht"
+      properties:
+        name: { type: string, maxLength: 120 }
+        status: { type: string, enum: [active, paused] }
+        fields: { $ref: "#/components/schemas/AutomationFormFields" }
+        group_ids: { type: array, maxItems: 20, items: { type: string, format: uuid }, description: nach Bestätigung zugeordnet }
+        tags: { type: array, maxItems: 20, items: { type: string, maxLength: 40 } }
+        relationship: { type: [string, "null"], enum: [member, volunteer, partner, participant, supporter, other, null], description: nur für neue Kontakte }
+        consent_text: { allOf: [ { $ref: "#/components/schemas/AutomationLocaleTexts" } ], description: "10–2000 Zeichen je Sprache; nur diese Sprachen werden angeboten" }
+        text_version: { type: string, maxLength: 100 }
+        texts: { $ref: "#/components/schemas/AutomationFormTexts" }
+        default_locale: { $ref: "#/components/schemas/AutomationLocale" }
+        allowed_origins: { type: array, maxItems: 10, items: { type: string, pattern: "^https://" } }
+        daily_cap: { type: integer, minimum: 1, maximum: 10000, default: 500 }
+    AutomationForm:
+      allOf:
+        - { $ref: "#/components/schemas/AutomationFormInput" }
+        - type: object
+          properties:
+            form_id: { type: string, format: uuid }
+            double_opt_in: { const: true }
+            urls:
+              type: object
+              properties: { page: { type: string }, submit_json: { type: string }, token_json: { type: string } }
+            stats_30_days:
+              type: object
+              properties:
+                submissions_today: { type: integer }
+                submissions: { type: integer }
+                confirmation_sent: { type: integer }
+                confirmed: { type: integer }
+                pending: { type: integer }
+                rejected: { type: integer, description: Honeypot, zu schnell, fremde Herkunft, ungültig }
+                skipped: { type: integer, description: Tagesgrenze, gesperrt, Testmodus, Kontingent }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+    AutomationFormList:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/AutomationForm" } }
+        next_cursor: { type: [string, "null"] }
+    AutomationFormEmbed:
+      type: object
+      properties:
+        lang: { $ref: "#/components/schemas/AutomationLocale" }
+        languages: { type: array, items: { $ref: "#/components/schemas/AutomationLocale" } }
+        urls: { type: object }
+        iframe_html: { type: string }
+        html_form: { type: string }
+        allowed_origins: { type: array, items: { type: string } }
+        notes: { type: array, items: { type: string } }
+    AutomationTriggerType:
+      type: string
+      enum: [contact_added_to_group, consent_granted, birthday, date_field, scheduled_for_contact, manual]
+    AutomationClassification: { type: string, enum: [regular, marketing] }
+    AutomationStep:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [send_email, wait, condition, add_to_group, remove_from_group, end] }
+        label: { type: string, maxLength: 80 }
+        subject: { type: string, maxLength: 250 }
+        body_html: { type: string, description: wird bereinigt }
+        locale_variants:
+          type: object
+          additionalProperties: { type: object, properties: { subject: { type: string }, body_html: { type: string } } }
+        duration:
+          type: object
+          properties: { days: { type: integer, maximum: 365 }, hours: { type: integer, maximum: 23 }, minutes: { type: integer, maximum: 59 } }
+        until:
+          type: object
+          properties:
+            weekdays: { type: array, items: { type: integer, minimum: 1, maximum: 7 }, description: "ISO 1 = Montag; leer = jeder Tag" }
+            time: { type: string, pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" }
+        check:
+          type: object
+          properties:
+            kind: { type: string, enum: [consent_granted, in_group, field_equals] }
+            group_id: { type: string, format: uuid }
+            field: { type: string, description: "first_name, last_name, salutation, organisation, locale, relationship, source oder custom.<key>" }
+            value: { type: string, maxLength: 200 }
+        on_false:
+          oneOf:
+            - { const: end }
+            - { type: object, properties: { goto: { type: integer, description: Index eines späteren Schritts } } }
+        group_id: { type: string, format: uuid }
+    AutomationInput:
+      type: object
+      description: "POST: name, trigger_type, classification, steps Pflicht"
+      properties:
+        name: { type: string, maxLength: 120 }
+        description: { type: [string, "null"], maxLength: 500 }
+        trigger_type: { $ref: "#/components/schemas/AutomationTriggerType" }
+        trigger_config:
+          type: object
+          properties:
+            group_id: { type: string, format: uuid }
+            send_hour: { type: integer, minimum: 0, maximum: 23, default: 9 }
+            field: { type: string }
+            offset_days: { type: integer, minimum: -365, maximum: 365 }
+        classification: { $ref: "#/components/schemas/AutomationClassification" }
+        steps: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/AutomationStep" } }
+        owner_user_id: { type: string, format: uuid, description: Standard aufrufende Person }
+        sender_id: { type: [string, "null"], format: uuid }
+    AutomationStats:
+      type: object
+      properties:
+        enrolled: { type: integer }
+        active: { type: integer, description: active + blocked }
+        blocked: { type: integer }
+        completed: { type: integer }
+        failed: { type: integer }
+        cancelled: { type: integer }
+        last_enrolled_at: { type: [string, "null"], format: date-time }
+        emails_queued: { type: integer }
+        emails_sent: { type: integer }
+    Automation:
+      allOf:
+        - { $ref: "#/components/schemas/AutomationInput" }
+        - type: object
+          properties:
+            automation_id: { type: string, format: uuid }
+            status: { type: string, enum: [draft, active, paused] }
+            paused_reason: { type: [string, "null"], description: "user, owner_not_permitted, owner_not_member" }
+            owner_problem: { type: [string, "null"], enum: [owner_not_member, owner_not_permitted, null] }
+            version: { type: integer }
+            activated_at: { type: [string, "null"], format: date-time }
+            created_by: { type: string, format: uuid }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+            stats: { $ref: "#/components/schemas/AutomationStats" }
+    AutomationRun:
+      type: object
+      properties:
+        run_id: { type: string, format: uuid }
+        contact_id: { type: string, format: uuid }
+        email: { type: [string, "null"] }
+        name: { type: [string, "null"] }
+        instance_key: { type: string }
+        status: { type: string, enum: [active, blocked, completed, failed, cancelled] }
+        step_index: { type: integer }
+        next_at: { type: [string, "null"], format: date-time }
+        attempt: { type: integer }
+        last_reason: { type: [string, "null"], description: "z. B. sending_locked, marketing_locked, owner_not_permitted, limit_reached, condition_not_met, consent_missing, suppressed, recipient_not_allowed_in_test_mode, relationship_missing" }
+        context: { type: object }
+        history: { type: array, description: "letzte 40 Ereignisse {at, step, type, outcome, reason?, message_id?, campaign_id?}", items: { type: object } }
+        enrolled_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+    AutomationFeatures:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        reason: { type: [string, "null"] }
+        marketing_enabled: { type: boolean }
+        sending_mode: { type: string, enum: [locked, internal_only, live] }
+        timezone: { type: string }
+        max_steps: { type: integer }
+        locales: { type: array, items: { $ref: "#/components/schemas/AutomationLocale" } }
+        triggers: { type: array, items: { type: object, properties: { type: { $ref: "#/components/schemas/AutomationTriggerType" }, available: { type: boolean } } } }
+        step_types: { type: array, items: { type: string } }
+        placeholders: { type: array, items: { type: string } }
+        context_placeholder: { type: string }
+        condition_fields: { type: array, items: { type: string } }
+        can_write: { type: boolean }
+        can_manage_forms: { type: boolean }
