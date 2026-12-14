@@ -226,7 +226,7 @@ def campaigns_features(req: Request):
 def campaigns_list(req: Request, status: str = "", q: str = "", limit: int = 50, cursor: str | None = None):
     c = ctx(req)
     need(c, "campaigns.read")
-    where, args = ["TRUE"], []
+    where, args = ["automation_id IS NULL"], []          # Einzel-Kampagnen der Automationen (070) gehören nicht in die Liste
     if status:
         sts = [s for s in status.split(",") if s]
         if any(s not in STATUSES for s in sts):
