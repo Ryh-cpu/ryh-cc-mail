@@ -190,7 +190,7 @@ components:
         - version_conflict
       x-error-codes:
         account_disabled: { status: 403, de: "Konto gesperrt", en: "Account disabled" }
-        addon_active: { status: 409, de: "TODO", en: "TODO" }
+        addon_active: { status: 409, de: "Zusatzpaket bereits aktiv", en: "Add-on already active" }
         address_taken: { status: 409, de: "Adresse bereits vergeben", en: "Address already taken" }
         ai_bad_output: { status: 502, de: "KI-Antwort unbrauchbar", en: "AI returned unusable output" }
         ai_confirmation_required: { status: [403, 409], de: "Auftragsverarbeitung (KI) noch nicht bestätigt", en: "AI data-processing terms not yet confirmed" }
@@ -204,40 +204,40 @@ components:
         ai_provider_unavailable: { status: 503, de: "Kein KI-Anbieter verfügbar", en: "No AI provider available" }
         ai_quota_exceeded: { status: 429, de: "KI-Kontingent des Monats erschöpft", en: "Monthly AI quota exceeded" }
         ai_timeout: { status: 504, de: "KI-Anbieter antwortet nicht rechtzeitig", en: "AI provider timed out" }
-        already_cancelled: { status: 409, de: "TODO", en: "TODO" }
+        already_cancelled: { status: 409, de: "Bereits abgebrochen", en: "Already cancelled" }
         already_sent: { status: 409, de: "Bereits versendet bzw. gestartet", en: "Already sent or started" }
-        append_only: { status: 409, de: "TODO", en: "TODO" }
-        approval_closed: { status: 409, de: "TODO", en: "TODO" }
-        approval_not_pending: { status: 409, de: "TODO", en: "TODO" }
-        approval_pending: { status: 409, de: "TODO", en: "TODO" }
-        approval_required: { status: 409, de: "TODO", en: "TODO" }
-        approval_stale: { status: 409, de: "TODO", en: "TODO" }
+        append_only: { status: 409, de: "Verlauf kann nur ergänzt, nicht geändert werden", en: "Activity log is append-only" }
+        approval_closed: { status: 409, de: "Freigabe bereits abgeschlossen (details.status)", en: "Approval already closed (details.status)" }
+        approval_not_pending: { status: 409, de: "Freigabe nicht mehr offen (details.status)", en: "Approval no longer pending (details.status)" }
+        approval_pending: { status: 409, de: "Freigabe steht noch aus", en: "Approval still pending" }
+        approval_required: { status: 409, de: "Freigabe erforderlich (details.rule)", en: "Approval required (details.rule)" }
+        approval_stale: { status: 409, de: "Freigabe veraltet – Inhalt seither geändert", en: "Approval stale – content changed since" }
         attachment_in_use: { status: 409, de: "Anhang wird noch verwendet", en: "Attachment still in use" }
         attachment_not_clean: { status: 409, de: "Anhang nicht (oder noch nicht) als sauber geprüft", en: "Attachment not (yet) scanned clean" }
-        attachment_scan_pending: { status: 409, de: "TODO", en: "TODO" }
+        attachment_scan_pending: { status: 409, de: "Virenprüfung des Anhangs läuft noch", en: "Attachment virus scan still pending" }
         attachments_unavailable: { status: 503, de: "Anhänge zurzeit nicht verfügbar (Virenprüfung)", en: "Attachments unavailable (virus scanner)" }
         automation_active: { status: 409, de: "Automation aktiv – erst pausieren", en: "Automation is active – pause it first" }
         confirm_mismatch: { status: 409, de: "Bestätigung passt nicht zu den offenen Warnungen", en: "Confirmation does not match open warnings" }
-        confirm_permanent: { status: 409, de: "TODO", en: "TODO" }
+        confirm_permanent: { status: 409, de: "Endgültiges Löschen muss bestätigt werden (permanent=true)", en: "Permanent deletion must be confirmed (permanent=true)" }
         conflict: { status: 409, de: "Konflikt mit vorhandenen Daten (Eindeutigkeit)", en: "Conflict with existing data (uniqueness)" }
         consent_already_granted: { status: 409, de: "Einwilligung liegt bereits vor", en: "Consent already granted" }
         contact_exists: { status: 409, de: "Kontakt mit dieser Adresse existiert", en: "Contact with this address exists" }
-        credentials_required: { status: 409, de: "TODO", en: "TODO" }
+        credentials_required: { status: 409, de: "Zugangsdaten fehlen oder sind ungültig – bitte erneut eingeben", en: "Credentials missing or invalid – please re-enter" }
         csrf: { status: 403, de: "Schreibender Aufruf ohne X-CCM-Request: 1 oder fremde Herkunft", en: "Write call without X-CCM-Request: 1 or foreign origin" }
         csv_invalid: { status: 422, de: "CSV-Datei nicht lesbar", en: "CSV file unreadable" }
         csv_no_email_column: { status: 422, de: "CSV ohne E-Mail-Spalte", en: "CSV has no e-mail column" }
         csv_too_many_rows: { status: 422, de: "CSV hat zu viele Zeilen", en: "CSV has too many rows" }
-        cursor_expired: { status: 409, de: "TODO", en: "TODO" }
+        cursor_expired: { status: 409, de: "Blättermarke veraltet (Ordner geändert) – Liste neu laden", en: "Cursor expired (folder changed) – reload list" }
         custom_invalid: { status: 422, de: "Wert eines Kontaktfelds ungültig", en: "Custom field value invalid" }
         domain_blocked: { status: 422, de: "Domain nicht zulässig", en: "Domain not allowed" }
         domain_exists: { status: 409, de: "Domain bereits angelegt", en: "Domain already exists" }
         domain_in_use: { status: 409, de: "Domain wird noch verwendet", en: "Domain still in use" }
         domain_not_verified: { status: 409, de: "Domain noch nicht bestätigt", en: "Domain not verified yet" }
         domain_taken: { status: 409, de: "Domain gehört einer anderen Organisation", en: "Domain belongs to another organisation" }
-        draft_locked: { status: 409, de: "TODO", en: "TODO" }
-        draft_not_shared: { status: 403, de: "TODO", en: "TODO" }
-        dynamic_content_invalid: { status: 400, de: "TODO", en: "TODO" }
-        edit_window_closed: { status: 409, de: "TODO", en: "TODO" }
+        draft_locked: { status: 409, de: "Entwurf wird gerade von jemand anderem bearbeitet (details.lock)", en: "Draft is locked by someone else (details.lock)" }
+        draft_not_shared: { status: 403, de: "Entwurf ist nicht geteilt", en: "Draft is not shared" }
+        dynamic_content_invalid: { status: 422, de: "Feldgrund bei invalid (details.fields): dynamischer Inhalt ungültig", en: "Field reason for invalid (details.fields): dynamic content invalid" }
+        edit_window_closed: { status: 409, de: "Bearbeitungszeitraum abgelaufen", en: "Edit window closed" }
         error: { status: 400, de: "Allgemeiner Fehler (Protokollfehler, unerwarteter Status)", en: "Generic error (protocol error, unexpected status)" }
         external_forwarding_disabled: { status: 403, de: "Weiterleitung an externe Adressen nicht erlaubt", en: "Forwarding to external addresses disabled" }
         feature_disabled: { status: 403, de: "Funktion im Tarif nicht freigeschaltet", en: "Feature not enabled in plan" }
@@ -246,16 +246,16 @@ components:
         field_in_use: { status: 409, de: "Feld wird noch verwendet", en: "Field still in use" }
         field_in_use_by_segments: { status: 409, de: "Feld wird von Segmenten verwendet", en: "Field used by segments" }
         field_limit_reached: { status: 409, de: "Höchstzahl an Kontaktfeldern erreicht", en: "Custom field limit reached" }
-        file_invalid: { status: 422, de: "TODO", en: "TODO" }
+        file_invalid: { status: 422, de: "Datei nicht lesbar (details.reason)", en: "File unreadable (details.reason)" }
         file_too_large: { status: 413, de: "Datei zu groß", en: "File too large" }
-        file_type_blocked_by_policy: { status: 415, de: "TODO", en: "TODO" }
+        file_type_blocked_by_policy: { status: 415, de: "Dateityp durch Richtlinie der Organisation gesperrt", en: "File type blocked by organisation policy" }
         file_type_not_allowed: { status: 415, de: "Dateityp nicht erlaubt", en: "File type not allowed" }
         folder_exists: { status: 409, de: "Ordner existiert bereits", en: "Folder already exists" }
-        folder_not_empty: { status: 409, de: "TODO", en: "TODO" }
-        folder_not_found: { status: 404, de: "TODO", en: "TODO" }
+        folder_not_empty: { status: 409, de: "Ordner ist nicht leer (details.messages)", en: "Folder is not empty (details.messages)" }
+        folder_not_found: { status: 404, de: "Ordner nicht gefunden", en: "Folder not found" }
         forbidden: { status: 403, de: "Recht fehlt", en: "Missing permission" }
         group_exists: { status: 409, de: "Gruppe existiert bereits", en: "Group already exists" }
-        https_required: { status: 400, de: "TODO", en: "TODO" }
+        https_required: { status: 422, de: "Feldgrund bei invalid (details.fields): Adresse muss mit https:// beginnen", en: "Field reason for invalid (details.fields): URL must use https://" }
         idempotency_key_reused: { status: 409, de: "Idempotency-Key bereits für andere Aktion verwendet", en: "Idempotency key reused for another action" }
         import_already_committed: { status: 409, de: "Import bereits übernommen oder verworfen", en: "Import already committed or discarded" }
         in_use: { status: 409, de: "Wird noch verwendet", en: "Still in use" }
@@ -270,86 +270,86 @@ components:
         invite_not_open: { status: 409, de: "Einladung nicht mehr offen", en: "Invitation no longer open" }
         invite_org_mismatch: { status: 403, de: "Einladung gehört zu einer anderen Organisation", en: "Invitation belongs to another organisation" }
         invite_used: { status: 410, de: "Einladung bereits verwendet", en: "Invitation already used" }
-        job_busy: { status: 409, de: "TODO", en: "TODO" }
-        job_finished: { status: 409, de: "TODO", en: "TODO" }
-        job_not_active: { status: 409, de: "TODO", en: "TODO" }
-        job_not_draft: { status: 409, de: "TODO", en: "TODO" }
-        job_not_paused: { status: 409, de: "TODO", en: "TODO" }
+        job_busy: { status: 409, de: "Auftrag wird gerade bearbeitet", en: "Job is busy" }
+        job_finished: { status: 409, de: "Auftrag bereits beendet", en: "Job already finished" }
+        job_not_active: { status: 409, de: "Auftrag läuft nicht (details.status)", en: "Job not running (details.status)" }
+        job_not_draft: { status: 409, de: "Auftrag ist kein Entwurf mehr (details.status)", en: "Job is no longer a draft (details.status)" }
+        job_not_paused: { status: 409, de: "Auftrag ist nicht pausiert (details.status)", en: "Job is not paused (details.status)" }
         last_owner: { status: 409, de: "Letzte Eigentümerrolle kann nicht entfernt werden", en: "Cannot remove the last owner" }
-        legal_hold: { status: 409, de: "TODO", en: "TODO" }
+        legal_hold: { status: 409, de: "Aufbewahrungssperre (Legal Hold) aktiv – Löschen nicht möglich", en: "Legal hold active – deletion not possible" }
         limit_reached: { status: [409, 429], de: "Limit oder Kontingent erreicht (details: Art, Grenze)", en: "Limit or quota reached (details: kind, limit)" }
-        link_expired: { status: 403, de: "TODO", en: "TODO" }
-        mail_infrastructure_pending: { status: 503, de: "TODO", en: "TODO" }
-        mail_server_error: { status: 502, de: "TODO", en: "TODO" }
-        mailbox_busy: { status: 409, de: "TODO", en: "TODO" }
+        link_expired: { status: 403, de: "Link abgelaufen oder ungültig", en: "Link expired or invalid" }
+        mail_infrastructure_pending: { status: 503, de: "Mailserver für die Organisation noch nicht eingerichtet", en: "Mail infrastructure not set up yet" }
+        mail_server_error: { status: 502, de: "Fehler beim Mailserver (details.code)", en: "Mail server error (details.code)" }
+        mailbox_busy: { status: 409, de: "Postfach ist gerade belegt, später erneut", en: "Mailbox busy, retry later" }
         mailbox_deleting: { status: 409, de: "Postfach wird gerade gelöscht", en: "Mailbox is being deleted" }
         mailbox_not_ready: { status: 409, de: "Postfach noch nicht bereit", en: "Mailbox not ready" }
-        mailbox_unavailable: { status: 409, de: "TODO", en: "TODO" }
+        mailbox_unavailable: { status: 409, de: "Postfach nicht verfügbar (nicht aktiv)", en: "Mailbox unavailable (not active)" }
         mailcow_error: { status: 502, de: "Fehler beim Mailserver (Mailcow)", en: "Mail server (Mailcow) error" }
         marketing_locked: { status: 403, de: "Marketing für die Organisation nicht freigeschaltet", en: "Marketing not enabled for the organisation" }
-        media_in_use: { status: 409, de: "TODO", en: "TODO" }
+        media_in_use: { status: 409, de: "Medium wird noch verwendet (details.usage)", en: "Media still in use (details.usage)" }
         message_in_progress: { status: 409, de: "Nachricht wird gerade versendet", en: "Message is being sent" }
-        message_too_large: { status: 413, de: "TODO", en: "TODO" }
+        message_too_large: { status: 413, de: "Nachricht zu groß", en: "Message too large" }
         mfa_required: { status: 403, de: "Betreiberkonsole verlangt Anmeldung mit MFA", en: "Operator console requires MFA sign-in" }
-        migration_active: { status: 409, de: "TODO", en: "TODO" }
-        migration_key_missing: { status: 503, de: "TODO", en: "TODO" }
-        no_folders_selected: { status: 409, de: "TODO", en: "TODO" }
+        migration_active: { status: 409, de: "Eine Übernahme läuft noch", en: "A migration is still active" }
+        migration_key_missing: { status: 503, de: "Schlüssel für Zugangsdaten nicht konfiguriert", en: "Credential encryption key not configured" }
+        no_folders_selected: { status: 409, de: "Keine Ordner ausgewählt", en: "No folders selected" }
         no_membership: { status: 403, de: "Keine Mitgliedschaft in dieser Organisation", en: "No membership in this organisation" }
         not_a_draft: { status: 409, de: "Kein Entwurf mehr", en: "Not a draft anymore" }
-        not_allowed_in_columns: { status: 400, de: "TODO", en: "TODO" }
+        not_allowed_in_columns: { status: 422, de: "Feldgrund bei invalid (details.fields): Baustein in Spalten nicht erlaubt", en: "Field reason for invalid (details.fields): block not allowed in columns" }
         not_available_yet: { status: 403, de: "Funktion (noch) nicht verfügbar, z. B. Posteingang", en: "Feature not available yet, e.g. inbox" }
         not_found: { status: [404, 405], de: "Nicht gefunden (auch fremde Daten)", en: "Not found (also other tenants' data)" }
         not_in_trash: { status: 409, de: "Nicht im Papierkorb", en: "Not in trash" }
-        not_queued: { status: 409, de: "TODO", en: "TODO" }
+        not_queued: { status: 409, de: "Nachricht ist nicht eingeplant", en: "Message is not queued" }
         not_restorable: { status: 409, de: "Nicht wiederherstellbar", en: "Not restorable" }
         not_sent: { status: 409, de: "Noch nicht versendet", en: "Not sent yet" }
         not_shared: { status: 422, de: "Postfach ist nicht geteilt", en: "Mailbox is not shared" }
-        oauth_not_configured: { status: 409, de: "TODO", en: "TODO" }
+        oauth_not_configured: { status: 409, de: "OAuth-Anmeldung für diesen Anbieter nicht eingerichtet", en: "OAuth not configured for this provider" }
         option_in_use: { status: 409, de: "Auswahlwert wird von Kontakten verwendet", en: "Option value used by contacts" }
         org_ended: { status: 409, de: "Organisation beendet", en: "Organisation ended" }
         org_paused: { status: 403, de: "Organisation pausiert", en: "Organisation paused" }
         origin_not_allowed: { status: 403, de: "Herkunft für dieses Formular nicht erlaubt", en: "Origin not allowed for this form" }
         owner_not_permitted: { status: 422, de: "Verantwortliche Person hat das nötige Recht nicht", en: "Responsible user lacks the required permission" }
         pending_infrastructure: { status: 503, de: "Mailserver noch nicht angebunden", en: "Mail server not connected yet" }
-        preflight_required: { status: 409, de: "TODO", en: "TODO" }
-        project_archived: { status: 409, de: "TODO", en: "TODO" }
+        preflight_required: { status: 409, de: "Erst Vorprüfung durchführen", en: "Preflight check required first" }
+        project_archived: { status: 409, de: "Projekt ist archiviert", en: "Project is archived" }
         purpose_mismatch: { status: 422, de: "Domain für diesen Zweck nicht vorgesehen", en: "Domain not intended for this purpose" }
-        quota_insufficient: { status: 409, de: "TODO", en: "TODO" }
+        quota_insufficient: { status: 409, de: "Speicherplatz reicht nicht (details: benötigt/verfügbar)", en: "Insufficient storage quota (details: required/available)" }
         rate_limited: { status: 429, de: "Zu viele Anfragen, später erneut", en: "Too many requests, retry later" }
-        registration_closed: { status: 403, de: "TODO", en: "TODO" }
+        registration_closed: { status: 403, de: "Registrierung geschlossen", en: "Registration closed" }
         request_closed: { status: 409, de: "Anfrage bereits entschieden", en: "Request already decided" }
         request_exists: { status: 409, de: "Offene Anfrage existiert bereits", en: "Open request already exists" }
-        required: { status: 400, de: "TODO", en: "TODO" }
+        required: { status: 422, de: "Feldgrund bei invalid (details.fields): Pflichtangabe fehlt", en: "Field reason for invalid (details.fields): required" }
         requires_double_opt_in: { status: 409, de: "Einwilligung verlangt Double-Opt-in", en: "Consent requires double opt-in" }
-        role_in_use: { status: 409, de: "TODO", en: "TODO" }
+        role_in_use: { status: 409, de: "Rolle ist noch Mitgliedern zugewiesen (details.members)", en: "Role still assigned to members (details.members)" }
         segment_exists: { status: 409, de: "Segment existiert bereits", en: "Segment already exists" }
         segment_in_use: { status: 409, de: "Segment wird noch verwendet", en: "Segment still in use" }
         segment_timeout: { status: 422, de: "Segment zu aufwendig (Zeitlimit)", en: "Segment too expensive (time limit)" }
         send_blocked: { status: 422, de: "Versand blockiert (details.blockers)", en: "Sending blocked (details.blockers)" }
         sender_unverified: { status: 409, de: "Absender noch nicht bestätigt", en: "Sender not verified" }
         sending_locked: { status: 403, de: "Versand für die Organisation gesperrt", en: "Sending locked for the organisation" }
-        signup_invalid: { status: 410, de: "TODO", en: "TODO" }
-        slug_taken: { status: 409, de: "TODO", en: "TODO" }
-        special_folder: { status: 409, de: "TODO", en: "TODO" }
+        signup_invalid: { status: 410, de: "Registrierungslink ungültig oder abgelaufen", en: "Sign-up link invalid or expired" }
+        slug_taken: { status: 409, de: "Kennung bereits vergeben", en: "Identifier already taken" }
+        special_folder: { status: 409, de: "Systemordner kann nicht geändert oder gelöscht werden", en: "Special folder cannot be changed or deleted" }
         stats_timeout: { status: 503, de: "Statistik zu aufwendig, später erneut", en: "Statistics timed out, retry later" }
         suppressed: { status: 409, de: "Adresse gesperrt (Sperrliste)", en: "Address suppressed" }
         suppression_not_removable: { status: 409, de: "Sperre kann nicht aufgehoben werden (Bounce/Beschwerde)", en: "Suppression cannot be removed (bounce/complaint)" }
-        system_role_immutable: { status: 409, de: "TODO", en: "TODO" }
-        tag_exists: { status: 409, de: "TODO", en: "TODO" }
+        system_role_immutable: { status: 409, de: "Systemrolle kann nicht geändert werden", en: "System role cannot be changed" }
+        tag_exists: { status: 409, de: "Schlagwort existiert bereits", en: "Tag already exists" }
         token_invalid: { status: 422, de: "Formular-Token ungültig oder abgelaufen", en: "Form token invalid or expired" }
         too_large: { status: 413, de: "Anfrage zu groß", en: "Request too large" }
-        too_late: { status: 409, de: "TODO", en: "TODO" }
-        too_long: { status: 400, de: "TODO", en: "TODO" }
-        too_many_contacts: { status: 422, de: "TODO", en: "TODO" }
-        too_many_external_recipients: { status: 422, de: "TODO", en: "TODO" }
+        too_late: { status: 409, de: "Zu spät – bereits in Bearbeitung oder versendet (details.state)", en: "Too late – already processing or sent (details.state)" }
+        too_long: { status: 422, de: "Feldgrund bei invalid (details.fields): zu lang", en: "Field reason for invalid (details.fields): too long" }
+        too_many_contacts: { status: 422, de: "Zu viele Kontakte (details.max)", en: "Too many contacts (details.max)" }
+        too_many_external_recipients: { status: 422, de: "Zu viele externe Empfänger (details.limit)", en: "Too many external recipients (details.limit)" }
         too_many_folders: { status: 409, de: "Zu viele Ordner", en: "Too many folders" }
-        too_many_recipients: { status: 422, de: "TODO", en: "TODO" }
+        too_many_recipients: { status: 422, de: "Zu viele Empfänger (details.limit)", en: "Too many recipients (details.limit)" }
         too_many_signatures: { status: 409, de: "Zu viele Signaturen", en: "Too many signatures" }
         too_recent: { status: 409, de: "Zu kurz nach der letzten Aktion", en: "Too soon after the last action" }
-        two_or_three_required: { status: 400, de: "TODO", en: "TODO" }
+        two_or_three_required: { status: 422, de: "Feldgrund bei invalid (details.fields): zwei oder drei Spalten nötig", en: "Field reason for invalid (details.fields): two or three columns required" }
         unauthenticated: { status: 401, de: "Nicht angemeldet", en: "Not signed in" }
         unavailable: { status: 503, de: "Vorübergehend nicht verfügbar", en: "Temporarily unavailable" }
         unsubscribe_unavailable: { status: 503, de: "Abmeldelinks nicht konfiguriert – Versand nicht möglich", en: "Unsubscribe links not configured – cannot send" }
         unsupported_media_type: { status: 415, de: "Medientyp nicht unterstützt", en: "Unsupported media type" }
-        url_invalid: { status: 400, de: "TODO", en: "TODO" }
+        url_invalid: { status: 422, de: "Feldgrund bei invalid (details.fields): Adresse ungültig", en: "Field reason for invalid (details.fields): URL invalid" }
         version_conflict: { status: 409, de: "Zwischenzeitlich geändert (Version veraltet)", en: "Changed meanwhile (stale version)" }

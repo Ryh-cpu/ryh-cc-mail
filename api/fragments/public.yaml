@@ -113,7 +113,39 @@ paths:
       x-feature: none
       x-gates: []
       summary: Zustellereignisse des Versanddienstes (Svix-Signatur mit RESEND_WEBHOOK_SECRET; nicht für die Oberfläche)
-      responses: { "200": { description: Verarbeitet, content: { application/json: { schema: { type: object, required: [ok], properties: { ok: { type: boolean } } } } } }, "401": { description: Signatur ungültig (wird als Betriebsereignis gezählt) } }
+      requestBody:
+        description: Ereignis im Format des Versanddienstes (Svix); höchstens 1 MB. Signatur über die Header svix-id, svix-timestamp, svix-signature.
+        content:
+          application/json:
+            schema:
+              type: object
+              description: "type ist nötig (sonst 400 invalid)"
+              properties:
+                type: { type: string, description: "Pflicht; z. B. email.delivered, email.bounced, email.complained, email.received; andere Typen werden ignoriert" }
+                created_at: { type: string }
+                data:
+                  type: object
+                  properties:
+                    email_id: { type: string }
+                    to: { description: "Adresse oder Liste von Adressen", anyOf: [ { type: string }, { type: array, items: { type: string } } ] }
+                    from: { type: string }
+                    subject: { type: string }
+                    created_at: { type: string }
+                    reason: { type: string }
+                    bounce: { type: object, properties: { type: { type: string }, subType: { type: string }, message: { type: string } } }
+      responses:
+        "200":
+          description: Verarbeitet
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean }
+                  stored: { type: integer, description: "nur bei email.received: Anzahl gespeicherter Eingänge" }
+        "400": { description: "invalid (kein JSON oder ohne type)" }
+        "401": { description: Signatur ungültig (wird als Betriebsereignis gezählt) }
   /m/{org_id}/{media_id}/{name}:
     parameters:
       - { name: org_id, in: path, required: true, schema: { type: string } }
@@ -132,13 +164,13 @@ paths:
       x-feature: tracking
       x-gates: []
       summary: Umfrageseite (zählt nie – Schutz vor Link-Scannern)
-      responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: "Token ungültig, Umfrage geschlossen" } }
+      responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: "Token ungültig, Umfrage geschlossen", content: { text/html: { schema: { type: string } } } } }
     post:
       x-permission: public
       x-feature: tracking
       x-gates: []
       summary: Antwort speichern (anonym oder – nur mit Rechtsgrundlage – empfängerbezogen)
-      responses: { "200": { description: HTML-Bestätigung, content: { text/html: {} } }, "404": { description: Token ungültig } }
+      responses: { "200": { description: HTML-Bestätigung, content: { text/html: {} } }, "404": { description: "Token ungültig", content: { text/html: { schema: { type: string } } } } }
   /pc/{org_id}/{ref}/{tok}:
     parameters:
       - { name: org_id, in: path, required: true, schema: { type: string } }
@@ -149,13 +181,13 @@ paths:
       x-feature: none
       x-gates: []
       summary: Präferenzcenter (Themen, Sprache, Pause 30/90 Tage, alles abbestellen); ändert nichts
-      responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: Token ungültig oder Präferenzcenter aus } }
+      responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: "Token ungültig oder Präferenzcenter aus", content: { text/html: { schema: { type: string } } } } }
     post:
       x-permission: public
       x-feature: none
       x-gates: []
       summary: Präferenzen speichern (Präferenz ≠ Einwilligung; „alles abbestellen“ wirkt wie /u)
-      responses: { "200": { description: HTML-Bestätigung, content: { text/html: {} } }, "404": { description: Token ungültig } }
+      responses: { "200": { description: HTML-Bestätigung, content: { text/html: {} } }, "404": { description: "Token ungültig", content: { text/html: { schema: { type: string } } } } }
   /archive/{org_id}:
     parameters: [{ name: org_id, in: path, required: true, schema: { type: string } }]
     get:
@@ -163,7 +195,7 @@ paths:
       x-feature: none
       x-gates: []
       summary: Öffentliches Kampagnenarchiv der Organisation (nur freigegebene Kampagnen, ohne personenbezogene Daten)
-      responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: Archiv aus } }
+      responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: "Archiv aus", content: { text/html: { schema: { type: string } } } } }
   /archive/{org_id}/{slug}:
     parameters:
       - { name: org_id, in: path, required: true, schema: { type: string } }
@@ -173,4 +205,4 @@ paths:
       x-feature: none
       x-gates: []
       summary: Webversion einer Kampagne (neutrale Platzhalter, keine Messung)
-      responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: Nicht veröffentlicht } }
+      responses: { "200": { description: HTML, content: { text/html: {} } }, "404": { description: "Nicht veröffentlicht", content: { text/html: { schema: { type: string } } } } }

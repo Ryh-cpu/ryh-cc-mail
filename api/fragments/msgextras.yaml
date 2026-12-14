@@ -208,7 +208,15 @@ paths:
       summary: Planung aufheben (messages.send) – Nachricht wird wieder Entwurf, `send_at` gelöscht
       parameters: [ { $ref: "#/components/parameters/MsgxMessageId" } ]
       responses:
-        "200": { description: "Nachricht (Schema `Message`) plus `recall`" }
+        "200":
+          description: "Nachricht (Schema `Message`) plus `recall`"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Message" }
+                  - type: object
+                    properties: { recall: { $ref: "#/components/schemas/MsgxRecall" } }
         "409": { $ref: "#/components/responses/MsgxError" }
 
   /api/delegations:
@@ -396,7 +404,9 @@ paths:
       summary: Einladung entfernen (messages.write) – 404 wenn keine
       parameters: [ { $ref: "#/components/parameters/MsgxMessageId" } ]
       responses:
-        "200": { description: "Nachricht (Schema `Message`)" }
+        "200":
+          description: "Nachricht (Schema `Message`)"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } }
         "404": { $ref: "#/components/responses/MsgxError" }
 
   /api/contacts/{contact_id}/notes:
@@ -534,7 +544,9 @@ components:
         priority: { type: string, enum: [low, normal, high] }
         send_at: { type: [string, "null"], format: date-time }
         identity_id: { type: [string, "null"], format: uuid }
-        identity: { oneOf: [ { $ref: "#/components/schemas/MsgxIdentity" }, { type: "null" } ] }
+        identity:
+          description: "Gewählte Identität; ist sie nicht mehr verfügbar, MsgxIdentityUnavailable (available: false)"
+          oneOf: [ { $ref: "#/components/schemas/MsgxIdentity" }, { $ref: "#/components/schemas/MsgxIdentityUnavailable" }, { type: "null" } ]
         undo_until: { type: [string, "null"], format: date-time, description: Nur solange eingereiht und Rückrufzeit läuft }
         scheduled_for: { type: [string, "null"], format: date-time }
     MsgxPolicy:
@@ -570,6 +582,18 @@ components:
         mode: { type: string, enum: [own, send_as, on_behalf] }
         kind: { type: string, enum: [org, personal] }
         is_default: { type: boolean }
+    MsgxIdentityUnavailable:
+      type: object
+      required: [available]
+      description: Gewählte Identität nicht mehr verfügbar (z. B. Recht oder Domain entzogen) – beim Senden 403 identity_not_allowed.
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: "null" }
+        display_name: { type: "null" }
+        mode: { type: "null" }
+        kind: { type: "null" }
+        is_default: { type: boolean, const: false }
+        available: { type: boolean, const: false }
     MsgxDelegation:
       type: object
       properties:

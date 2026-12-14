@@ -6,6 +6,59 @@ Brechende Änderungen nur nach Abstimmung mit der Oberfläche (Lovable) und nur 
 
     - BREAKING (abgestimmt): `<kennung>` – Begründung, mit wem/wann abgestimmt
 
+## 2.1.1 – 2026-12-14
+
+Präzisierung des Vertrags nach der strengen Laufzeitprüfung (`CONTRACT_STRICT=1`): Der Vertrag beschreibt jetzt jede in
+den Tests beobachtete Antwort. Das Verhalten der API ist unverändert. `apidiff` gegen 2.1.0 meldet nichts Brechendes.
+
+Korrekturen (Vertrag an das tatsächliche Verhalten angeglichen):
+- `collab.yaml`: doppelter Schlüssel `state` in `CollabListItem` entfernt. js-yaml brach daran ab, PyYAML nahm den
+  zweiten Wert. Wirksam bleibt `type: string`; die Beschreibung nennt beide Bedeutungen.
+- Antwortschemata ergänzt, wo bisher nur eine Beschreibung stand:
+  - Kampagnen-Ausbau (`campaigns_plus.yaml`): Medien, Bausteine, dynamische Inhalte, A/B, Ortszeit, Folgeversand,
+    Umfragen, Präferenzcenter, Archiv, Berichte (JSON, `text/csv`, `text/html`), Duplizieren, Test, HTML-Import.
+  - Übernahme (`migration.yaml`): start, pause, resume, cancel → `MigrationJob`; Ordnerauswahl ändern → Ordnerliste.
+  - Nachrichten-Extras (`msgextras.yaml`): Planung aufheben → `Message` + `recall`; Einladung entfernen → `Message`.
+  - Webhook `/hooks/resend`: Anfrageformat und `stored`.
+- Anfrage-Bodies ergänzt: für die Operationen des Kampagnen-Ausbaus, die JSON annehmen; `POST /api/media` als
+  `multipart/form-data`.
+- Fehlende Annotationen ergänzt: `x-permission`, `x-feature`, `x-gates` für 21 Operationen des Kampagnen-Ausbaus.
+  Vokabular `x-annotations.features` um `migration` und `preference_center` erweitert.
+- Fehlende, aber gelieferte Status ergänzt:
+  - Webmail: 404 `folder_not_found`, 409 `mailbox_not_ready` / `special_folder` / `folder_exists` / `folder_not_empty` /
+    `confirm_permanent` / `attachment_scan_pending` / `attachment_not_clean`, 413 `message_too_large`,
+    422 `too_many_recipients` / `too_many_external_recipients`, 502 `mail_server_error` bzw. `mailcow_error`,
+    503 `mail_infrastructure_pending`.
+  - Übernahme: 403 `feature_disabled` an allen Operationen mit Tarif-Funktion `migration`, dazu 409 `job_*`,
+    `credentials_required`, `oauth_not_configured`, `mailbox_unavailable`, `project_archived`, `migration_active`,
+    429 `limit_reached` / `rate_limited`, 503 `migration_key_missing`.
+  - Weitere Bereiche:
+    - 409 `attachment_not_clean` beim Anhang-Download;
+    - 403 `draft_not_shared` und 409 `draft_locked` bei `PATCH /api/messages/{id}`;
+    - 413/415 beim Logo;
+    - 403 `not_available_yet` an allen Operationen mit Schranke `inbox_enabled`;
+    - 404 mit `text/html` bei `/p`, `/pc`, `/archive`.
+- Kontakte (`Contact`, `ContactInput`):
+  - Neue Felder `position`, `department`, `phone`, als Eingabe höchstens 120/120/40 Zeichen; für `phone` gilt ein Muster.
+  - Antwort zusätzlich mit `custom` und `birthday`. Ändern nur über `PATCH /api/contacts/{id}/custom`; in
+    `POST`/`PATCH /api/contacts` werden beide ignoriert.
+  - `source` um `form` ergänzt.
+  - CSV-Zuordnung auch für `position`, `department`, `phone`.
+- Gelockerte oder präzisierte Schemata:
+  - `PATCH /api/campaigns/{id}` verlangt `name` nicht mehr: neues gemeinsames Schema `CampaignsFields`.
+  - Bearbeitungsstatus (`CollabStateInput`): `state` oder das Alias-Feld `status`.
+  - `POST /api/migration/contacts/import`: ungültige Einträge erscheinen im Bericht unter `skipped`, statt die Anfrage
+    abzulehnen (`MigrationContactsDirectItem`).
+  - Nachrichtenoptionen `identity`: Platzhalter `MsgxIdentityUnavailable` (`available: false`).
+  - `POST /api/messages/{id}/send` 202: `anyOf` statt `oneOf`. Beide Formen waren gleichzeitig gültig; Unterscheidung
+    über `status = approval_pending`.
+- Fehlercode-Katalog:
+  - Alle 58 `TODO`-Texte durch deutsche und englische Texte ersetzt.
+  - `dynamic_content_invalid`, `https_required`, `not_allowed_in_columns`, `required`, `too_long`,
+    `two_or_three_required` und `url_invalid` sind keine eigenen Fehlerantworten. Sie erscheinen nur als Feldgrund in
+    `details.fields` bei 422 `invalid`. Status deshalb 422 statt der Platzhalter-400.
+  - `error` bleibt 400: Rückfall für sonstige HTTP-Fehler von Starlette.
+
 ## 2.1.0 – 2026-12-14
 
 Erster versionierter Stand des Vertrags (vorher `2.0.0-pilot` ohne Versionsführung). Ab hier gelten die Regeln aus

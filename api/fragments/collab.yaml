@@ -166,6 +166,7 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabItemState" } } } }
         "404": { description: "`not_found`" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
   /api/collab/items/{kind}/{item_id}/assignment:
     parameters:
@@ -196,10 +197,11 @@ paths:
       x-gates: [inbox_enabled]
       tags: [collab]
       summary: Bearbeitungsstatus setzen. Recht collab.assign. Alias-Pfad …/status und Alias-Feld `status` werden angenommen.
-      requestBody: { content: { application/json: { schema: { type: object, required: [state], properties: { state: { type: string, enum: [open, in_progress, waiting, done] } } } } } }
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/CollabStateInput" } } } }
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabItemState" } } } }
         "422": { description: "`invalid` (fields.state)" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
   /api/collab/items/{kind}/{item_id}/star:
     parameters:
@@ -216,6 +218,7 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabItemState" } } } }
         "422": { description: "`invalid` (fields.starred | fields.kind = conversation_only)" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
   /api/collab/items/{kind}/{item_id}/tags:
     parameters:
@@ -232,6 +235,7 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabItemState" } } } }
         "422": { description: "`invalid` (fields.tags | fields.kind = conversation_only)" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
   /api/collab/items/{kind}/{item_id}/snooze:
     parameters:
@@ -248,6 +252,7 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabItemState" } } } }
         "422": { description: "`invalid` (fields.snoozed_until = required | invalid | out_of_range; fields.kind = conversation_only)" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
   /api/collab/items/{kind}/{item_id}/approval:
     parameters:
@@ -283,6 +288,7 @@ paths:
         - { name: cursor, in: query, schema: { type: string } }
       responses:
         "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/CollabComment" } }, next_cursor: { type: [string, "null"] } } } } } }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
     post:
       x-permission: collab.comment
       x-permission-conditional: [inbox.read, messages.read]
@@ -295,6 +301,7 @@ paths:
         "201": { content: { application/json: { schema: { allOf: [ { $ref: "#/components/schemas/CollabComment" }, { type: object, properties: { notified: { type: integer } } } ] } } } }
         "422": { description: "`invalid` (fields.body = required | invalid | mention_invalid | too_many_mentions; details.invalid_mentions)" }
         "429": { description: "`rate_limited` (120 Kommentare/Stunde/Person)" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
   /api/collab/comments/{comment_id}:
     parameters:
@@ -321,6 +328,7 @@ paths:
       responses:
         "204": { description: gelöscht }
         "409": { description: "`edit_window_closed`" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
   /api/collab/comments/{comment_id}/history:
     get:
@@ -352,6 +360,7 @@ paths:
         - { name: cursor, in: query, schema: { type: string } }
       responses:
         "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/CollabTimelineEntry" } }, next_cursor: { type: [string, "null"] } } } } } }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
   /api/collab/notifications:
     get:
@@ -570,10 +579,11 @@ paths:
       x-alias-of: /api/collab/items/{kind}/{item_id}/state
       tags: [collab]
       summary: Bearbeitungsstatus setzen. Recht collab.assign. Alias-Pfad …/status und Alias-Feld `status` werden angenommen.
-      requestBody: { content: { application/json: { schema: { type: object, required: [state], properties: { state: { type: string, enum: [open, in_progress, waiting, done] } } } } } }
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/CollabStateInput" } } } }
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/CollabItemState" } } } }
         "422": { description: "`invalid` (fields.state)" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
   /api/collab/items/{kind}/{item_id}/history:
     parameters:
@@ -593,6 +603,7 @@ paths:
         - { name: cursor, in: query, schema: { type: string } }
       responses:
         "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/CollabTimelineEntry" } }, next_cursor: { type: [string, "null"] } } } } } }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
 components:
   schemas:
@@ -669,7 +680,7 @@ components:
         item_id: { type: string }
         title: { type: [string, "null"] }
         at: { type: string, format: date-time }
-        state: { type: string, enum: [open, in_progress, waiting, done] }
+        state: { type: string, description: "Bearbeitungsstand (open, in_progress, waiting, done); bei message der Nachrichtenstatus (draft, queued, sent …)" }
         assignee_id: { type: [string, "null"], format: uuid }
         assignee: { $ref: "#/components/schemas/CollabPerson" }
         starred: { type: boolean }
@@ -678,7 +689,6 @@ components:
         last_from: { type: string }
         snippet: { type: string }
         unread: { type: boolean }
-        state: { type: string }
         mode: { type: string }
         created_by: { type: string, format: uuid }
     CollabComment:
@@ -817,6 +827,13 @@ components:
         campaign_done: { type: boolean }
         digest: { type: boolean }
         updated_at: { type: [string, "null"], format: date-time }
+    CollabStateInput:
+      type: object
+      description: "Neuer Bearbeitungsstatus in state; Alias-Feld status wird ebenfalls angenommen (state hat Vorrang)."
+      anyOf: [ { required: [state] }, { required: [status] } ]
+      properties:
+        state: { type: string, enum: [open, in_progress, waiting, done] }
+        status: { type: string, enum: [open, in_progress, waiting, done], deprecated: true, description: Alias für state }
     SendApprovalPending:
       type: object
       required: [status, approval_id]

@@ -187,6 +187,8 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailFolderList" } } } }
         "503": { $ref: "#/components/responses/WebmailPending" }
+        "409": { description: "mailbox_not_ready (details.status, sync_state)" }
+        "502": { description: "mail_server_error (details.code)" }
     post:
       x-permission: webmail.use
       x-feature: none
@@ -196,6 +198,9 @@ paths:
       requestBody: { content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 200 }, parent_id: { type: string } } } } } }
       responses:
         "201": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailFolder" } } } }
+        "409": { description: "mailbox_not_ready | folder_exists" }
+        "502": { description: "mail_server_error (details.code)" }
+        "503": { description: "mail_infrastructure_pending" }
   /api/webmail/mailboxes/{mailbox_id}/folders/{folder_id}:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { $ref: "#/components/parameters/WebmailFolderId" }]
     patch:
@@ -207,13 +212,22 @@ paths:
       requestBody: { content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string } } } } } }
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailFolder" } } } }
+        "404": { description: "not_found | folder_not_found" }
+        "409": { description: "mailbox_not_ready | special_folder | folder_exists" }
+        "502": { description: "mail_server_error (details.code)" }
+        "503": { description: "mail_infrastructure_pending" }
     delete:
       x-permission: webmail.use
       x-feature: none
       x-gates: []
       tags: [webmail]
       summary: Leeren Ordner löschen (manage).
-      responses: { "204": { description: gelöscht } }
+      responses:
+        "204": { description: gelöscht }
+        "404": { description: "not_found | folder_not_found" }
+        "409": { description: "mailbox_not_ready | special_folder | folder_not_empty (details.messages)" }
+        "502": { description: "mail_server_error (details.code)" }
+        "503": { description: "mail_infrastructure_pending" }
   /api/webmail/mailboxes/{mailbox_id}/folders/{folder_id}/messages:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { $ref: "#/components/parameters/WebmailFolderId" }]
     get:
@@ -234,7 +248,10 @@ paths:
         - { in: query, name: threads, schema: { type: boolean, default: false }, description: "innerhalb der Seite nach Unterhaltung zusammenfassen" }
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailMessageList" } } } }
-        "409": { description: "`cursor_expired`" }
+        "409": { description: "`cursor_expired` (Ordner geändert) | `mailbox_not_ready`" }
+        "404": { description: "not_found | folder_not_found" }
+        "502": { description: "mail_server_error (details.code)" }
+        "503": { description: "mail_infrastructure_pending" }
   /api/webmail/mailboxes/{mailbox_id}/folders/{folder_id}/messages/{uid}:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { $ref: "#/components/parameters/WebmailFolderId" }, { $ref: "#/components/parameters/WebmailUid" }]
     get:
@@ -250,6 +267,11 @@ paths:
         "200":
           headers: { Cache-Control: { schema: { type: string, const: "no-store, private" } }, Pragma: { schema: { type: string, const: no-cache } } }
           content: { application/json: { schema: { $ref: "#/components/schemas/WebmailMessage" } } }
+        "404": { description: "not_found | folder_not_found" }
+        "409": { description: "mailbox_not_ready (details.status, sync_state)" }
+        "413": { description: "message_too_large" }
+        "502": { description: "mail_server_error (details.code)" }
+        "503": { description: "mail_infrastructure_pending" }
   /api/webmail/mailboxes/{mailbox_id}/folders/{folder_id}/messages/{uid}/attachments/{part_id}:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { $ref: "#/components/parameters/WebmailFolderId" }, { $ref: "#/components/parameters/WebmailUid" }, { in: path, name: part_id, required: true, schema: { type: integer } }]
     get:
@@ -258,7 +280,12 @@ paths:
       x-gates: []
       tags: [webmail]
       summary: "Anhang herunterladen – immer `application/octet-stream`, `Content-Disposition: attachment` (ASCII + RFC 5987), nosniff, no-store."
-      responses: { "200": { content: { application/octet-stream: { schema: { type: string, format: binary } } } } }
+      responses:
+        "200": { content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "404": { description: "not_found | folder_not_found" }
+        "409": { description: "mailbox_not_ready (details.status, sync_state)" }
+        "502": { description: "mail_server_error (details.code)" }
+        "503": { description: "mail_infrastructure_pending" }
   /api/webmail/mailboxes/{mailbox_id}/folders/{folder_id}/messages/{uid}/raw:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { $ref: "#/components/parameters/WebmailFolderId" }, { $ref: "#/components/parameters/WebmailUid" }]
     get:
@@ -267,7 +294,12 @@ paths:
       x-gates: []
       tags: [webmail]
       summary: Originalmail (.eml) herunterladen.
-      responses: { "200": { content: { application/octet-stream: { schema: { type: string, format: binary } } } } }
+      responses:
+        "200": { content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "404": { description: "not_found | folder_not_found" }
+        "409": { description: "mailbox_not_ready (details.status, sync_state)" }
+        "502": { description: "mail_server_error (details.code)" }
+        "503": { description: "mail_infrastructure_pending" }
   /api/webmail/mailboxes/{mailbox_id}/folders/{folder_id}/messages/{uid}/thread:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { $ref: "#/components/parameters/WebmailFolderId" }, { $ref: "#/components/parameters/WebmailUid" }]
     get:
@@ -276,7 +308,12 @@ paths:
       x-gates: []
       tags: [webmail]
       summary: Unterhaltung (dieser Ordner, Posteingang, Gesendet, Archiv; nach Datum).
-      responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailMessageList" } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailMessageList" } } } }
+        "404": { description: "not_found | folder_not_found" }
+        "409": { description: "mailbox_not_ready (details.status, sync_state)" }
+        "502": { description: "mail_server_error (details.code)" }
+        "503": { description: "mail_infrastructure_pending" }
   /api/webmail/mailboxes/{mailbox_id}/folders/{folder_id}/messages/{uid}/compose:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { $ref: "#/components/parameters/WebmailFolderId" }, { $ref: "#/components/parameters/WebmailUid" }]
     get:
@@ -286,7 +323,13 @@ paths:
       tags: [webmail]
       summary: Vorbelegung für Antworten/Allen antworten/Weiterleiten/Entwurf öffnen (send-Recht).
       parameters: [{ in: query, name: mode, schema: { type: string, enum: [reply, reply_all, forward, draft], default: reply } }]
-      responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailCompose" } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailCompose" } } } }
+        "404": { description: "not_found | folder_not_found" }
+        "409": { description: "mailbox_not_ready | attachment_scan_pending | attachment_not_clean" }
+        "413": { description: "message_too_large" }
+        "502": { description: "mail_server_error (details.code)" }
+        "503": { description: "mail_infrastructure_pending" }
   /api/webmail/mailboxes/{mailbox_id}/folders/{folder_id}/actions:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { $ref: "#/components/parameters/WebmailFolderId" }]
     post:
@@ -296,7 +339,12 @@ paths:
       tags: [webmail]
       summary: Mehrere Mails bearbeiten (höchstens 500 UIDs, Snooze 50).
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailAction" } } } }
-      responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailActionResult" } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailActionResult" } } } }
+        "404": { description: "not_found | folder_not_found" }
+        "409": { description: "mailbox_not_ready | confirm_permanent (endgültig löschen nur mit permanent: true)" }
+        "502": { description: "mail_server_error (details.code)" }
+        "503": { description: "mail_infrastructure_pending" }
   /api/webmail/mailboxes/{mailbox_id}/folders/{folder_id}/sync:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { $ref: "#/components/parameters/WebmailFolderId" }]
     get:
@@ -308,7 +356,12 @@ paths:
       parameters:
         - { in: query, name: uidvalidity, schema: { type: integer } }
         - { in: query, name: modseq, schema: { type: integer, minimum: 0, default: 0 } }
-      responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailSync" } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailSync" } } } }
+        "404": { description: "not_found | folder_not_found" }
+        "409": { description: "mailbox_not_ready (details.status, sync_state)" }
+        "502": { description: "mail_server_error (details.code)" }
+        "503": { description: "mail_infrastructure_pending" }
   /api/webmail/mailboxes/{mailbox_id}/search:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }]
     post:
@@ -318,7 +371,12 @@ paths:
       tags: [webmail]
       summary: Erweiterte Suche (ein Ordner oder alle; ohne Papierkorb/Spam, außer include_trash_spam).
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailSearch" } } } }
-      responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailSearchResult" } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailSearchResult" } } } }
+        "404": { description: "not_found | folder_not_found" }
+        "409": { description: "mailbox_not_ready (details.status, sync_state)" }
+        "502": { description: "mail_server_error (details.code)" }
+        "503": { description: "mail_infrastructure_pending" }
   /api/webmail/mailboxes/{mailbox_id}/drafts:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }]
     post:
@@ -328,7 +386,12 @@ paths:
       tags: [webmail]
       summary: Entwurf speichern (IMAP APPEND in „Entwürfe“; replace_uid ersetzt den vorigen Stand).
       requestBody: { content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/WebmailComposeInput" }, { type: object, properties: { replace_uid: { type: integer } } }] } } } }
-      responses: { "201": { content: { application/json: { schema: { type: object, properties: { folder_id: { type: string }, uid: { type: [integer, "null"] }, message_id: { type: string } } } } } } }
+      responses:
+        "201": { content: { application/json: { schema: { type: object, properties: { folder_id: { type: string }, uid: { type: [integer, "null"] }, message_id: { type: string } } } } } }
+        "404": { description: "not_found | folder_not_found" }
+        "409": { description: "mailbox_not_ready (details.status, sync_state)" }
+        "502": { description: "mail_server_error (details.code)" }
+        "503": { description: "mail_infrastructure_pending" }
   /api/webmail/mailboxes/{mailbox_id}/send:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { in: header, name: Idempotency-Key, schema: { type: string, minLength: 8, maxLength: 100 } }]
     post:
@@ -341,6 +404,10 @@ paths:
       responses:
         "202": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailOutboxItem" } } } }
         "429": { description: "`limit_reached` (Postfach je Stunde/Tag) oder `rate_limited`" }
+        "409": { description: "mailbox_not_ready | attachment_scan_pending | attachment_not_clean" }
+        "422": { description: "invalid | too_many_recipients | too_many_external_recipients (details.limit, count)" }
+        "502": { description: "mail_server_error (details.code)" }
+        "503": { description: "mail_infrastructure_pending" }
   /api/webmail/outbox:
     get:
       x-permission: webmail.use
@@ -369,7 +436,9 @@ paths:
       x-gates: []
       tags: [webmail]
       summary: Gleich wie /recall (Alias).
-      responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailRecall" } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailRecall" } } } }
+        "409": { description: "already_cancelled | too_late (details.state)" }
   /api/webmail/mailboxes/{mailbox_id}/snoozed:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }]
     get:
@@ -480,7 +549,10 @@ paths:
       x-gates: []
       tags: [webmail]
       summary: Quarantäne des Postfachs (Mailcow).
-      responses: { "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/WebmailQuarantineItem" } }, next_cursor: { type: "null" } } } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/WebmailQuarantineItem" } }, next_cursor: { type: "null" } } } } } }
+        "502": { description: "mailcow_error (details.code)" }
+        "503": { description: "mail_infrastructure_pending (Quarantäne nicht angebunden)" }
   /api/webmail/mailboxes/{mailbox_id}/quarantine/{qid}/release:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { in: path, name: qid, required: true, schema: { type: integer } }]
     post:
@@ -489,7 +561,10 @@ paths:
       x-gates: []
       tags: [webmail]
       summary: Freigeben (manage) – die Mail wird zugestellt.
-      responses: { "200": { content: { application/json: { schema: { type: object, properties: { ok: { type: boolean } } } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { ok: { type: boolean } } } } } }
+        "502": { description: "mailcow_error (details.code)" }
+        "503": { description: "mail_infrastructure_pending (Quarantäne nicht angebunden)" }
   /api/webmail/mailboxes/{mailbox_id}/quarantine/{qid}:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }, { in: path, name: qid, required: true, schema: { type: integer } }]
     delete:
@@ -498,7 +573,10 @@ paths:
       x-gates: []
       tags: [webmail]
       summary: Aus der Quarantäne löschen (manage).
-      responses: { "204": { description: gelöscht } }
+      responses:
+        "204": { description: gelöscht }
+        "502": { description: "mailcow_error (details.code)" }
+        "503": { description: "mail_infrastructure_pending (Quarantäne nicht angebunden)" }
   /api/webmail/mailboxes/{mailbox_id}/spam-settings:
     parameters: [{ $ref: "#/components/parameters/WebmailMailboxId" }]
     get:
@@ -525,7 +603,9 @@ paths:
       parameters:
         - { in: query, name: since, schema: { type: integer, minimum: 0, default: 0 } }
         - { in: query, name: mailbox_id, schema: { type: string, format: uuid } }
-      responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailChanges" } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailChanges" } } } }
+        "404": { description: "not_found (mailbox_id unbekannt oder Postfach nicht bereit)" }
   /api/webmail/push/config:
     get:
       x-permission: webmail.use

@@ -132,6 +132,7 @@ paths:
         "200": { $ref: "#/components/responses/AiTextSuggestion" }
         "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
         default: { $ref: "#/components/responses/AiError" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
   /api/ai/reply:
     post:
@@ -159,6 +160,7 @@ paths:
         "200": { $ref: "#/components/responses/AiTextSuggestion" }
         "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
         default: { $ref: "#/components/responses/AiError" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
   /api/ai/improve:
     post:
@@ -184,6 +186,7 @@ paths:
         "200": { $ref: "#/components/responses/AiTextSuggestion" }
         "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
         default: { $ref: "#/components/responses/AiError" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
   /api/ai/translate:
     post:
@@ -210,6 +213,7 @@ paths:
         "200": { $ref: "#/components/responses/AiTextSuggestion" }
         "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
         default: { $ref: "#/components/responses/AiError" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
   /api/ai/summarise:
     post:
@@ -242,6 +246,7 @@ paths:
                       suggestion: { $ref: "#/components/schemas/AiSummary" }
         "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
         default: { $ref: "#/components/responses/AiError" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
   /api/ai/subject-suggestions:
     post:
@@ -278,6 +283,7 @@ paths:
                           subjects: { type: array, maxItems: 5, items: { type: string, maxLength: 120 } }
         "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
         default: { $ref: "#/components/responses/AiError" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
   /api/ai/newsletter-draft:
     post:
@@ -314,6 +320,7 @@ paths:
                       suggestion: { $ref: "#/components/schemas/AiNewsletterDraft" }
         "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
         default: { $ref: "#/components/responses/AiError" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
   /api/ai/search-assist:
     post:
@@ -346,6 +353,7 @@ paths:
                       suggestion: { $ref: "#/components/schemas/AiSearchFilters" }
         "404": { description: "`not_found` – KI vom Betreiber global abgeschaltet (CCM_AI_ENABLED ≠ 1): alle /api/ai/* antworten 404" }
         default: { $ref: "#/components/responses/AiError" }
+        "403": { description: "not_available_yet (Posteingang für die Organisation nicht verfügbar) | forbidden" }
 
 components:
   securitySchemes:
