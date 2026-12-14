@@ -17,6 +17,10 @@
 		path /api/* /auth/* /hooks/* /healthz
 	}
 	@orglogo path_regexp ^/brand/[a-z0-9][a-z0-9-]{1,39}/logo\.png$
+	# Einmalige Eingabeseite (deploy/drop/open.sh); ohne laufenden Dienst 502
+	handle /drop/* {
+		reverse_proxy ccm-drop:8080
+	}
 	handle @orglogo {
 		reverse_proxy api:8000
 	}

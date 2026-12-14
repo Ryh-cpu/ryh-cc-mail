@@ -6,7 +6,7 @@ set -euo pipefail
 N=${1:?Name fehlt}
 case "$N" in RESEND_WEBHOOK_SECRET|RESEND_RECEIVING_KEY|CCM_OIDC_CLIENT_ID|CCM_OIDC_CLIENT_SECRET) ;; *) echo "nicht erlaubt: $N"; exit 1;; esac
 F=/opt/ryh-ccmail/.env
-read -r -s -p "$N: " V; echo
+if [ -n "${VALUE_FILE:-}" ]; then V=$(cat "$VALUE_FILE"); else read -r -s -p "$N: " V; echo; fi
 [ -n "$V" ] || { echo "leer"; exit 1; }
 case "$V" in *$'\n'*|*=*\ *) echo "ungültig"; exit 1;; esac
 umask 077

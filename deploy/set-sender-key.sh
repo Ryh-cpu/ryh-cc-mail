@@ -8,7 +8,7 @@ C="docker compose -p ryh-ccmail --env-file /opt/ryh-ccmail/.env -f /opt/ryh-ccma
 P="$C exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d ccm -q -f -"   # SQL über stdin, damit :'var' ersetzt wird
 SID=$(echo "SELECT sender_id FROM ccm.sender_identities WHERE org_id = :'org' AND is_default" | $P -tA -v org="$ORG" | tr -d '[:space:]')
 [ -n "$SID" ] || { echo "kein Standardabsender für $ORG (erst ops/provision-org.sh)"; exit 1; }
-read -r -s -p "Resend-API-Schlüssel für $ORG (re_…): " K; echo
+if [ -n "${KEY_FILE:-}" ]; then K=$(cat "$KEY_FILE"); else read -r -s -p "Resend-API-Schlüssel für $ORG (re_…): " K; echo; fi
 HEX=$(printf '%s' "$K" | $C exec -T worker python -m ccm.ops seal "$SID")
 unset K
 [ -n "$HEX" ] || { echo "Verschlüsselung fehlgeschlagen"; exit 1; }
