@@ -1,0 +1,75 @@
+Strang Webmail-Gateway – Änderungen an gemeinsamen Dateien (nicht eingespielt; Freigabe durch den Integrator).
+- deploy/compose.yml: IMAP/SMTP/ManageSieve-Variablen für api und worker (leer = Mailserver fehlt → 503 mail_infrastructure_pending);
+  CCM_SECRET_KEY zusätzlich für api (Postausgang wird in der API verschlüsselt abgelegt); CCM_VAPID_PUBLIC_KEY (nur öffentlicher Schlüssel)
+- deploy/set-secret.sh: CCM_IMAP_MASTER_PASS verdeckt setzbar
+- docs/ENTWICKLUNG.md: Zeile für den Strang
+Einspielen im Repo-Wurzelverzeichnis: git apply docs/patches/webmail-integration.patch
+
+diff --git a/deploy/compose.yml b/deploy/compose.yml
+index 36a9238..f4eea0f 100644
+--- a/deploy/compose.yml
++++ b/deploy/compose.yml
+@@ -41,6 +41,18 @@ services:
+       CCM_MAIL_SPF_INCLUDE: ${CCM_MAIL_SPF_INCLUDE:-}
+       CCM_DMARC_RUA: ${CCM_DMARC_RUA:-}
+       CCM_DNS_RESOLVERS: ${CCM_DNS_RESOLVERS:-1.1.1.1,9.9.9.9,8.8.8.8}
++      # Webmail-Gateway (docs/WEBMAIL.md): leer = Mailserver fehlt → 503 mail_infrastructure_pending. Nur über Tailscale.
++      CCM_IMAP_HOST: ${CCM_IMAP_HOST:-}
++      CCM_IMAP_PORT: ${CCM_IMAP_PORT:-993}
++      CCM_IMAP_MASTER_USER: ${CCM_IMAP_MASTER_USER:-}
++      CCM_IMAP_MASTER_PASS: ${CCM_IMAP_MASTER_PASS:-}
++      CCM_IMAP_TLS_VERIFY: ${CCM_IMAP_TLS_VERIFY:-1}
++      CCM_SMTP_HOST: ${CCM_SMTP_HOST:-}
++      CCM_SMTP_PORT: ${CCM_SMTP_PORT:-587}
++      CCM_SIEVE_HOST: ${CCM_SIEVE_HOST:-}
++      CCM_SIEVE_PORT: ${CCM_SIEVE_PORT:-4190}
++      CCM_VAPID_PUBLIC_KEY: ${CCM_VAPID_PUBLIC_KEY:-}
++      CCM_SECRET_KEY: ${CCM_SECRET_KEY:?}              # Postausgang (Rückgängig/geplant) verschlüsselt ablegen
+       CCM_TRACK_KEY: ${CCM_TRACK_KEY:-}
+       # KI (optional, Standard aus; docs/KI-DATENSCHUTZ.md). Schlüssel nur per set-secret.sh.
+       CCM_AI_ENABLED: ${CCM_AI_ENABLED:-0}
+@@ -70,6 +82,15 @@ services:
+       RESEND_RECEIVING_KEY: ${RESEND_RECEIVING_KEY:-}   # nur Lesen eingegangener Mails (Team RyhCC Mail External)
+       MAILCOW_API_URL: ${MAILCOW_API_URL:-}            # Abgleich mit Mailcow (nur über Tailscale)
+       MAILCOW_API_KEY: ${MAILCOW_API_KEY:-}
++      CCM_IMAP_HOST: ${CCM_IMAP_HOST:-}                # Webmail: Versand, Snooze, Sieve, Abfrage (nur über Tailscale)
++      CCM_IMAP_PORT: ${CCM_IMAP_PORT:-993}
++      CCM_IMAP_MASTER_USER: ${CCM_IMAP_MASTER_USER:-}
++      CCM_IMAP_MASTER_PASS: ${CCM_IMAP_MASTER_PASS:-}
++      CCM_IMAP_TLS_VERIFY: ${CCM_IMAP_TLS_VERIFY:-1}
++      CCM_SMTP_HOST: ${CCM_SMTP_HOST:-}
++      CCM_SMTP_PORT: ${CCM_SMTP_PORT:-587}
++      CCM_SIEVE_HOST: ${CCM_SIEVE_HOST:-}
++      CCM_SIEVE_PORT: ${CCM_SIEVE_PORT:-4190}
+     depends_on:
+       postgres: { condition: service_healthy }
+       api: { condition: service_started }
+diff --git a/deploy/set-secret.sh b/deploy/set-secret.sh
+index c5a923b..e0bf5c4 100644
+--- a/deploy/set-secret.sh
++++ b/deploy/set-secret.sh
+@@ -1,10 +1,10 @@
+ #!/bin/bash
+-# Geheimnis verdeckt eingeben und in /opt/ryh-ccmail/.env setzen. Nur für: RESEND_WEBHOOK_SECRET, RESEND_RECEIVING_KEY, CCM_OIDC_CLIENT_ID, CCM_AI_ANTHROPIC_KEY (KI, optional), MAILCOW_API_KEY,
++# Geheimnis verdeckt eingeben und in /opt/ryh-ccmail/.env setzen. Nur für: RESEND_WEBHOOK_SECRET, RESEND_RECEIVING_KEY, CCM_OIDC_CLIENT_ID, CCM_AI_ANTHROPIC_KEY (KI, optional), MAILCOW_API_KEY, CCM_IMAP_MASTER_PASS (Webmail),
+ # CCM_OIDC_CLIENT_SECRET. Den Resend-API-Schlüssel eines Mandanten nicht hier, sondern mit set-sender-key.sh (verschlüsselt in der DB).
+ #   bash set-secret.sh RESEND_WEBHOOK_SECRET
+ set -euo pipefail
+ N=${1:?Name fehlt}
+-case "$N" in RESEND_WEBHOOK_SECRET|RESEND_RECEIVING_KEY|CCM_OIDC_CLIENT_ID|CCM_OIDC_CLIENT_SECRET|CCM_AI_ANTHROPIC_KEY|MAILCOW_API_KEY) ;; *) echo "nicht erlaubt: $N"; exit 1;; esac
++case "$N" in RESEND_WEBHOOK_SECRET|RESEND_RECEIVING_KEY|CCM_OIDC_CLIENT_ID|CCM_OIDC_CLIENT_SECRET|CCM_AI_ANTHROPIC_KEY|MAILCOW_API_KEY|CCM_IMAP_MASTER_PASS) ;; *) echo "nicht erlaubt: $N"; exit 1;; esac
+ F=/opt/ryh-ccmail/.env
+ if [ -n "${VALUE_FILE:-}" ]; then V=$(cat "$VALUE_FILE"); else read -r -s -p "$N: " V; echo; fi
+ [ -n "$V" ] || { echo "leer"; exit 1; }
+diff --git a/docs/ENTWICKLUNG.md b/docs/ENTWICKLUNG.md
+index 8a1cf4a..0300c33 100644
+--- a/docs/ENTWICKLUNG.md
++++ b/docs/ENTWICKLUNG.md
+@@ -22,6 +22,7 @@
+ | Veranstaltungen | `080_events.sql` | `r_events.py` | `w_events.py` | `test_events.py` | `events.yaml` | `ccm3-veranstaltungen.md` |
+ | Domains/Postfächer (Mailcow) | `110_domains.sql` | `r_domains.py` (+ `mailcow.py`, `dnscheck.py`) | `w_domains.py` | `test_domains.py` | `domains.yaml` | `ccm4-domains-postfaecher.md` |
+ | KI (optional) | `120_ai.sql` | `r_ai.py` (+ `ai.py`) | – (bewusst keiner) | `test_ai.py` | `ai.yaml` | `ccm4-ki.md` |
++| Webmail-Gateway (IMAP/SMTP/Sieve) | `150_webmail.sql` | `r_webmail.py` (+ `imapgw.py`, `webmail_mime.py`, `webmail_sieve.py`, `webmail_mailcow.py`, `searchq.py`) | `w_webmail.py` | `test_webmail.py` (+ `webmail_fake.py`) | `webmail.yaml` | `ccm4-webmail.md` |
+ Ausnahme: Strang Kampagnen darf in `core/ccm/worker.py` nur `build_payload` erweitern (List-Unsubscribe, Planung).
+ Bestehende Migrationen 001–006 nie ändern; Änderungen an bestehenden Funktionen per `CREATE OR REPLACE` in der eigenen Migration.
+ 
