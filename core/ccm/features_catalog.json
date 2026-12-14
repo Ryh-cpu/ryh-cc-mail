@@ -345,7 +345,7 @@
         "de": "Webmail für Postfächer: Ordner, Suche, Tags, Filter, Abwesenheit, Weiterleitung, Snooze, Rückruf, Quarantäne",
         "en": "Webmail for mailboxes"
       },
-      "status": "in_development",
+      "status": "implemented",
       "plan_feature": "webmail",
       "gates": [
         "forwarding_external"
@@ -429,13 +429,23 @@
         "de": "Delegation, Priorität, Rückruf, EML-Export, ICS-Einladung, Kontaktnotizen und -verlauf",
         "en": "Delegation, priority, recall, EML export, ICS invite, contact notes/history"
       },
-      "status": "in_development",
+      "status": "implemented",
       "plan_feature": null,
       "gates": [
         "sending_mode"
       ],
       "infrastructure": [],
-      "paths": [],
+      "paths": [
+        "/api/messages/{id}/mode",
+        "/api/messages/{id}/options",
+        "/api/messages/{id}/recall",
+        "/api/messages/{id}/eml",
+        "/api/messages/{id}/invite",
+        "/api/sending",
+        "/api/delegations",
+        "/api/contacts/{id}/notes",
+        "/api/contacts/{id}/history"
+      ],
       "fragment": "fragments/msgextras.yaml"
     },
     {
@@ -445,11 +455,15 @@
         "de": "Offline: nur Verbindungsstatus und Sitzungs-Zwischenspeicher im Arbeitsspeicher, keine dauerhafte Speicherung im Browser",
         "en": "Offline: connection status and in-memory session cache only; no persistent browser storage"
       },
-      "status": "in_development",
+      "status": "implemented",
       "plan_feature": null,
       "gates": [],
       "infrastructure": [],
-      "paths": [],
+      "paths": [
+        "/api/webmail/changes",
+        "/api/webmail/mailboxes/{mb}/folders/{fid}/sync",
+        "/api/collab/changes"
+      ],
       "fragment": null
     }
   ]

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Geheimnis verdeckt eingeben und in /opt/ryh-ccmail/.env setzen. Nur für: RESEND_WEBHOOK_SECRET, RESEND_RECEIVING_KEY, CCM_OIDC_CLIENT_ID, CCM_AI_ANTHROPIC_KEY (KI, optional), MAILCOW_API_KEY,
-# CCM_IMAP_MASTER_PASS (Migrationscenter, Dovecot-Master-Benutzer),
+# CCM_IMAP_MASTER_PASS (Migrationscenter und Webmail, Dovecot-Master-Benutzer),
 # CCM_OIDC_CLIENT_SECRET. Den Resend-API-Schlüssel eines Mandanten nicht hier, sondern mit set-sender-key.sh (verschlüsselt in der DB).
 #   bash set-secret.sh RESEND_WEBHOOK_SECRET
 set -euo pipefail

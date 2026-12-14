@@ -48,6 +48,9 @@ def build_payload(cur, job: dict) -> tuple[dict, str]:
     o = cur.fetchone()
     cur.execute("SELECT * FROM ccm.sender_identities WHERE sender_id = %s", (m["sender_id"],))
     s = cur.fetchone()
+    # Absenderidentität/Vertretung und Priorität (Strang Nachrichten-Extras); Identität wird hier erneut geprüft
+    from . import w_msgextras as msgextras
+    s, extra_headers = msgextras.job_identity(cur, job, s)
     api_key = unseal(bytes(s["api_key_enc"]), str(s["sender_id"]))
     logo = f"{PUBLIC_URL}/brand/{o['org_id']}/logo.png" if o["has_logo"] else None
     cur.execute("""SELECT email, name, role, contact_id FROM ccm.message_recipients
@@ -101,6 +104,7 @@ def build_payload(cur, job: dict) -> tuple[dict, str]:
     if atts:
         payload["attachments"] = [{"filename": a["filename"], "content_type": a["content_type"],
                                    "content": base64.b64encode(bytes(a["data"])).decode()} for a in atts]
+    payload = msgextras.finish(cur, job, m, s, rcpts, payload, extra_headers)   # Kopfzeilen, Einladung je Job
     return payload, api_key
 
 

@@ -274,7 +274,8 @@ def admin_assign_plan(req: Request, org_id: str, raw: bytes = Depends(raw_body))
 
 
 LIMIT_KEYS = ("contract_daily_cap", "monthly_cap_override", "max_conversation_recipients", "max_individual_recipients",
-              "owner_review_threshold", "per_user_hourly_sends", "max_attachment_bytes")
+              "owner_review_threshold", "per_user_hourly_sends", "max_attachment_bytes", "automation_hourly_sends",
+              "event_hourly_sends")
 
 
 @router.patch("/api/admin/orgs/{org_id}/limits")

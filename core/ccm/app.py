@@ -1121,11 +1121,14 @@ def messages_send(req: Request, message_id: uuid.UUID, idempotency_key: str = He
             pend = approval_gate(cur, c, m, idem, conf, sorted(accepted), fp, req)
             if pend:
                 return JSONResponse(pend, status_code=202)
-        cur.execute("SELECT ccm.enqueue_message(%s,%s,%s,%s,%s,%s,%s,%s,%s) AS r",
+        # ccm.msgx_enqueue (180): ruft ccm.enqueue_message (bzw. _at bei geplantem Versand aus den Optionen) und setzt die
+        # Rückrufzeit („Senden rückgängig“); alle Prüfungen, Limits und die Idempotenz bleiben in ccm.enqueue_message.
+        cur.execute("SELECT ccm.msgx_enqueue(%s,%s,%s,%s,%s,%s,%s,%s,%s) AS r",
                     (c["org_id"], c["user_id"], message_id, idem, conf["version"], conf["recipient_count"], conf["classification"],
                      fp, ip_prefix(client_ip(req))))
-        cur.fetchone()
-        return _msg_out(cur, _load_msg(cur, message_id))
+        r = cur.fetchone()["r"] or {}
+        return {**_msg_out(cur, _load_msg(cur, message_id)), "undo_until": r.get("undo_until"),
+                "scheduled_for": r.get("scheduled_for") or r.get("send_at")}
 
 
 @app.post("/api/messages/{message_id}/cancel")
