@@ -6,6 +6,18 @@ Brechende Änderungen nur nach Abstimmung mit der Oberfläche (Lovable) und nur 
 
     - BREAKING (abgestimmt): `<kennung>` – Begründung, mit wem/wann abgestimmt
 
+## 2.3.0 – 2026-12-15 (neue Vertragsstruktur x-plan-gate → MINOR)
+
+- **Neu: `x-plan-gate`** an 14 Operationen (A/B-Tests, Umfragen, Archiv, Präferenzcenter): maschinenlesbare Wirkung
+  abgeschalteter Tarif-Funktionen (`deny` 403 `feature_disabled`, `not_found` 404, `blocker`, `field`). Vokabular in
+  `x-annotations.plan_gate_features` / `plan_gate_effects`. Bitte für die Anzeige gesperrter Funktionen nutzen.
+- `x-feature` jetzt korrekt an `PUT …/ab`, `POST …/ab/check`, `POST …/ab/start`, `POST …/polls`, `PUT …/archive`,
+  `PUT /api/preference-center/settings` und den öffentlichen Seiten `/p`, `/pc`, `/archive` (bisher `none`).
+- 403 `feature_disabled` an `POST …/ab/start` und `POST …/polls` dokumentiert (wurde bereits so geliefert).
+- Verhalten: `GET /archive/{org_id}` antwortet bei abgeschaltetem Archiv jetzt 404 (wie dokumentiert) statt einer leeren
+  Archivseite.
+- Bündel: fehlende Antwort-Beschreibungen und Pfadparameter ergänzen beide Bündler nach denselben Regeln.
+
 ## 2.2.0 – 2026-12-14 (Präzisierung; neue Felder am Kontakt → MINOR)
 
 - BREAKING (abgestimmt): `response-enum-removed GET /api/campaigns-plus/features 200.tracking_mode=false` – Korrektur, kein echter Bruch: die bis 2.1.0 veröffentlichte gebündelte Datei enthielt durch einen YAML-1.1-Fehler des Bündlers `false` statt `"off"`; der Server lieferte immer `"off"`. Wer Typen aus der alten Datei erzeugt hat, bitte neu erzeugen.

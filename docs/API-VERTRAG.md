@@ -58,6 +58,7 @@ in einem Dokument. Eigenes globales `security` im Fragment gilt nur für dessen 
 |---|---|
 | `node tools/apibundle.js [--json] [--out datei]` | Bündel erzeugen (Standard `api/dist/ryhcc-mail-api.yaml`); bricht bei Kollisionen, doppelten Operationen, offenen `$ref`, YAML-Fehlern ab |
 | `node tools/apidiff.js <grundlinie> [aktuell] [--out bericht.md]` | brechende Änderungen gegen Grundlinie (Bündeldatei, api-Verzeichnis oder `git:<ref>`), Exit 1 bei nicht freigegebenen |
+| `node tools/bundlecompare.js a.yaml b.yaml` | zwei Bündel semantisch vergleichen (Python- vs. JS-Bündler; Regeln für beide in `tools/bundle-rules.json`), Exit 1 bei Unterschied |
 | `node tools/apierrors.js --doc` | Tabelle unten aus `errors.yaml` neu schreiben (`--format`: errors.yaml neu formatieren) |
 
 ### Auf dem Testserver (Wegwerf-DB, keine Wirkung auf den Betrieb)
@@ -80,12 +81,25 @@ Die Tests in `core/tests/contract/`:
 - **test_permissions** – Stichprobe: jede Operation mit Recht wird mit einer Rolle ohne dieses Recht aufgerufen
   (Rollenmatrix live aus `ccm.role_permissions`), erwartet 403 `forbidden`; 2xx ist immer ein Fehler. Bericht mit Abdeckung
   je Recht. Betreiber: Mandant → 404, `operator_readonly` auf `operator_admin`-Operationen → 403.
+- **test_static / x-plan-gate** – jede Operation, deren `x-feature` eine Funktion aus `x-annotations.plan_gate_features`
+  enthält, beschreibt die Wirkung maschinenlesbar: `x-plan-gate: [{ feature, effect, status?, error? }]` mit `effect`
+  `deny` (403 `feature_disabled`), `not_found` (404, öffentliche Seiten), `blocker` (Prüfergebnis meldet
+  `feature_disabled`) oder `field` (nur Inhalt ändert sich). Für deny/not_found muss die Antwort dokumentiert sein.
+- **test_plan_gates** (`core/tests/test_plan_gates.py`) – schaltet jede dieser Funktionen für eine Testorganisation
+  tatsächlich ab (`ccm.org_feature_overrides`) und prüft die deklarierte Wirkung, die Gegenprobe bei eingeschalteter
+  Funktion und dass eine andere Organisation unberührt bleibt. Ein neuer `x-plan-gate`-Eintrag ohne Aufruf dort lässt den
+  Test scheitern.
 - **test_runtime** (läuft zuletzt) – jede Anfrage/Antwort aller TestClients der Sitzung (Aufzeichnung über einen Hook in
   `conftest.py`, rein beobachtend) gegen den Vertrag: Operation dokumentiert, Status dokumentiert, Medientyp, JSON-Schema der
   Antwort, Fehlerkörper `ErrorBody` mit Code aus dem Katalog, angenommene JSON-Anfragen (2xx) gegen das Anfrageschema.
 
 Standard: nur Bericht (Abschnitt „Vertragsprüfung (api/)“ am Ende der pytest-Ausgabe). `CONTRACT_STRICT=1`: Abweichungen
-lassen den jeweiligen Test scheitern. Ziel: strenger Lauf grün vor jedem Release an Lovable.
+lassen den jeweiligen Test scheitern. `CONTRACT_COVERAGE=1`: jede Vertragsoperation muss mindestens einmal von einem Test
+aufgerufen worden sein (nur für volle Läufe sinnvoll).
+
+**Verpflichtend bei jedem Deploy (`deploy/deploy.sh`) und in der CI:** `CONTRACT_STRICT=1` + `CONTRACT_COVERAGE=1`; danach
+`apidiff` gegen den zuletzt veröffentlichten Vertrag (keine unabgestimmten Brüche) und `bundlecompare` (Python- und
+JS-Bündel identisch). Jede dieser Prüfungen bricht den Deploy vor Sicherung und Migration ab.
 
 **Annotationen nachtragen** (neue Operationen): der statische Test schreibt Vorschläge als `CONTRACT-ANNOTATE {...}`-Zeilen;
 `bash tools/servertest.sh x > log.txt; node tools/apiannotate.js log.txt` trägt sie ein (nur die vier Schlüssel; `--dry` zeigt
