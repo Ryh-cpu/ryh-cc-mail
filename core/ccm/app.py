@@ -718,10 +718,17 @@ async def messages_create(req: Request):
         raise Fail(422, "invalid", {"fields": {"mode": "invalid"}})
     if mode == "individual":
         need(c, "messages.send_individual")
-    if d.get("reply_to_conversation_id"):
-        raise Fail(403, "not_available_yet")          # kommt mit dem Posteingang
     LIMIT.check(f"draft:{c['user_id']}", 200, 3600)
     with db.tenant(c["org_id"]) as cur:
+        if d.get("reply_to_conversation_id"):
+            need(c, "inbox.write")
+            if mode != "conversation":
+                raise Fail(422, "invalid", {"fields": {"mode": "reply_requires_conversation"}})
+            try:
+                conv = str(uuid.UUID(str(d["reply_to_conversation_id"])))
+            except ValueError:
+                raise Fail(422, "invalid") from None
+            return _msg_out(cur, _reply_draft(cur, c, conv))
         cur.execute(f"INSERT INTO ccm.messages(org_id, created_by, mode) VALUES (%s,%s,%s) RETURNING {MSG_COLS}", (c["org_id"], c["user_id"], mode))
         return _msg_out(cur, cur.fetchone())
 
@@ -1014,11 +1021,140 @@ def messages_recipients(req: Request, message_id: uuid.UUID, status: str = "", l
 
 
 # ---------------------------------------------------------------- Posteingang (folgt)
+def _inbox_on(cur, org_id: str):
+    cur.execute("SELECT inbox_enabled FROM ccm.orgs WHERE org_id = %s", (org_id,))
+    r = cur.fetchone()
+    if not r or not r["inbox_enabled"]:
+        raise Fail(403, "not_available_yet")
+
+
+CONV_COLS = ("conversation_id, subject, participants, last_from, snippet, unread, has_attachments, folder, last_message_at, message_count")
+
+
 @app.get("/api/conversations")
+def conversations_list(req: Request, folder: str = "inbox", unread: bool | None = None, q: str = "", limit: int = 50,
+                       cursor: str | None = None):
+    c = ctx(req)
+    need(c, "inbox.read")
+    if folder not in ("inbox", "archive", "spam"):
+        raise Fail(422, "invalid")
+    where, args = ["folder = %s"], [folder]
+    if unread is not None:
+        where.append("unread = %s"); args.append(unread)
+    if q:
+        pat = "%" + q.lower().replace("%", "").replace("_", "")[:100] + "%"
+        where.append("(lower(subject) LIKE %s OR lower(last_from) LIKE %s OR EXISTS (SELECT 1 FROM unnest(participants) p WHERE p LIKE %s))")
+        args += [pat, pat, pat]
+    cur_ = dec_cursor(cursor)
+    if cur_:
+        where.append("(last_message_at, conversation_id) < (%s, %s::uuid)"); args += list(cur_)
+    n = lim(limit)
+    with db.tenant(c["org_id"]) as cur:
+        _inbox_on(cur, c["org_id"])
+        cur.execute(f"SELECT {CONV_COLS} FROM ccm.conversations WHERE {' AND '.join(where)} "
+                    "ORDER BY last_message_at DESC, conversation_id DESC LIMIT %s", args + [n + 1])
+        rows = cur.fetchall()
+    more = len(rows) > n
+    rows = rows[:n]
+    return {"items": rows, "next_cursor": enc_cursor(rows[-1]["last_message_at"], rows[-1]["conversation_id"]) if more else None}
+
+
 @app.get("/api/conversations/{conversation_id}")
-def conversations(req: Request, conversation_id: str | None = None):
-    ctx(req)
-    raise Fail(403, "not_available_yet")
+def conversations_get(req: Request, conversation_id: uuid.UUID):
+    c = ctx(req)
+    need(c, "inbox.read")
+    with db.tenant(c["org_id"]) as cur:
+        _inbox_on(cur, c["org_id"])
+        cur.execute("SELECT conversation_id, subject, folder FROM ccm.conversations WHERE conversation_id = %s", (conversation_id,))
+        conv = cur.fetchone()
+        if not conv:
+            raise Fail(404, "not_found")
+        cur.execute("""SELECT inbound_id, from_email, from_name, to_addrs, cc_addrs, received_at, body_text, auth FROM ccm.inbound_messages
+                        WHERE conversation_id = %s AND fetch_status = 'fetched' ORDER BY received_at LIMIT 500""", (conversation_id,))
+        ins = cur.fetchall()
+        cur.execute(f"""SELECT ia.inbound_id, a.{', a.'.join(ATT_COLS.split(', '))} FROM ccm.inbound_attachments ia
+                         JOIN ccm.attachments a USING (attachment_id) WHERE ia.inbound_id = ANY(%s) ORDER BY ia.position""",
+                    ([r["inbound_id"] for r in ins],))
+        in_atts: dict = {}
+        for a in cur.fetchall():
+            in_atts.setdefault(a.pop("inbound_id"), []).append(a)
+        cur.execute("""SELECT m.message_id, m.to_addrs, m.cc_addrs, m.body_html, coalesce(m.queued_at, m.updated_at) AS at, m.state,
+                              s.from_name, s.from_email,
+                              (SELECT r.status FROM ccm.message_recipients r WHERE r.message_id = m.message_id
+                                ORDER BY ccm.status_rank(r.status) DESC LIMIT 1) AS status
+                         FROM ccm.messages m LEFT JOIN ccm.sender_identities s USING (sender_id)
+                        WHERE m.conversation_id = %s AND m.state <> 'draft' ORDER BY 5 LIMIT 500""", (conversation_id,))
+        outs = cur.fetchall()
+    items = [{"direction": "in", "id": r["inbound_id"], "from": {"email": r["from_email"], "name": r["from_name"]},
+              "to": r["to_addrs"], "cc": r["cc_addrs"], "at": r["received_at"], "snippet": C.snippet(r["body_text"] or ""),
+              "attachments": in_atts.get(r["inbound_id"], []), "status": None, "auth": r["auth"]} for r in ins]
+    items += [{"direction": "out", "id": r["message_id"], "from": {"email": r["from_email"], "name": r["from_name"]},
+               "to": r["to_addrs"], "cc": r["cc_addrs"], "at": r["at"], "snippet": C.snippet(C.html_to_text(r["body_html"])),
+               "attachments": [], "status": r["status"] or r["state"], "auth": None} for r in outs]
+    items.sort(key=lambda x: x["at"])
+    return {**conv, "items": items}
+
+
+@app.patch("/api/conversations/{conversation_id}")
+async def conversations_patch(req: Request, conversation_id: uuid.UUID):
+    c = ctx(req)
+    need(c, "inbox.write")
+    d = body_json(await req.body(), 1000)
+    sets: dict = {}
+    if "read" in d:
+        if not isinstance(d["read"], bool):
+            raise Fail(422, "invalid", {"fields": {"read": "invalid"}})
+        sets["unread"] = not d["read"]
+    if "folder" in d:
+        if d["folder"] not in ("inbox", "archive", "spam"):
+            raise Fail(422, "invalid", {"fields": {"folder": "invalid"}})
+        sets["folder"] = d["folder"]
+    if not sets:
+        raise Fail(422, "invalid")
+    with db.tenant(c["org_id"]) as cur:
+        _inbox_on(cur, c["org_id"])
+        cur.execute(f"UPDATE ccm.conversations SET {', '.join(f'{k} = %s' for k in sets)} WHERE conversation_id = %s RETURNING {CONV_COLS}",
+                    list(sets.values()) + [conversation_id])
+        row = cur.fetchone()
+        if not row:
+            raise Fail(404, "not_found")
+        if "folder" in sets:
+            audit(cur, c, "conversation.moved", "conversation", str(conversation_id), {"folder": sets["folder"]}, req)
+    return row
+
+
+@app.get("/api/inbound/{inbound_id}/body")
+def inbound_body(req: Request, inbound_id: uuid.UUID, remote_images: int = 0):
+    c = ctx(req)
+    need(c, "inbox.read")
+    with db.tenant(c["org_id"]) as cur:
+        _inbox_on(cur, c["org_id"])
+        cur.execute("SELECT body_html, body_text FROM ccm.inbound_messages WHERE inbound_id = %s AND fetch_status = 'fetched'", (inbound_id,))
+        r = cur.fetchone()
+    if not r:
+        raise Fail(404, "not_found")
+    h = r["body_html"] or ""
+    blocked = 0
+    if remote_images != 1:
+        h, blocked = C.block_images(h)
+    return {"html": h, "text": r["body_text"] or "", "remote_images_blocked": blocked}
+
+
+def _reply_draft(cur, c: dict, conversation_id: str) -> dict:
+    """Antwortentwurf: an den Absender der letzten eingegangenen Mail, Betreff Re:, Kopfzeilen für die Zuordnung."""
+    _inbox_on(cur, c["org_id"])
+    cur.execute("""SELECT i.from_email, i.from_name, i.subject, i.message_id_hdr, i.references_hdr FROM ccm.inbound_messages i
+                    WHERE i.conversation_id = %s AND i.fetch_status = 'fetched' ORDER BY i.received_at DESC LIMIT 1""", (conversation_id,))
+    last = cur.fetchone()
+    if not last or not C.valid_email(last["from_email"]):
+        raise Fail(404, "not_found")
+    refs = " ".join(x for x in (last["references_hdr"], last["message_id_hdr"]) if x)[-3900:] or None
+    cur.execute(f"""INSERT INTO ccm.messages(org_id, created_by, mode, subject, to_addrs, conversation_id, in_reply_to, references_hdr)
+                    VALUES (%s,%s,'conversation',%s,%s,%s,%s,%s) RETURNING {MSG_COLS}""",
+                (c["org_id"], c["user_id"], C.reply_subject(last["subject"]),
+                 json.dumps([{"email": last["from_email"], "name": last["from_name"], "contact_id": None}]),
+                 conversation_id, last["message_id_hdr"], refs))
+    return cur.fetchone()
 
 
 # ---------------------------------------------------------------- Organisation
@@ -1176,7 +1312,15 @@ async def hook_resend(req: Request):
     except (ValueError, KeyError, TypeError):
         raise Fail(400, "invalid") from None
     if typ == "email.received":
-        return {"ok": True, "ignored": "inbox_not_enabled"}        # Posteingang folgt (Ereignis wird von Resend erneut zugestellt/replaybar)
+        to = data.get("to") or []
+        to = [C.parse_addr(str(x))[1] for x in (to if isinstance(to, list) else [to])][:100]
+        fname, femail = C.parse_addr(str(data.get("from") or ""))
+        with db.system() as cur:
+            cur.execute("SELECT ccm.inbound_receive(%s,%s,%s,%s,%s,%s) AS n",
+                        (str(data.get("email_id") or "")[:100] or None, to, femail, fname, str(data.get("subject") or "")[:250],
+                         data.get("created_at") or ev.get("created_at")))
+            n = cur.fetchone()["n"]
+        return {"ok": True, "stored": n}
     if not typ.startswith("email."):
         return {"ok": True}
     bounce = data.get("bounce") or {}

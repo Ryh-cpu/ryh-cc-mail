@@ -201,3 +201,29 @@ def test_webhook_dedupe_and_suppression(su, orgs):
     m2 = draft(su, a, contacts=[cid])
     rc = su.execute("SELECT suppressed FROM ccm.resolve_recipients(%s,%s)", (a["org"], m2["message_id"])).fetchone()
     assert rc["suppressed"] is True
+
+
+# ------------------------------------------------------------------ Posteingang
+def test_inbound_routing_only_enabled_and_unambiguous(su, orgs):
+    a, b = orgs
+    dom_a = f"notify.{a['org']}.test"
+    args = lambda eid, to: (eid, to, "sender@ext.test", "Ext", "Hello", None)
+    with connect("ccm_app") as c:
+        q = "SELECT ccm.inbound_receive(%s,%s,%s,%s,%s,%s) AS n"
+        assert c.execute(q, args("in_1", [f"hallo@{dom_a}"])).fetchone()["n"] == 0          # Posteingang aus
+        su.execute("UPDATE ccm.orgs SET inbox_enabled = true WHERE org_id = %s", (a["org"],))
+        assert c.execute(q, args("in_2", [f"hallo@{dom_a}"])).fetchone()["n"] == 1
+        assert c.execute(q, args("in_2", [f"hallo@{dom_a}"])).fetchone()["n"] == 0          # Doppel
+        assert c.execute(q, args("in_3", ["x@unknown.test"])).fetchone()["n"] == 0          # fremde Domain
+    # Domain zweier Mandanten: nichts speichern
+    su.execute("""INSERT INTO ccm.sender_identities(org_id, from_name, from_email, domain, provider_team)
+                  VALUES (%s,'X',%s,%s,'t')""", (b["org"], f"other@{dom_a}", dom_a))
+    with connect("ccm_app") as c:
+        assert c.execute("SELECT ccm.inbound_receive(%s,%s,%s,%s,%s,%s) AS n",
+                         ("in_4", [f"hallo@{dom_a}"], "s@ext.test", None, "x", None)).fetchone()["n"] == 0
+    with as_app(b["org"]) as c:
+        assert c.execute("SELECT count(*) AS n FROM ccm.inbound_messages").fetchone()["n"] == 0
+    with as_app(a["org"]) as c:
+        assert c.execute("SELECT count(*) AS n FROM ccm.inbound_messages").fetchone()["n"] == 1
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            c.execute("UPDATE ccm.inbound_messages SET subject = 'x'")

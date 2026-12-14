@@ -56,3 +56,37 @@ def verify_webhook(secret: str, msg_id: str, timestamp: str, body: bytes, signat
         if version == "v1" and hmac.compare_digest(sig, expected):
             return True
     return False
+
+
+def get_received(api_key: str, email_id: str, transport: httpx.BaseTransport | None = None) -> tuple[str, dict | None]:
+    """Inhalt einer eingegangenen Mail. -> ('ok', data) | ('retry', None) | ('failed', None)"""
+    try:
+        with httpx.Client(timeout=30, transport=transport) as h:
+            r = h.get(f"{API}/emails/receiving/{email_id}", headers={"Authorization": f"Bearer {api_key}"})
+            if r.status_code < 300:
+                data = r.json()
+                atts = data.get("attachments") or []
+                if atts and not all(a.get("download_url") for a in atts):
+                    ra = h.get(f"{API}/emails/receiving/{email_id}/attachments", headers={"Authorization": f"Bearer {api_key}"})
+                    if ra.status_code < 300:
+                        listed = ra.json().get("data") or []
+                        by_id = {a.get("id"): a for a in listed}
+                        data["attachments"] = [{**a, **by_id.get(a.get("id"), {})} for a in atts]
+                return "ok", data
+    except (httpx.HTTPError, ValueError):
+        return "retry", None
+    return ("retry" if r.status_code == 429 or r.status_code >= 500 else "failed"), None
+
+
+def download(url: str, max_bytes: int, transport: httpx.BaseTransport | None = None) -> bytes | None:
+    if not url.startswith("https://"):
+        return None
+    with httpx.Client(timeout=60, transport=transport, follow_redirects=False) as h, h.stream("GET", url) as r:
+        if r.status_code != 200:
+            return None
+        buf = bytearray()
+        for chunk in r.iter_bytes():
+            buf += chunk
+            if len(buf) > max_bytes:
+                return None
+        return bytes(buf)

@@ -1,10 +1,10 @@
 #!/bin/bash
-# Geheimnis verdeckt eingeben und in /opt/ryh-ccmail/.env setzen. Nur für: RESEND_WEBHOOK_SECRET, CCM_OIDC_CLIENT_ID,
+# Geheimnis verdeckt eingeben und in /opt/ryh-ccmail/.env setzen. Nur für: RESEND_WEBHOOK_SECRET, RESEND_RECEIVING_KEY, CCM_OIDC_CLIENT_ID,
 # CCM_OIDC_CLIENT_SECRET. Den Resend-API-Schlüssel eines Mandanten nicht hier, sondern mit set-sender-key.sh (verschlüsselt in der DB).
 #   bash set-secret.sh RESEND_WEBHOOK_SECRET
 set -euo pipefail
 N=${1:?Name fehlt}
-case "$N" in RESEND_WEBHOOK_SECRET|CCM_OIDC_CLIENT_ID|CCM_OIDC_CLIENT_SECRET) ;; *) echo "nicht erlaubt: $N"; exit 1;; esac
+case "$N" in RESEND_WEBHOOK_SECRET|RESEND_RECEIVING_KEY|CCM_OIDC_CLIENT_ID|CCM_OIDC_CLIENT_SECRET) ;; *) echo "nicht erlaubt: $N"; exit 1;; esac
 F=/opt/ryh-ccmail/.env
 read -r -s -p "$N: " V; echo
 [ -n "$V" ] || { echo "leer"; exit 1; }
@@ -13,4 +13,4 @@ umask 077
 grep -v "^$N=" "$F" > "$F.tmp" || true
 printf '%s=%s\n' "$N" "$V" >> "$F.tmp"
 mv "$F.tmp" "$F"; chmod 600 "$F"
-echo "$N gesetzt. Neu starten: docker compose -p ryh-ccmail --env-file $F -f /opt/ryh-ccmail/repo/deploy/compose.yml up -d api"
+echo "$N gesetzt. Neu starten: docker compose -p ryh-ccmail --env-file $F -f /opt/ryh-ccmail/repo/deploy/compose.yml up -d api worker"

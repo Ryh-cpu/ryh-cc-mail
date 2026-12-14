@@ -88,3 +88,44 @@ def text_footer(org: dict) -> str:
     parts = [org.get("footer_text") or "", " · ".join(x for x in (org.get("legal_name"), org.get("legal_address")) if x)]
     f = "\n".join(p for p in parts if p)
     return f"\n\n--\n{f}" if f else ""
+
+
+# ---------------------------------------------------------------- Eingehende Mails
+IN_TAGS = ALLOWED_TAGS | {"div", "table", "thead", "tbody", "tr", "td", "th", "img", "h1", "h4", "pre", "code", "small", "font", "center"}
+IN_ATTRS = {"a": {"href", "title"}, "img": {"src", "alt", "width", "height"}, "td": {"colspan", "rowspan", "align"},
+            "th": {"colspan", "rowspan", "align"}, "table": {"width"}}
+_IMG = re.compile(r"<img\b[^>]*>", re.I)
+_SUBJ_PREFIX = re.compile(r"^\s*((re|aw|fw|fwd|wg|tr|sv)\s*(\[\d+\])?\s*:\s*)+", re.I)
+
+
+def clean_inbound_html(raw: str) -> str:
+    """Fremdes HTML: ohne Skripte, Styles, Formulare, Ereignisse; Bilder nur https (werden bei der Ausgabe blockiert)."""
+    return nh3.clean(raw or "", tags=IN_TAGS, attributes=IN_ATTRS, url_schemes={"https", "mailto"},
+                     link_rel="noopener noreferrer nofollow", strip_comments=True)
+
+
+def block_images(h: str) -> tuple[str, int]:
+    n = len(_IMG.findall(h or ""))
+    return _IMG.sub('<span class="ccm-img-blocked">[image]</span>', h or ""), n
+
+
+def subject_key(s: str) -> str:
+    return re.sub(r"\s+", " ", _SUBJ_PREFIX.sub("", s or "")).strip().lower()[:250]
+
+
+def reply_subject(s: str) -> str:
+    base = _SUBJ_PREFIX.sub("", s or "").strip()
+    return ("Re: " + base)[:250]
+
+
+def snippet(text: str, n: int = 200) -> str:
+    return re.sub(r"\s+", " ", text or "").strip()[:n]
+
+
+def parse_addr(v: str) -> tuple[str | None, str]:
+    """'Name <a@b>' -> (Name, a@b)"""
+    v = (v or "").strip()
+    m = re.match(r'^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$', v)
+    if m:
+        return (m.group(1).strip() or None), m.group(2).strip().lower()
+    return None, v.lower()

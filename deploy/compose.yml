@@ -50,6 +50,7 @@ services:
       CCM_PUBLIC_URL: https://${CCM_PUBLIC_HOST}
       CCM_SEND_RPS: ${CCM_SEND_RPS:-5}
       CCM_CLAMD_HOST: clamav
+      RESEND_RECEIVING_KEY: ${RESEND_RECEIVING_KEY:-}   # nur Lesen eingegangener Mails (Team RyhCC Mail External)
     depends_on:
       postgres: { condition: service_healthy }
       api: { condition: service_started }

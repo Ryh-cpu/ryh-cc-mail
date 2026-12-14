@@ -75,3 +75,25 @@ def test_resend_outcomes(status, body, expected):
         return httpx.Response(status, json=body)
     outcome, _, _ = resend.send("k", {"to": ["x@y.test"]}, "ccm-123", transport=httpx.MockTransport(handler))
     assert outcome == expected and seen["key"] == "ccm-123"
+
+
+def test_inbound_html_and_images():
+    raw = '<div onclick="x"><script>1</script><img src="https://t.test/p.gif"><a href="javascript:a()">l</a><form><input></form>Hi</div>'
+    out = C.clean_inbound_html(raw)
+    assert "script" not in out and "onclick" not in out and "javascript:" not in out and "<form" not in out
+    blocked, n = C.block_images(out)
+    assert n == 1 and "<img" not in blocked
+
+
+def test_subject_helpers_and_addr():
+    assert C.subject_key("AW: Re: Fwd:  Hello  World") == "hello world"
+    assert C.reply_subject("Re: Hello") == "Re: Hello"
+    assert C.parse_addr('"Lan Nguyen" <Lan@X.test>') == ("Lan Nguyen", "lan@x.test")
+    assert C.parse_addr("a@b.test") == (None, "a@b.test")
+
+
+def test_worker_auth_and_threading_ids():
+    from ccm import worker
+    h = {"Authentication-Results": "mx; spf=pass smtp.mailfrom=x; dkim=fail; dmarc=fail"}
+    assert worker._auth(h) == {"spf": "pass", "dkim": "fail", "dmarc": "fail"}
+    assert worker._CCM_ID.match("<ccm-0b0c6f7e-1d2a-4f3b-9c8d-0123456789ab@notify.x.test>")

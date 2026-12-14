@@ -3,7 +3,10 @@ Läuft als eigener Container mit der Datenbankrolle ccm_worker (CCM_WORKER_DB_DS
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import re
+import uuid
 import os
 import socket
 import struct
@@ -69,8 +72,9 @@ def build_payload(cur, job: dict) -> tuple[dict, str]:
         payload["bcc"] = bcc
     if s["reply_to"]:
         payload["reply_to"] = s["reply_to"]
+    payload["headers"] = {"Message-ID": f"<ccm-{job['job_id']}@{s['domain']}>"}   # Antworten finden so die Unterhaltung
     if m["in_reply_to"]:
-        payload["headers"] = {"In-Reply-To": m["in_reply_to"], "References": m["references_hdr"] or m["in_reply_to"]}
+        payload["headers"].update({"In-Reply-To": m["in_reply_to"], "References": m["references_hdr"] or m["in_reply_to"]})
     cur.execute("""SELECT a.filename, a.content_type, a.data, a.scan_status FROM ccm.message_attachments ma
                     JOIN ccm.attachments a USING (attachment_id) WHERE ma.message_id = %s ORDER BY ma.position""", (m["message_id"],))
     atts = cur.fetchall()
@@ -149,6 +153,155 @@ def scan_round() -> int:
     return len(todo)
 
 
+# ---------------------------------------------------------------- Posteingang
+RECEIVING_KEY = os.environ.get("RESEND_RECEIVING_KEY", "")
+MAX_IN_ATTACHMENTS, MAX_IN_ATTACHMENT_BYTES = 10, 20 * 1024 * 1024
+_CCM_ID = re.compile(r"<ccm-([0-9a-f-]{36})@", re.I)
+_MSGID = re.compile(r"<[^<>\s]{1,490}>")
+
+
+def _hdr(headers, name: str) -> str:
+    if isinstance(headers, dict):
+        for k, v in headers.items():
+            if k.lower() == name:
+                return v if isinstance(v, str) else " ".join(map(str, v))
+    if isinstance(headers, list):
+        for h in headers:
+            if isinstance(h, dict) and str(h.get("name", "")).lower() == name:
+                return str(h.get("value", ""))
+    return ""
+
+
+def _auth(headers) -> dict:
+    ar = _hdr(headers, "authentication-results").lower()
+    out = {}
+    for k in ("spf", "dkim", "dmarc"):
+        m = re.search(rf"\b{k}=(pass|fail|softfail|neutral|none|temperror|permerror)", ar)
+        out[k] = ("pass" if m.group(1) == "pass" else "fail" if m.group(1) in ("fail", "softfail") else "none") if m else "none"
+    return out
+
+
+def _addrs(v) -> list[dict]:
+    vals = v if isinstance(v, list) else ([v] if v else [])
+    out = []
+    for x in vals[:100]:
+        name, email = C.parse_addr(str(x))
+        if C.valid_email(email):
+            out.append({"email": email, "name": (name or "")[:120] or None})
+    return out
+
+
+def _thread(cur, org: str, refs: list[str], subj_key: str, from_email: str) -> uuid.UUID | None:
+    for r in reversed(refs):
+        m = _CCM_ID.match(r)
+        if m:
+            cur.execute("""SELECT j.message_id, m.conversation_id FROM ccm.send_jobs j JOIN ccm.messages m USING (message_id)
+                            WHERE j.job_id = %s""", (m.group(1),))
+            row = cur.fetchone()
+            if row:
+                if row["conversation_id"]:
+                    return row["conversation_id"]
+                cur.execute("INSERT INTO ccm.conversations(org_id, subject, subject_key, folder, unread) "
+                            "SELECT %s, subject, %s, 'inbox', true FROM ccm.messages WHERE message_id = %s RETURNING conversation_id",
+                            (org, subj_key, row["message_id"]))
+                cid = cur.fetchone()["conversation_id"]
+                cur.execute("UPDATE ccm.messages SET conversation_id = %s WHERE message_id = %s", (cid, row["message_id"]))
+                return cid
+        cur.execute("SELECT conversation_id FROM ccm.inbound_messages WHERE message_id_hdr = %s AND conversation_id IS NOT NULL LIMIT 1", (r,))
+        row = cur.fetchone()
+        if row:
+            return row["conversation_id"]
+    if subj_key:
+        cur.execute("""SELECT conversation_id FROM ccm.conversations WHERE subject_key = %s AND %s = ANY(participants)
+                        AND last_message_at > now() - interval '30 days' ORDER BY last_message_at DESC LIMIT 1""", (subj_key, from_email))
+        row = cur.fetchone()
+        if row:
+            return row["conversation_id"]
+    return None
+
+
+def store_inbound(cur, item: dict, data: dict):
+    org = item["org_id"]
+    headers = data.get("headers") or {}
+    from_name, from_email = C.parse_addr(str(data.get("from") or ""))
+    from_email = from_email if C.valid_email(from_email) else "unknown@invalid"
+    msgid = (data.get("message_id") or _hdr(headers, "message-id") or "").strip()[:500] or None
+    irt = _hdr(headers, "in-reply-to").strip()[:500] or None
+    refs_hdr = _hdr(headers, "references").strip()[:4000] or None
+    refs = _MSGID.findall(" ".join(x for x in (refs_hdr, irt) if x))
+    subject = re.sub(r"[\r\n]+", " ", str(data.get("subject") or ""))[:250]
+    text = str(data.get("text") or "")[:500000]
+    html_ = C.clean_inbound_html(str(data.get("html") or ""))[:1000000] if data.get("html") else None
+    if not text and html_:
+        text = C.html_to_text(html_)[:500000]
+    auth = _auth(headers)
+    skey = C.subject_key(subject)
+
+    atts = []
+    for i, a in enumerate((data.get("attachments") or [])[:MAX_IN_ATTACHMENTS]):
+        fn = re.sub(r"[\r\n/\\]", "_", str(a.get("filename") or f"attachment-{i + 1}"))[:200] or f"attachment-{i + 1}"
+        url, size = a.get("download_url") or "", int(a.get("size") or 0)
+        if not url or size > MAX_IN_ATTACHMENT_BYTES:
+            continue
+        blob = resend.download(url, MAX_IN_ATTACHMENT_BYTES)
+        if blob is None:
+            raise RuntimeError("attachment_download")
+        if not blob:
+            continue
+        atts.append((fn, str(a.get("content_type") or "application/octet-stream")[:100], blob))
+
+    cid = _thread(cur, org, refs, skey, from_email)
+    spam = auth["dmarc"] == "fail" or (auth["spf"] == "fail" and auth["dkim"] != "pass")
+    if cid is None:
+        cur.execute("""INSERT INTO ccm.conversations(org_id, subject, subject_key, folder) VALUES (%s,%s,%s,%s)
+                       RETURNING conversation_id""", (org, subject, skey, "spam" if spam else "inbox"))
+        cid = cur.fetchone()["conversation_id"]
+    cur.execute("""UPDATE ccm.inbound_messages SET conversation_id = %s, fetch_status = 'fetched', message_id_hdr = %s, in_reply_to = %s,
+                          references_hdr = %s, from_email = %s, from_name = %s, to_addrs = %s, cc_addrs = %s, subject = %s,
+                          body_html = %s, body_text = %s, auth = %s WHERE inbound_id = %s""",
+                (cid, msgid, irt, refs_hdr, from_email, (from_name or "")[:200] or None, json.dumps(_addrs(data.get("to"))),
+                 json.dumps(_addrs(data.get("cc"))), subject, html_, text, json.dumps(auth), item["inbound_id"]))
+    for pos, (fn, ctype, blob) in enumerate(atts):
+        cur.execute("""INSERT INTO ccm.attachments(org_id, direction, filename, content_type, size, sha256, data)
+                       VALUES (%s,'in',%s,%s,%s,%s,%s) RETURNING attachment_id""",
+                    (org, fn, ctype, len(blob), hashlib.sha256(blob).digest(), blob))
+        aid = cur.fetchone()["attachment_id"]
+        cur.execute("INSERT INTO ccm.inbound_attachments(org_id, inbound_id, attachment_id, position) VALUES (%s,%s,%s,%s)",
+                    (org, item["inbound_id"], aid, pos))
+    cur.execute("""UPDATE ccm.conversations SET unread = true, message_count = message_count + 1,
+                          folder = CASE WHEN folder = 'archive' THEN 'inbox' ELSE folder END,
+                          participants = (SELECT array_agg(DISTINCT p) FROM unnest(participants || %s::text) p),
+                          last_from = %s, snippet = %s, has_attachments = has_attachments OR %s,
+                          last_message_at = greatest(last_message_at, now()) WHERE conversation_id = %s""",
+                (from_email, (from_name or from_email)[:200], C.snippet(text), bool(atts), cid))
+
+
+def inbound_round() -> int:
+    if not RECEIVING_KEY:
+        return 0
+    with db.system() as cur:
+        cur.execute("SELECT * FROM ccm.pending_inbound(10)")
+        todo = cur.fetchall()
+    for item in todo:
+        status, data = resend.get_received(RECEIVING_KEY, item["provider_email_id"])
+        try:
+            if status == "ok":
+                with db.tenant(item["org_id"]) as cur:
+                    store_inbound(cur, item, data)
+                log("inbound", org=item["org_id"], inbound=item["inbound_id"], outcome="stored")
+                continue
+        except Exception as e:  # noqa: BLE001
+            status = "retry"
+            log("inbound_error", inbound=item["inbound_id"], error=type(e).__name__)
+        give_up = status == "failed" or item["attempts"] + 1 >= 8
+        with db.tenant(item["org_id"]) as cur:
+            cur.execute("""UPDATE ccm.inbound_messages SET attempts = attempts + 1, fetch_status = %s,
+                                  next_attempt_at = now() + make_interval(secs => %s) WHERE inbound_id = %s""",
+                        ("failed" if give_up else "pending", min(60 * 2 ** item["attempts"], 3600), item["inbound_id"]))
+        log("inbound", org=item["org_id"], inbound=item["inbound_id"], outcome="failed" if give_up else "retry")
+    return len(todo)
+
+
 def housekeeping():
     with db.system() as cur:
         cur.execute("SELECT ccm.cleanup()")
@@ -169,6 +322,7 @@ def main():
         try:
             busy += scan_round()
             busy += send_round()
+            busy += inbound_round()
             if time.time() - last_house > 600:
                 housekeeping()
                 last_house = time.time()
