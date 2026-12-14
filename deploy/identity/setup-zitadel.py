@@ -17,9 +17,11 @@ import sys
 import urllib.error
 import urllib.request
 
-PAT_FILE = "/root/.ryh-identity-admin.pat"
-ENV_FILE = "/opt/ryh-identity/.env"
-SECRET_OUT = "/root/ryhccmail-oidc.secret"
+# Pfade per Umgebung änderbar: so läuft das Skript auch auf ryh-ccmail-01 (deploy/golive.sh) gegen die öffentliche API.
+PAT_FILE = os.environ.get("ZITADEL_PAT_FILE", "/root/.ryh-identity-admin.pat")
+ENV_FILE = os.environ.get("ZITADEL_ENV_FILE", "/opt/ryh-identity/.env")
+SECRET_OUT = os.environ.get("ZITADEL_SECRET_OUT", "/root/ryhccmail-oidc.secret")
+RESULT_OUT = os.environ.get("ZITADEL_RESULT_OUT", "")   # optional: JSON mit IDs (keine Geheimnisse)
 PROJECT = "RyhCC Mail"
 APP = "ryhcc-mail-web"
 HOST = "https://ccmail.beryh.com"
@@ -36,7 +38,7 @@ def env() -> dict:
     return out
 
 
-BASE = "https://" + env()["ZITADEL_DOMAIN"]
+BASE = os.environ.get("ZITADEL_BASE") or "https://" + env()["ZITADEL_DOMAIN"]
 TOKEN = open(PAT_FILE, encoding="utf-8").read().strip()
 
 
@@ -62,11 +64,20 @@ def find_org(name: str) -> str | None:
     return hits[0]["id"] if hits else None
 
 
+def write_secret(client_id: str, secret: str):
+    old = os.umask(0o077)
+    with open(SECRET_OUT, "w", encoding="utf-8") as fh:
+        fh.write(f"CCM_OIDC_CLIENT_ID={client_id}\nCCM_OIDC_CLIENT_SECRET={secret}\n")
+    os.umask(old)
+    os.chmod(SECRET_OUT, 0o600)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--customer-org", action="append", default=[], help="Kundenorganisation, mehrfach möglich")
     ap.add_argument("--home-org", default="BeRyh")
     ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--new-secret", action="store_true", help="App vorhanden, Secret unbekannt: neues Client-Secret erzeugen")
     a = ap.parse_args()
     do = a.apply
     print(f"Modus: {'AUSFÜHREN' if do else 'VORSCHAU (ändert nichts)'}  Ziel: {BASE}")
@@ -108,6 +119,10 @@ def main():
         if apps:
             app_id, client_id = apps[0]["id"], (apps[0].get("oidcConfig") or {}).get("clientId")
             print(f"App {APP}: vorhanden (client_id {client_id})")
+            if a.new_secret and do and not os.path.exists(SECRET_OUT):
+                r = call("POST", f"/management/v1/projects/{proj}/apps/{app_id}/oidc_config/_generate_client_secret", {}, org=home)
+                write_secret(client_id, r["clientSecret"])
+                print(f"App {APP}: neues Client-Secret erzeugt; nur in {SECRET_OUT}")
     if not app_id:
         if do and proj:
             r = call("POST", f"/management/v1/projects/{proj}/apps/oidc", {
@@ -117,15 +132,12 @@ def main():
                 "accessTokenType": "OIDC_TOKEN_TYPE_JWT", "idTokenRoleAssertion": True, "idTokenUserinfoAssertion": True,
                 "clockSkew": "0s"}, org=home)
             app_id, client_id = r["appId"], r["clientId"]
-            old = os.umask(0o077)
-            with open(SECRET_OUT, "w", encoding="utf-8") as fh:
-                fh.write(f"CCM_OIDC_CLIENT_ID={client_id}\nCCM_OIDC_CLIENT_SECRET={r['clientSecret']}\n")
-            os.umask(old)
-            os.chmod(SECRET_OUT, 0o600)
+            write_secret(client_id, r["clientSecret"])
             print(f"App {APP}: angelegt (client_id {client_id}); Secret nur in {SECRET_OUT}")
         else:
             print(f"App {APP}: würde angelegt (Web, Code+PKCE, Redirect {HOST}/auth/callback)")
 
+    result = {"project_id": proj, "app_id": app_id, "client_id": client_id, "orgs": {}}
     # Kundenorganisationen
     for name in a.customer_org:
         org = find_org(name)
@@ -168,6 +180,10 @@ def main():
         else:
             print(f"  Login-Richtlinie {name}: bereits MFA-Pflicht")
         print(f"  identity_org_id für provision-org.sh: {org}")
+        result["orgs"][name] = org
+    if RESULT_OUT:
+        with open(RESULT_OUT, "w", encoding="utf-8") as fh:
+            json.dump(result, fh)
 
 
 if __name__ == "__main__":
