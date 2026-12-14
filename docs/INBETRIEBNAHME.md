@@ -145,11 +145,55 @@ Entwürfe: `docs/legal/` (de/en/vi, alle `status: draft`, nicht in Kraft). Volls
 6. **SheSlays (Verantwortlicher nach PDPL):** Folgenabschätzung für die grenzüberschreitende Übermittlung erstellen und bei A05 einreichen. Empfehlung: vor dem Live-Gang.
 7. **Freigabe:** Erst nach der Prüfung gibst du die Dokumentversionen in der Betreiberkonsole frei. Claude gibt nichts frei.
 
+## S. Betrieb, Sicherung, Statusseite (Rechner; blockiert den SheSlays-Start nicht, aber vor echten Daten erledigen)
+
+Bereits erledigt:
+- tägliche verschlüsselte Sicherung (restic, lokal), wöchentlicher echter Wiederherstellungstest und Betriebsdaten alle 5 Minuten; Zeitplan eingerichtet
+- Messwerte: Wiederherstellung der Datenbank etwa 9 s, mit Anwendung etwa 12–14 s; möglicher Datenverlust höchstens 24 h (`docs/WIEDERHERSTELLUNG.md`)
+
+1. **Externes Sicherungsziel:** in `/opt/ryh-ccmail/.env` `BACKUP_RESTIC_REPOSITORY` eintragen, dazu die Zugangsdaten über die Eingabeseite oder `set-secret.sh`:
+   - S3: `AWS_ACCESS_KEY_ID` und `AWS_SECRET_ACCESS_KEY`
+   - SFTP: Schlüssel unter `/root/.ssh`
+   Ohne externes Ziel liegt jede Sicherung nur auf demselben Server.
+2. **Wiederherstellungsschlüssel offline:**
+   ```
+   bash /opt/ryh-ccmail/repo/deploy/ops/backup-key.sh add-recovery
+   ```
+   Das Passwort auf Papier oder im Passwortmanager aufbewahren. Danach `backup-key.sh test` ausführen und das vierteljährlich wiederholen.
+3. **Unabhängige Statusseite status.ccmail.beryh.com** (Anleitung `docs/STATUSSEITE.md`):
+   - Cloudflare-Pages-Projekt mit Custom Domain anlegen
+   - API-Token nur mit „Pages: Edit“
+   - Workflow `deploy/status/statuspage-workflow.yml` nach `.github/workflows/statuspage.yml` kopieren
+   - Secrets und Variablen setzen
+   - optional einen externen Uptime-Monitor auf `https://ccmail.beryh.com/healthz` einrichten
+4. **Optional Speicherplatz freigeben:** `docker volume prune` auf ryh-ccmail-01 entfernt etwa 17 GB unbenutzter anonymer Volumes aus Testläufen. Das ist endgültig und läuft nur mit deiner Freigabe.
+
+## T. Sicherheit (Rechner)
+
+1. **Zweiter Faktor:** In Ryh Identity (Zitadel) die Anmelderichtlinie „MFA erzwingen“ setzen und TOTP sowie Passkey aktivieren. Nach einer erfolgreichen Testanmeldung `CCM_REQUIRE_MFA=1` setzen. Danach verlangt RyhCC Mail für alle Anmeldungen einen zweiten Faktor.
+2. **Link zur Kontoverwaltung:** `CCM_IDENTITY_ACCOUNT_URL` auf die Kontoseite der Identity setzen (Standard `<issuer>/ui/console/users/me`).
+3. **SheSlays:** In den Organisationseinstellungen `country = VN` und `legal_phone` pflegen. Für vietnamesische Organisationen ist das vor jedem Marketingversand Pflicht. Ebenfalls Pflicht für VN, aber automatisch: Betreff-Präfix `[QC]` und höchstens 3 Werbe-Mails je Empfänger und Tag.
+4. **Vor dem Marketingstart:** eine eigene Versand-Subdomain bzw. einen eigenen Resend-Stream für Marketing einrichten, damit klassischer Verkehr und Marketing auch getrennte Reputation haben.
+5. **Bei Wechsel des Abmeldeschlüssels:** den alten als `CCM_UNSUB_KEY_PREVIOUS` behalten. Nur über den Secret-Store.
+6. **Entscheidungen mit Lovable abstimmen:**
+   - `docs/patches/hardening-session-rotation.patch` (neues Sitzungstoken beim Organisationswechsel)
+   - `docs/patches/legal-consent-evidence.patch` (alter Einwilligungs-Endpunkt nur noch mit Nachweis; brechend)
+   - `docs/patches/legal-ai-restricted.patch` (KI für eingeschränkte Personen sperren; einspielen, bevor KI eingeschaltet wird)
+
+## U. Kostencontrolling und Preise (Betreiberkonsole; keine Eile)
+
+1. Einkaufspreise eintragen: Speicher, Versand, KI je Modell, Übersetzung, Domains, Postfächer, Zahlungsabwicklung, Infrastruktur mit Verteilschlüssel.
+2. Wechselkurse eintragen und die Berichtswährung prüfen (Standard EUR).
+3. Verkaufspreise als Entwurf anlegen. Für Mandanten gelten sie erst nach ausdrücklicher Freigabe (`RELEASE <id>`). Öffentlich buchbar ist nichts.
+4. SheSlays: Die Preisvereinbarung über 0 EUR prüfen und gegebenenfalls freigeben. Entscheiden, ob die Organisation auf den Tarif `sheslays-pilot` umgestellt wird.
+
 ## Was bereits läuft (zur Kontrolle)
-- `https://ccmail.beryh.com` mit Oberfläche (CCM1), API und Worker; Stufe 1–5 vollständig deployt (426 automatisierte Tests, alle 527 API-Operationen abgedeckt,
+- `https://ccmail.beryh.com` mit Oberfläche (CCM1), API und Worker; Stufe 1–5 sowie Controlling, Recht/Verträge, Härtung und Betrieb deployt (488 automatisierte Tests, alle 641 API-Operationen abgedeckt,
   inkl. Ende-zu-Ende-Abläufe und Vertragsprüfung bei jedem Deploy), Versand und Registrierung gesperrt. Externe Dienste sind
   in Tests simuliert – echt geprüft wird erst ab A–C bzw. G.
 - API-Vertrag wird nach jedem Deploy automatisch veröffentlicht (D0).
-- Tägliche Sicherung 03:17 UTC, wöchentlicher Wiederherstellungstest, Rollback per Commit-Tag.
+- Tägliche verschlüsselte Sicherung 03:17 UTC (extern erst nach S1), wöchentlicher echter Wiederherstellungstest, Rollback per Commit-Tag.
+- Öffentliche Statusdaten unter `/api/public/status` (Seite status.ccmail.beryh.com erst nach S3).
+- SheSlays: Organisation angelegt, Versand gesperrt, Collection `sheslays-collection` zugewiesen, Kosten werden erfasst.
 - CI-Workflow im Repo `Ryh-cpu/ryh-cc-mail` (läuft bei jedem Push).
 - Unabhängige Sicherheitsprüfung des Gesamtstands; Befunde behoben (siehe `docs/ENTSCHEIDUNGEN.md`).
