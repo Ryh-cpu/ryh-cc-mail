@@ -1,0 +1,76 @@
+Patch migration-deploy: Umgebungsvariablen des Migrationscenters (compose.yml), Schlüssel in gen-env.sh, Master-Passwort
+über set-secret.sh.
+
+- api: CCM_MIGRATION_KEY (Quell-Zugangsdaten verschlüsseln), CCM_IMAP_HOST, CCM_IMAP_MASTER_USER (nur Anzeige „Ziel bereit“).
+  Das Master-Passwort bekommt die API bewusst nicht.
+- worker: CCM_MIGRATION_KEY, CCM_IMAP_HOST/PORT/TLS_VERIFY/MASTER_USER/MASTER_PASS/MASTER_SEPARATOR, Drosselung je Job und
+  Höchstzahl gleichzeitiger Jobs je Organisation.
+- gen-env.sh erzeugt CCM_MIGRATION_KEY (ergänzt nur, überschreibt nie); set-secret.sh erlaubt CCM_IMAP_MASTER_PASS.
+Leer = Migration nimmt Jobs an, kopiert aber nicht (target_pending_infrastructure) bzw. 503 migration_key_missing.
+Geprüft: git apply --check; compose-Datei bleibt YAML-gültig (nur Einträge in bestehenden environment-Blöcken).
+
+Einspielen: git apply docs/patches/migration-deploy.patch
+
+diff --git a/deploy/compose.yml b/deploy/compose.yml
+index 36a9238..c5e05b0 100644
+--- a/deploy/compose.yml
++++ b/deploy/compose.yml
+@@ -48,6 +48,11 @@ services:
+       CCM_AI_MODEL: ${CCM_AI_MODEL:-claude-sonnet-5-5}
+       CCM_AI_DEFAULT_MONTHLY_TOKENS: ${CCM_AI_DEFAULT_MONTHLY_TOKENS:-200000}
+       CCM_AI_RATE_PER_MIN: ${CCM_AI_RATE_PER_MIN:-20}
++      # Migrationscenter (docs/MIGRATION.md): eigener Schlüssel für Quell-Zugangsdaten (leer = 503 migration_key_missing);
++      # Ziel-IMAP nur Host + Master-Benutzer (Anzeige „bereit“), das Master-Passwort bekommt nur der Worker.
++      CCM_MIGRATION_KEY: ${CCM_MIGRATION_KEY:-}
++      CCM_IMAP_HOST: ${CCM_IMAP_HOST:-}
++      CCM_IMAP_MASTER_USER: ${CCM_IMAP_MASTER_USER:-}
+     depends_on:
+       postgres: { condition: service_healthy }
+     healthcheck:
+@@ -70,6 +75,17 @@ services:
+       RESEND_RECEIVING_KEY: ${RESEND_RECEIVING_KEY:-}   # nur Lesen eingegangener Mails (Team RyhCC Mail External)
+       MAILCOW_API_URL: ${MAILCOW_API_URL:-}            # Abgleich mit Mailcow (nur über Tailscale)
+       MAILCOW_API_KEY: ${MAILCOW_API_KEY:-}
++      # Migrationscenter: Quelle = Internet (SSRF-Prüfung im Code), Ziel = Dovecot über privates Netz mit Master-Benutzer
++      CCM_MIGRATION_KEY: ${CCM_MIGRATION_KEY:-}
++      CCM_IMAP_HOST: ${CCM_IMAP_HOST:-}
++      CCM_IMAP_PORT: ${CCM_IMAP_PORT:-993}
++      CCM_IMAP_TLS_VERIFY: ${CCM_IMAP_TLS_VERIFY:-1}
++      CCM_IMAP_MASTER_USER: ${CCM_IMAP_MASTER_USER:-}
++      CCM_IMAP_MASTER_PASS: ${CCM_IMAP_MASTER_PASS:-}
++      CCM_IMAP_MASTER_SEPARATOR: ${CCM_IMAP_MASTER_SEPARATOR:-*}
++      CCM_MIGRATION_MAX_PER_ORG: ${CCM_MIGRATION_MAX_PER_ORG:-2}
++      CCM_MIGRATION_MAX_MPS: ${CCM_MIGRATION_MAX_MPS:-20}
++      CCM_MIGRATION_MAX_BPS: ${CCM_MIGRATION_MAX_BPS:-10485760}
+     depends_on:
+       postgres: { condition: service_healthy }
+       api: { condition: service_started }
+diff --git a/deploy/gen-env.sh b/deploy/gen-env.sh
+index d790651..194a499 100644
+--- a/deploy/gen-env.sh
++++ b/deploy/gen-env.sh
+@@ -12,6 +12,7 @@ add CCM_WORKER_DB_PASS "$(rnd)"
+ add CCM_SECRET_KEY "$(openssl rand -base64 32)"
+ add CCM_UNSUB_KEY "$(openssl rand -hex 32)"
+ add CCM_TRACK_KEY "$(openssl rand -hex 32)"
++add CCM_MIGRATION_KEY "$(openssl rand -base64 32)"   # Migrationscenter: Quell-Zugangsdaten (AES-256-GCM)
+ add CCM_PUBLIC_HOST "ccmail.beryh.com"
+ add CCM_OIDC_ISSUER "https://identity.beryh.com"
+ echo "OK: $F (nur Namen): $(cut -d= -f1 "$F" | tr '\n' ' ')"
+diff --git a/deploy/set-secret.sh b/deploy/set-secret.sh
+index c5a923b..2dc75c2 100644
+--- a/deploy/set-secret.sh
++++ b/deploy/set-secret.sh
+@@ -1,10 +1,11 @@
+ #!/bin/bash
+ # Geheimnis verdeckt eingeben und in /opt/ryh-ccmail/.env setzen. Nur für: RESEND_WEBHOOK_SECRET, RESEND_RECEIVING_KEY, CCM_OIDC_CLIENT_ID, CCM_AI_ANTHROPIC_KEY (KI, optional), MAILCOW_API_KEY,
++# CCM_IMAP_MASTER_PASS (Migrationscenter, Dovecot-Master-Benutzer),
+ # CCM_OIDC_CLIENT_SECRET. Den Resend-API-Schlüssel eines Mandanten nicht hier, sondern mit set-sender-key.sh (verschlüsselt in der DB).
+ #   bash set-secret.sh RESEND_WEBHOOK_SECRET
+ set -euo pipefail
+ N=${1:?Name fehlt}
+-case "$N" in RESEND_WEBHOOK_SECRET|RESEND_RECEIVING_KEY|CCM_OIDC_CLIENT_ID|CCM_OIDC_CLIENT_SECRET|CCM_AI_ANTHROPIC_KEY|MAILCOW_API_KEY) ;; *) echo "nicht erlaubt: $N"; exit 1;; esac
++case "$N" in RESEND_WEBHOOK_SECRET|RESEND_RECEIVING_KEY|CCM_OIDC_CLIENT_ID|CCM_OIDC_CLIENT_SECRET|CCM_AI_ANTHROPIC_KEY|MAILCOW_API_KEY|CCM_IMAP_MASTER_PASS) ;; *) echo "nicht erlaubt: $N"; exit 1;; esac
+ F=/opt/ryh-ccmail/.env
+ if [ -n "${VALUE_FILE:-}" ]; then V=$(cat "$VALUE_FILE"); else read -r -s -p "$N: " V; echo; fi
+ [ -n "$V" ] || { echo "leer"; exit 1; }

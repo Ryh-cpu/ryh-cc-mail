@@ -1,0 +1,582 @@
+openapi: 3.1.0
+info:
+  title: RyhCC Mail API – Fragment Migrationscenter
+  version: 1.0.0-migration
+  description: |
+    Umzug von Postfächern (Zoho Mail, Google Workspace/Gmail, Microsoft 365, beliebiger IMAP-Server) in RyhCC-Postfächer
+    (`ccm.mailboxes`, Strang Domains) und Kontakte-Import (vCard, Google-/Outlook-/Zoho-CSV, JSON aus der Oberfläche).
+    Kalender werden nicht übernommen (docs/MIGRATION.md).
+
+    Ergänzt `api/openapi.yaml` (Cookie-Sitzung `__Host-ccm`, `X-CCM-Request: 1` bei jedem schreibenden Aufruf,
+    Fehler `{ error, details? }`, Listen `{ items, next_cursor }`).
+
+    Zugriff
+    - Recht `migration.manage` (owner, admin) für alle `/api/migration/*` außer Kontakte; sonst 403 `forbidden`.
+    - Feature-Schalter `migration` (`ccm.org_feature`; Tarif `pilot` = an). Aus → 403 `feature_disabled`.
+    - Kontakte-Import (`/api/migration/contacts/*`): Recht `contacts.import` wie der bestehende CSV-Import.
+    - Fremde oder unbekannte IDs → 404 `not_found` (Mandantentrennung per RLS).
+
+    Zugangsdaten der Quelle
+    - Nur schreibbar (`password` bei Anlage oder `PUT …/credentials`), nie lesbar; Antworten zeigen nur `credentials.present`,
+      `set_at`, `expires_at`, `wiped_at`. Verschlüsselt (AES-256-GCM, eigener Schlüssel `CCM_MIGRATION_KEY`, an den Job
+      gebunden). Automatisch gelöscht nach Abschluss/Abbruch oder spätestens 7 Tage nach dem Setzen. Nie im Protokoll.
+    - Fehlt der Schlüssel auf dem Server: 503 `migration_key_missing`.
+    - OAuth2 (Microsoft 365 Pflicht, Google optional) ist vorbereitet, aber noch nicht angebunden: 409 `oauth_not_configured`.
+
+    Ablauf eines Jobs (`status`)
+    `draft` → (Vorabprüfung `preflight_state` requested → running → ok|failed) → `start` → `queued` ↔ `running` →
+    `completed` | `completed_with_errors` | `failed`; daneben `paused`, `cancelling` → `cancelled` und
+    `target_pending_infrastructure` (Ziel-IMAP oder Postfach noch nicht bereit – startet von selbst, sobald bereit).
+    `wait_reason` bei `queued`: `retry_backoff`, `provider_daily_limit` (bei target_pending_infrastructure gleichnamig);
+    `last_error`: Grundcode (z. B. `source_auth_failed`); bei vom System pausierten Jobs der Pausengrund
+    (`credentials_required`, `target_quota_exceeded`, nicht wiederholbare Fehler), bei Nutzer-Pause leer.
+
+    Fehlercodes dieses Strangs
+    | Code | Status | Bedeutung |
+    |---|---|---|
+    | `feature_disabled` | 403 | Migration für die Organisation nicht freigeschaltet |
+    | `invalid` | 422 | `details.fields.<feld>`: `invalid`, `required`, `host_invalid`, `host_blocked` (privates/internes Ziel), `host_unresolvable`, `port_not_allowed` (nur 993/SSL, 143/STARTTLS), `not_allowed_for_source_type`, `unknown_mailbox`, `calendar_not_supported`, `use_contacts_import`, … |
+    | `mailbox_busy` | 409 | für das Ziel-Postfach läuft schon ein Job |
+    | `mailbox_unavailable` | 409 | Ziel-Postfach deaktiviert/gelöscht |
+    | `job_busy` | 409 | Worker arbeitet gerade am Job (erst pausieren/warten) |
+    | `job_not_draft` / `job_not_active` / `job_not_paused` / `job_finished` | 409 | Aktion passt nicht zum Status (`details.status`) |
+    | `preflight_required` | 409 | Start ohne erfolgreiche Vorabprüfung |
+    | `credentials_required` | 409 | keine (oder gelöschte) Zugangsdaten |
+    | `oauth_not_configured` | 409 | Quelle verlangt OAuth2, noch nicht angebunden |
+    | `no_folders_selected` | 409 | kein Ordner ausgewählt |
+    | `quota_insufficient` | 409 | Ziel-Postfach zu klein (`details.required_bytes`, `available_bytes`) |
+    | `migration_active` | 409 | Projekt hat laufende Jobs |
+    | `project_archived` | 409 | Projekt archiviert |
+    | `migration_key_missing` | 503 | Server ohne `CCM_MIGRATION_KEY` |
+    | `limit_reached` | 429 | zu viele Projekte (50) / Jobs (1000) |
+    | `rate_limited` | 429 | zu viele Zugangsdaten-Änderungen / Importe |
+    | `file_too_large`, `too_many_contacts`, `file_invalid`, `csv_no_email_column` | 413/422 | Kontakte-Datei |
+
+    Grundcodes (`last_error`, `preflight_error`, Bericht `reason`)
+    Quelle: `source_unreachable`, `source_timeout`, `source_tls_failed`, `starttls_unavailable`, `source_auth_failed`,
+    `source_connection_lost`, `folder_unavailable`, `too_many_folders`. Ziel: `target_unreachable`, `target_auth_failed`,
+    `target_connection_lost`, `target_quota_exceeded`, `target_rejected`, `target_rejected_too_large`.
+    Übersprungen: `too_large`, `marked_deleted`, `vanished`. Hinweise Vorabprüfung (`warnings`): `provider_daily_limit`,
+    `messages_too_large`, `quota_insufficient`, `too_many_folders`.
+paths:
+  /api/migration/sources:
+    get:
+      summary: Anbieter-Voreinstellungen (Host, Port, Anmeldeart, Hinweis-Codes für die Hilfe-Texte)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MigrationSources" }
+  /api/migration/jobs:
+    get:
+      summary: Jobs der Organisation (neueste zuerst)
+      parameters:
+        - { name: project_id, in: query, schema: { type: string, format: uuid } }
+        - { name: status, in: query, description: "Status oder Gruppe active|finished", schema: { type: string } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/MigrationJob" } }
+                  next_cursor: { type: [string, "null"] }
+    post:
+      summary: Job anlegen (vereinfachte Form der Oberfläche); Projekt je Anbieter/Host wird wiederverwendet oder angelegt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MigrationJobCreate" }
+      responses:
+        "201":
+          description: Job im Status draft
+          content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } }
+        "409": { description: "mailbox_unavailable" }
+        "422": { description: "invalid (u. a. scope calendar → calendar_not_supported)" }
+  /api/migration/projects:
+    get:
+      summary: Projekte (eine Quelle = Anbieter + Server, Optionen für alle Jobs)
+      parameters:
+        - { name: status, in: query, schema: { enum: [active, archived] } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/MigrationProject" } }
+                  next_cursor: { type: [string, "null"] }
+    post:
+      summary: Projekt anlegen (Host wird per DNS geprüft, private/interne Ziele abgelehnt)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MigrationProjectCreate" }
+      responses:
+        "201": { description: Projekt, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationProject" } } } }
+  /api/migration/projects/{project_id}:
+    parameters: [{ name: project_id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      summary: Projekt
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationProject" } } } } }
+    patch:
+      summary: Name, Optionen oder Status (active/archived) ändern; Host/Port/Anbieter sind fest
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 120 }
+                options: { $ref: "#/components/schemas/MigrationOptions" }
+                status: { enum: [active, archived] }
+      responses: { "200": { description: OK }, "409": { description: migration_active } }
+    delete:
+      summary: Projekt samt beendeter Jobs löschen (409 migration_active bei laufenden Jobs)
+      responses: { "204": { description: gelöscht } }
+  /api/migration/projects/{project_id}/jobs:
+    parameters: [{ name: project_id, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      summary: Job in einem Projekt anlegen
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mailbox_id, source_username]
+              properties:
+                mailbox_id: { type: string, format: uuid, description: "Ziel-Postfach (GET /api/mail/mailboxes)" }
+                source_username: { type: string, maxLength: 254 }
+                password: { type: string, maxLength: 1024, writeOnly: true, description: "App-Passwort der Quelle (optional, später per PUT …/credentials)" }
+      responses: { "201": { description: Job, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } } }
+  /api/migration/jobs/{job_id}:
+    parameters: [{ $ref: "#/components/parameters/JobId" }]
+    get:
+      summary: Job mit Ziel, Quelle, Zugangsdaten-Status, Vorabprüfung, Fortschritt und möglichen Aktionen
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } } }
+    delete:
+      summary: Job löschen (draft, paused, failed oder beendet; nicht während der Worker arbeitet)
+      responses: { "204": { description: gelöscht }, "409": { description: job_busy } }
+  /api/migration/jobs/{job_id}/credentials:
+    parameters: [{ $ref: "#/components/parameters/JobId" }]
+    put:
+      summary: Zugangsdaten setzen/ersetzen (nur schreibbar; 7 Tage gültig). Höchstens 60 je Stunde und Organisation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
+                source_username: { type: string, maxLength: 254 }
+      responses:
+        "200":
+          description: Status der Zugangsdaten (ohne Werte)
+          content: { application/json: { schema: { $ref: "#/components/schemas/MigrationCredentials" } } }
+    delete:
+      summary: Zugangsdaten sofort löschen (aktiver Job wird pausiert mit credentials_required)
+      responses: { "204": { description: gelöscht } }
+  /api/migration/jobs/{job_id}/preflight:
+    parameters: [{ $ref: "#/components/parameters/JobId" }]
+    post:
+      summary: Vorabprüfung anstoßen (Worker verbindet sich, listet Ordner mit Anzahl/Größe, schätzt Dauer/Speicher, prüft Kontingent)
+      description: 202; Ergebnis per GET Job (`preflight_state`, `preflight`, `preflight_error`) und GET …/folders. Alle 2–3 s abfragen.
+      responses: { "202": { description: angestoßen, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } } }
+  /api/migration/jobs/{job_id}/folders:
+    parameters: [{ $ref: "#/components/parameters/JobId" }]
+    get:
+      summary: Ordnerzuordnung (aus der Vorabprüfung)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/MigrationFolder" } }
+                  next_cursor: { type: "null" }
+    patch:
+      summary: Ordner an-/abwählen oder Zielnamen ändern (nur draft/paused/failed). Bleibt bei erneuter Vorabprüfung erhalten.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [folders]
+              properties:
+                folders:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [folder_id]
+                    properties:
+                      folder_id: { type: string, format: uuid }
+                      selected: { type: boolean, description: "nicht für exclude_reason not_selectable/non_mail_folder" }
+                      target_name: { type: string, maxLength: 250, description: "Pfad mit /, ohne * % Steuerzeichen, ohne leere oder ..-Teile" }
+      responses: { "200": { description: "{ items, next_cursor }" } }
+  /api/migration/jobs/{job_id}/start:
+    parameters: [{ $ref: "#/components/parameters/JobId" }]
+    post:
+      summary: Kopieren starten (queued oder target_pending_infrastructure)
+      responses: { "200": { description: Job }, "409": { description: "preflight_required, credentials_required, quota_insufficient, no_folders_selected, mailbox_busy, oauth_not_configured, job_not_draft" } }
+  /api/migration/jobs/{job_id}/pause:
+    parameters: [{ $ref: "#/components/parameters/JobId" }]
+    post:
+      summary: Pausieren (wirkt spätestens nach der laufenden Nachricht)
+      responses: { "200": { description: Job } }
+  /api/migration/jobs/{job_id}/resume:
+    parameters: [{ $ref: "#/components/parameters/JobId" }]
+    post:
+      summary: Fortsetzen (paused/failed) – macht am Merkpunkt weiter, ohne Dubletten
+      responses: { "200": { description: Job } }
+  /api/migration/jobs/{job_id}/cancel:
+    parameters: [{ $ref: "#/components/parameters/JobId" }]
+    post:
+      summary: Abbrechen (bereits Kopiertes bleibt im Ziel; Zugangsdaten werden gelöscht). cancelling, bis der Worker stoppt.
+      responses: { "200": { description: Job } }
+  /api/migration/jobs/{job_id}/progress:
+    parameters: [{ $ref: "#/components/parameters/JobId" }]
+    get:
+      summary: Leichtgewichtiger Fortschritt für das Dashboard (alle 3–5 s abfragen)
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/MigrationProgress" } } }
+  /api/migration/jobs/{job_id}/oauth/start:
+    parameters: [{ $ref: "#/components/parameters/JobId" }]
+    post:
+      summary: OAuth2-Anmeldung bei der Quelle starten – vorbereitet, liefert derzeit immer 409 oauth_not_configured
+      responses: { "409": { description: oauth_not_configured } }
+  /api/migration/jobs/{job_id}/report:
+    parameters:
+      - { $ref: "#/components/parameters/JobId" }
+      - { name: format, in: query, schema: { enum: [json, csv], default: json } }
+    get:
+      summary: Abschlussbericht ohne Inhalte (keine Betreffe/Absender/Message-IDs; nur Ordner, UIDs, Größen, Grundcodes, Zähler)
+      responses:
+        "200":
+          description: JSON oder CSV (UTF-8 mit BOM, Download-Dateiname migration-report-<job>.csv)
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/MigrationReport" } }
+            text/csv: { schema: { type: string } }
+  /api/migration/contacts/imports:
+    post:
+      summary: Kontakte-Datei mit Voreinstellung in die bestehende Import-Vorschau laden (danach POST /api/contacts/imports/{id}/commit)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, preset]
+              properties:
+                file: { type: string, format: binary, description: "max. 2 MB, max. 5000 Kontakte" }
+                preset: { enum: [vcard, google_csv, outlook_csv, zoho_csv] }
+      responses:
+        "201":
+          description: Import-Vorschau wie POST /api/contacts/imports plus Voreinstellung und Statistik
+          content: { application/json: { schema: { $ref: "#/components/schemas/MigrationContactsStaged" } } }
+  /api/migration/contacts/import:
+    post:
+      summary: Direkter Import – JSON aus dem Browser-Parser oder rohe .vcf (Content-Type text/vcard)
+      description: |
+        Dedupliziert nach E-Mail (in der Datei und gegen bestehende Kontakte). Bestehende Kontakte: nur leere Felder werden ergänzt.
+        Importierte Kontakte erhalten KEINE Marketing-Einwilligung (Double-Opt-in nötig). Quelle `import`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MigrationContactsDirect" }
+          text/vcard:
+            schema: { type: string, description: "vCard 2.1/3.0/4.0, max. 2 MB" }
+      responses:
+        "200":
+          description: Import-Bericht
+          content: { application/json: { schema: { $ref: "#/components/schemas/MigrationContactsReport" } } }
+        "422": { description: "invalid (contacts leer), too_many_contacts (> 5000), file_invalid" }
+components:
+  parameters:
+    JobId: { name: job_id, in: path, required: true, schema: { type: string, format: uuid } }
+  schemas:
+    MigrationSources:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              source_type: { enum: [imap_generic, zoho, google, microsoft] }
+              host: { type: [string, "null"] }
+              hosts: { type: [array, "null"], items: { type: string }, description: "erlaubte Hosts (Zoho-Regionen); null = frei" }
+              port: { type: integer }
+              security: { enum: [ssl, starttls] }
+              auth_methods: { type: array, items: { enum: [password, oauth2] } }
+              oauth_available: { type: boolean }
+              daily_bytes_limit: { type: [integer, "null"] }
+              notes: { type: array, items: { type: string }, description: "Schlüssel für Hilfe-Texte, z. B. google_app_password_requires_2sv" }
+        option_defaults: { $ref: "#/components/schemas/MigrationOptions" }
+        allowed_ports: { type: array, items: { type: object } }
+        contact_presets: { type: array, items: { type: string } }
+        credentials_ttl_days: { type: integer }
+        target_infrastructure_ready: { type: boolean }
+    MigrationOptions:
+      type: object
+      additionalProperties: false
+      properties:
+        exclude_spam: { type: boolean, default: true }
+        exclude_trash: { type: boolean, default: true }
+        gmail_all_mail: { enum: [archive_unlabeled, exclude], default: archive_unlabeled }
+        max_message_bytes: { type: integer, minimum: 1048576, maximum: 52428800, default: 52428800 }
+    MigrationProjectCreate:
+      type: object
+      required: [name, source_type]
+      properties:
+        name: { type: string, maxLength: 120 }
+        source_type: { enum: [imap_generic, zoho, google, microsoft] }
+        host: { type: string, description: "Pflicht bei imap_generic; Zoho: Regions-Host; Google/Microsoft fest" }
+        port: { enum: [993, 143] }
+        security: { enum: [ssl, starttls], description: "993 = ssl, 143 = starttls (Pflicht). Keine unverschlüsselte Option." }
+        auth_method: { enum: [password, oauth2] }
+        options: { $ref: "#/components/schemas/MigrationOptions" }
+    MigrationProject:
+      type: object
+      properties:
+        project_id: { type: string, format: uuid }
+        name: { type: string }
+        source_type: { type: string }
+        host: { type: string }
+        port: { type: integer }
+        security: { type: string }
+        auth_method: { type: string }
+        options: { $ref: "#/components/schemas/MigrationOptions" }
+        oauth_available: { type: boolean }
+        status: { enum: [active, archived] }
+        job_counts: { type: object }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    MigrationJobCreate:
+      type: object
+      required: [provider, mailbox_id, source]
+      properties:
+        provider: { enum: [zoho, google, microsoft, imap] }
+        scope: { enum: [mail], default: mail, description: "calendar → 422 calendar_not_supported; contacts → 422 use_contacts_import" }
+        mailbox_id: { type: string, format: uuid, description: "Ziel-Postfach (alternativ source.mailbox_id)" }
+        source:
+          type: object
+          required: [username]
+          additionalProperties: false
+          properties:
+            username: { type: string, maxLength: 254 }
+            account: { type: string, description: "Alias für username" }
+            password: { type: string, writeOnly: true, maxLength: 1024 }
+            host: { type: string }
+            port: { enum: [993, 143] }
+            security: { enum: [ssl, starttls] }
+            mailbox_id: { type: string, format: uuid }
+    MigrationCredentials:
+      type: object
+      properties:
+        present: { type: boolean }
+        set_at: { type: [string, "null"], format: date-time }
+        expires_at: { type: [string, "null"], format: date-time }
+        wiped_at: { type: [string, "null"], format: date-time }
+    MigrationJob:
+      type: object
+      description: Felder `id`, `provider`, `progress`, `messages`, `duplicates_skipped` entsprechen der bestehenden Oberfläche.
+      properties:
+        id: { type: string, format: uuid }
+        job_id: { type: string, format: uuid }
+        provider: { enum: [zoho, google, microsoft, imap] }
+        status: { enum: [draft, queued, running, paused, target_pending_infrastructure, cancelling, cancelled, completed, completed_with_errors, failed] }
+        progress: { type: number, minimum: 0, maximum: 100 }
+        messages: { type: integer, description: "kopierte Nachrichten" }
+        duplicates_skipped: { type: integer }
+        progress_detail:
+          type: object
+          properties:
+            percent: { type: number }
+            messages_processed: { type: integer }
+            bytes_per_second: { type: [integer, "null"] }
+            eta_seconds: { type: [integer, "null"] }
+        project_id: { type: string, format: uuid }
+        project_name: { type: string }
+        mailbox_id: { type: string, format: uuid }
+        target:
+          type: object
+          properties:
+            address: { type: string }
+            status: { type: string }
+            sync_state: { type: string }
+            quota_bytes: { type: [integer, "null"] }
+            used_bytes: { type: [integer, "null"] }
+            free_bytes: { type: [integer, "null"] }
+            fits: { type: [boolean, "null"] }
+            infrastructure_ready: { type: boolean }
+        source:
+          type: object
+          properties:
+            type: { enum: [imap_generic, zoho, google, microsoft] }
+            host: { type: string }
+            account: { type: string }
+            auth_method: { enum: [password, oauth2] }
+        credentials: { $ref: "#/components/schemas/MigrationCredentials" }
+        preflight_state: { enum: [none, requested, running, ok, failed] }
+        preflight:
+          type: [object, "null"]
+          properties:
+            folders_count: { type: integer }
+            messages: { type: integer }
+            bytes: { type: integer }
+            selected_messages: { type: integer }
+            selected_bytes: { type: integer }
+            too_large_messages: { type: integer }
+            estimate_seconds: { type: integer }
+            max_message_bytes: { type: integer }
+            warnings: { type: array, items: { type: string } }
+        preflight_at: { type: [string, "null"], format: date-time }
+        preflight_error: { type: [string, "null"] }
+        last_error: { type: [string, "null"] }
+        wait_reason: { type: [string, "null"] }
+        attempts: { type: integer }
+        next_attempt_at: { type: [string, "null"], format: date-time }
+        folders_total: { type: integer }
+        folders_done: { type: integer }
+        messages_total: { type: integer }
+        messages_done: { type: integer }
+        messages_skipped: { type: integer }
+        messages_duplicate: { type: integer }
+        messages_failed: { type: integer }
+        bytes_total: { type: integer }
+        bytes_done: { type: integer }
+        active_seconds: { type: number }
+        worker_active: { type: boolean }
+        actions: { type: array, items: { enum: [preflight, start, pause, resume, cancel, delete] } }
+        started_at: { type: [string, "null"], format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    MigrationFolder:
+      type: object
+      properties:
+        folder_id: { type: string, format: uuid }
+        source_name: { type: string }
+        special_use: { enum: [inbox, sent, drafts, trash, junk, archive, all, none] }
+        target_name: { type: string }
+        selected: { type: boolean }
+        user_set: { type: boolean }
+        exclude_reason: { type: [string, "null"], enum: [not_selectable, non_mail_folder, virtual_folder, all_mail_excluded, spam_excluded, trash_excluded, null] }
+        dedupe_scope: { enum: [folder, global] }
+        position: { type: integer }
+        messages_total: { type: integer }
+        bytes_total: { type: integer }
+        messages_done: { type: integer }
+        messages_skipped: { type: integer }
+        messages_duplicate: { type: integer }
+        messages_failed: { type: integer }
+        bytes_done: { type: integer }
+        uidvalidity_resets: { type: integer }
+        status: { enum: [pending, running, done, error, excluded] }
+        last_error: { type: [string, "null"] }
+    MigrationProgress:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        job_id: { type: string, format: uuid }
+        status: { type: string }
+        progress: { type: number }
+        percent: { type: number }
+        duplicates_skipped: { type: integer }
+        messages_processed: { type: integer }
+        bytes_per_second: { type: [integer, "null"] }
+        eta_seconds: { type: [integer, "null"] }
+        wait_reason: { type: [string, "null"] }
+        last_error: { type: [string, "null"] }
+        next_attempt_at: { type: [string, "null"], format: date-time }
+        worker_active: { type: boolean }
+        folders: { type: array, items: { type: object } }
+    MigrationReport:
+      type: object
+      properties:
+        report_version: { const: 1 }
+        generated_at: { type: string, format: date-time }
+        job: { type: object, description: "Status, Quellkonto, Ziel-Postfach, Zeiten – keine anderen Adressen" }
+        totals: { type: object }
+        folders: { type: array, items: { type: object } }
+        issues:
+          type: array
+          maxItems: 5000
+          items:
+            type: object
+            properties:
+              folder: { type: string }
+              uid: { type: integer }
+              size_bytes: { type: [integer, "null"] }
+              kind: { enum: [skipped, failed] }
+              reason: { type: string }
+        issues_by_reason: { type: object, additionalProperties: { type: integer } }
+        issues_truncated: { type: boolean }
+        notes: { type: array, items: { type: string } }
+    MigrationContactsStaged:
+      type: object
+      description: Felder von POST /api/contacts/imports (import_id, row_count, columns, preview, suggested_mapping …) plus
+      properties:
+        preset: { enum: [vcard, google_csv, outlook_csv, zoho_csv] }
+        stats: { type: object, properties: { cards: { type: integer }, malformed: { type: integer }, secondary_emails_ignored: { type: integer }, birthdays_skipped: { type: integer } } }
+        marketing_consent: { const: none_imported }
+        commit_path: { type: string }
+    MigrationContactsDirect:
+      type: object
+      required: [contacts]
+      properties:
+        contacts:
+          type: array
+          maxItems: 5000
+          items:
+            type: object
+            required: [email]
+            properties:
+              email: { type: string }
+              first_name: { type: [string, "null"], maxLength: 80 }
+              last_name: { type: [string, "null"], maxLength: 80 }
+              salutation: { type: [string, "null"], maxLength: 80 }
+              organisation: { type: [string, "null"], maxLength: 120 }
+              title: { type: [string, "null"], maxLength: 120, description: "→ contacts.position" }
+              position: { type: [string, "null"], maxLength: 120 }
+              department: { type: [string, "null"], maxLength: 120 }
+              phone: { type: [string, "null"], maxLength: 40, description: "nur Ziffern + ( ) . / - Leerzeichen; führendes + wird 00" }
+        relationship: { enum: [member, volunteer, partner, participant, supporter, other] }
+        source_note: { type: string, minLength: 3, maxLength: 200 }
+    MigrationContactsReport:
+      type: object
+      required: [created, updated, unchanged, skipped]
+      properties:
+        created: { type: integer }
+        updated: { type: integer }
+        unchanged: { type: integer }
+        skipped:
+          type: array
+          maxItems: 1000
+          items:
+            type: object
+            properties:
+              index: { type: integer, description: "Position in contacts[] bzw. Karte in der .vcf (nach dem Parsen)" }
+              reason: { enum: [invalid, email_invalid, duplicate_in_file, value_invalid] }
+        skipped_count: { type: integer }
+        marketing_consent: { const: none_imported }
