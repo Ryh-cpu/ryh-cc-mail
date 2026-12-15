@@ -162,7 +162,7 @@ paths:
                   plan_id: { type: string }
                   status: { type: string, const: onboarding }
                   sending_mode: { type: string, const: locked }
-                  invite_url: { type: string, description: "sofort öffnen: Anmeldung bei Ryh Identity mit derselben E-Mail" }
+                  invite_url: { type: string, description: "sofort öffnen: Anmeldung (RyhCC Mail) mit derselben E-Mail" }
                   landing_url: { type: string }
                   next: { type: string, const: login }
         "403": { $ref: "#/components/responses/SaasError" }

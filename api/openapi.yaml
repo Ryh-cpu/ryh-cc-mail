@@ -11,7 +11,7 @@ info:
     Gleiche Herkunft wie die Oberfläche: https://ccmail.beryh.com, alle Aufrufe relativ (/api/...), kein CORS.
 
     Grundregeln
-    - Anmeldung nur über Ryh Identity (OIDC). Der Server hält die Sitzung im Cookie `__Host-ccm`
+    - Anmeldung nur über die eigene RyhCC-Mail-Anmeldung (OIDC, auth.ccmail.beryh.com; ab 2.10.0, vorher Ryh Identity). Der Server hält die Sitzung im Cookie `__Host-ccm`
       (HttpOnly, Secure, SameSite=Strict). Die Oberfläche sieht und speichert keine Tokens.
     - Jeder schreibende Aufruf (POST/PATCH/PUT/DELETE) braucht `X-CCM-Request: 1`, sonst 403 `csrf`.
     - Der Mandant (`org_id`) kommt **ausschließlich aus der Sitzung**. Die Oberfläche schickt nie eine org_id,
@@ -111,9 +111,9 @@ paths:
       x-gates: []
       tags: [auth]
       security: []
-      summary: Startet die Anmeldung bei Ryh Identity (302). Optional `?return_to=/pfad` (nur relative Pfade).
+      summary: Startet die Anmeldung (302 zur RyhCC-Mail-Anmeldung). Optional `?return_to=/pfad` (nur relative Pfade).
       responses:
-        "302": { description: Weiterleitung zu identity.beryh.com }
+        "302": { description: Weiterleitung zu auth.ccmail.beryh.com }
   /auth/callback:
     get:
       x-permission: public
@@ -121,7 +121,7 @@ paths:
       x-gates: []
       tags: [auth]
       security: []
-      summary: Rückkehr von Ryh Identity. Setzt die Sitzung und leitet zu `return_to` oder `/`.
+      summary: Rückkehr von der Anmeldung. Setzt die Sitzung und leitet zu `return_to` oder `/`.
       responses:
         "302": { description: Weiterleitung in die Anwendung }
         "400": { description: "Fehlerseite mit ?error=login_failed|no_membership|org_inactive" }
@@ -131,7 +131,7 @@ paths:
       x-feature: none
       x-gates: []
       tags: [auth]
-      summary: Beendet die Sitzung; Antwort enthält die Abmelde-URL bei Ryh Identity.
+      summary: Beendet die Sitzung; Antwort enthält die Abmelde-URL der Anmeldung.
       responses:
         "200":
           content:
@@ -844,10 +844,10 @@ components:
           type: boolean
           description: |
             Additiv (Strang Härtung): Die Anmeldung dieser Sitzung hat einen zweiten Faktor/Passkey nachgewiesen (amr aus dem ID-Token
-            von Ryh Identity: mfa, otp, u2f, webauthn oder user+hwk/swk). Verwaltung von 2FA/Passkeys/Geräten nur in Ryh Identity.
+            der Anmeldung: mfa, otp, u2f, webauthn oder user+hwk/swk). Verwaltung von 2FA/Passkeys/Geräten in der RyhCC-Mail-Anmeldung.
         identity_account_url:
           type: [string, "null"]
-          description: Additiv (Strang Härtung). Kontoseite in Ryh Identity (2FA, Passkeys, Passwort); null, wenn nicht konfiguriert.
+          description: Additiv (Strang Härtung). Kontoseite der RyhCC-Mail-Anmeldung (2FA, Passkeys, Passwort); null, wenn nicht konfiguriert.
     OrgBrief:
       type: object
       properties:

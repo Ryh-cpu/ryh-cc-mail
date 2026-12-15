@@ -231,7 +231,7 @@ def auth_login(req: Request, return_to: str = "/", invite: str = ""):
     with db.system() as cur:
         cur.execute("SELECT ccm.login_begin_v2(%s,%s,%s,%s,%s)", (token_hash(state), nonce, verifier, return_to, invite_hash))
     r = RedirectResponse(oidc.authorize_url(state, nonce, challenge), status_code=302)
-    # Lax: der Rücksprung von identity.beryh.com ist eine Top-Level-Navigation von fremder Seite
+    # Lax: der Rücksprung von der Anmeldung (auth.ccmail.beryh.com) ist eine Top-Level-Navigation von fremder Seite
     _set_cookie(r, LOGIN_COOKIE, state, 600, samesite="lax")
     return r
 
@@ -277,7 +277,7 @@ def auth_callback(req: Request, code: str = "", state: str = "", error: str = ""
         return fail("login_failed")
     if claims.get("email") and claims.get("email_verified") is False:
         return fail("invite_email_unverified" if flow["invite_hash"] else "login_failed")
-    # Strang Härtung: MFA-Pflicht (Organisationsrichtlinie require_mfa) über amr aus dem ID-Token, erst nach Prüfung von Ryh Identity
+    # Strang Härtung: MFA-Pflicht (Organisationsrichtlinie require_mfa) über amr aus dem ID-Token, Plattformvorgabe der eigenen Anmeldung
     # einschalten (CCM_REQUIRE_MFA=1, siehe docs/SICHERHEIT-BESTAND.md). Ohne zweiten Faktor wird keine Sitzung angelegt.
     if os.environ.get("CCM_REQUIRE_MFA") == "1" and not amr_has_mfa(claims.get("amr")):
         return fail("mfa_required")
@@ -373,7 +373,7 @@ def me(req: Request):
 
 
 def identity_account_url() -> str | None:
-    """Kontoseite in Ryh Identity (2FA, Passkeys, Passwort, Geräte): CCM_IDENTITY_ACCOUNT_URL, sonst Zitadel-Standard unter dem Issuer."""
+    """Kontoseite der eigenen Anmeldung (2FA, Passkeys, Passwort, Geräte): CCM_IDENTITY_ACCOUNT_URL, sonst Zitadel-Standard unter dem Issuer."""
     u = os.environ.get("CCM_IDENTITY_ACCOUNT_URL", "").strip()
     if u.startswith("https://"):
         return u

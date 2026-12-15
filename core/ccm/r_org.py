@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from fastapi import Depends, APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
-from . import db
+from . import db, sysmail, zitadel_users
 from .app import raw_body, COOKIE, PUBLIC_URL, SESSION_TTL, LIMIT, Fail, audit, body_json, client_ip, ctx, need
 from .security import ip_prefix, new_token, token_hash
 
@@ -51,6 +51,19 @@ def _tx(org: str | None = None):
 
 def _invite_links(tok: str) -> dict:
     return {"invite_url": f"{PUBLIC_URL}/auth/login?invite={tok}", "landing_url": f"{PUBLIC_URL}/invite/{tok}"}
+
+
+def system_delivery(org_id: str, email: str, role: str, tok: str, lang: str | None, idem: str) -> dict:
+    """Konto in der eigenen Anmeldung anlegen (falls nötig) und Einladung über die System-Absenderdomain senden.
+    Außerhalb der Transaktion; Fehler machen die Einladung nicht ungültig (Link steht weiter in der Antwort)."""
+    with db.tenant(org_id) as cur:                      # RLS: nur die eigene Organisation
+        cur.execute("SELECT display_name, name, default_locale FROM ccm.orgs WHERE org_id = %s", (org_id,))
+        o = cur.fetchone() or {}
+    lng = sysmail.pick_lang(lang, o.get("default_locale"))
+    account, _ = zitadel_users.ensure_account(email, lng)
+    mail = sysmail.send_invitation(email, lng, o.get("display_name") or o.get("name") or org_id, role,
+                                   _invite_links(tok)["invite_url"], idem)
+    return {"mail": mail, "account": account, "language": lng}
 
 
 def _logo(org_id: str, has_logo: bool) -> str | None:
@@ -252,6 +265,9 @@ def invitations_create(req: Request, raw: bytes = Depends(raw_body)):
         errs["email"] = "invalid"
     if role not in ROLES:
         errs["role"] = "invalid"
+    lang = d.get("language")
+    if lang is not None and lang not in sysmail.LANGS:
+        errs["language"] = "invalid"
     if errs:
         raise Fail(422, "invalid", {"fields": errs})
     tok = new_token()
@@ -260,8 +276,11 @@ def invitations_create(req: Request, raw: bytes = Depends(raw_body)):
         r = cur.fetchone()["r"]
         audit(cur, c, "invite.created", "invitation", r["invitation_id"], {"role": role}, req)
         out = _invitation(cur, r["invitation_id"])
-    # Zustellung: Link wird der einladenden Person angezeigt und von ihr weitergegeben (kein Systemversand in diesem Strang)
-    return {**out, **_invite_links(tok), "delivery": "share_link"}
+    # Zustellung: Link wird weiterhin angezeigt (share_link); zusätzlich Systemversand, sofern eingerichtet (2.10.0)
+    sd = system_delivery(c["org_id"], out["email"], role, tok, lang, f"invite-{r['invitation_id']}-{token_hash(tok)[:8].hex()}")
+    with _tx(c["org_id"]) as cur:
+        audit(cur, c, "invite.system_delivery", "invitation", str(r["invitation_id"]), sd, req)
+    return {**out, **_invite_links(tok), "delivery": "share_link", "system_delivery": sd}
 
 
 @router.post("/api/org/invitations/{invitation_id}/renew")
@@ -274,7 +293,10 @@ def invitations_renew(req: Request, invitation_id: uuid.UUID):
         cur.fetchone()
         audit(cur, c, "invite.renewed", "invitation", str(invitation_id), None, req)
         out = _invitation(cur, invitation_id)
-    return {**out, **_invite_links(tok), "delivery": "share_link"}
+    sd = system_delivery(c["org_id"], out["email"], out["role"], tok, None, f"invite-{invitation_id}-{token_hash(tok)[:8].hex()}")
+    with _tx(c["org_id"]) as cur:
+        audit(cur, c, "invite.system_delivery", "invitation", str(invitation_id), sd, req)
+    return {**out, **_invite_links(tok), "delivery": "share_link", "system_delivery": sd}
 
 
 @router.delete("/api/org/invitations/{invitation_id}", status_code=204)

@@ -56,6 +56,20 @@ mv "$F.part" "$F"
 SHA=$(sha256sum "$F" | cut -d' ' -f1); echo "$SHA" > "$F.sha256"
 SIZE=$(stat -c %s "$F"); DUMP_S=$(( $(now_epoch) - START ))
 
+# ---------------------------------------------------------------- 1b Anmeldung (Zitadel-Datenbank, falls eingerichtet)
+# Eigene Datei zitadel-<art>-<zeit>.dump, gleiche Aufbewahrung; zum Lesen braucht es zusätzlich ZITADEL_MASTERKEY (.env, offline).
+ZF=""; ZDUMP=absent
+if [ -z "$FROM" ] && $OPS_COMPOSE exec -T postgres psql -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='zitadel'" 2>/dev/null | grep -q 1; then
+  ZF="$D/zitadel-$TAG-$TS.dump"
+  if $OPS_COMPOSE exec -T postgres pg_dump -U postgres -d zitadel -Fc > "$ZF.part" && mv "$ZF.part" "$ZF"; then
+    sha256sum "$ZF" | cut -d' ' -f1 > "$ZF.sha256"
+    ZE=$(docker run --rm -i --network none "$PG_IMAGE" pg_restore --list < "$ZF" 2>/dev/null | grep -cv '^;' || true)
+    if [ "${ZE:-0}" -gt 0 ]; then ZDUMP=ok; else ZDUMP=unreadable; echo "FEHLER: Zitadel-Dump nicht lesbar"; fi
+  else
+    rm -f "$ZF.part"; ZF=""; ZDUMP=failed; echo "FEHLER: Zitadel-Dump fehlgeschlagen"
+  fi
+fi
+
 # ---------------------------------------------------------------- 2 Integrität des Dumps
 ENTRIES=$(docker run --rm -i --network none "$PG_IMAGE" pg_restore --list < "$F" 2>/dev/null | grep -cv '^;' || true)
 DUMP_OK=$([ "${ENTRIES:-0}" -gt 0 ] && echo true || echo false)
@@ -87,6 +101,10 @@ fi
 mkdir -m 700 "$STAGE" "$STAGE/db" "$STAGE/config"
 ln "$F" "$STAGE/db/ccm.dump" 2>/dev/null || cp "$F" "$STAGE/db/ccm.dump"
 printf '%s  ccm.dump\n%s\n' "$SHA" "$(basename "$F")" > "$STAGE/db/ccm.dump.sha256"
+if [ -n "$ZF" ] && [ -f "$ZF" ]; then
+  ln "$ZF" "$STAGE/db/zitadel.dump" 2>/dev/null || cp "$ZF" "$STAGE/db/zitadel.dump"
+  printf '%s  zitadel.dump\n%s\n' "$(cat "$ZF.sha256")" "$(basename "$ZF")" > "$STAGE/db/zitadel.dump.sha256"
+fi
 [ "$INCLUDE_ENV" = 1 ] && [ -f "$OPS_ENV" ] && cp "$OPS_ENV" "$STAGE/config/ryh-ccmail.env"
 [ "$INCLUDE_ENV" = 1 ] && [ -f /opt/ryh-ccmail/deploy.log ] && cp /opt/ryh-ccmail/deploy.log "$STAGE/config/"
 if [ "$INCLUDE_VOLUMES" = 1 ] && docker volume inspect ryh-ccmail_caddy-data >/dev/null 2>&1; then
@@ -125,12 +143,12 @@ elif [ -n "$LEGACY" ] && [ -n "$(envget CCM_BACKUP_PASSPHRASE)" ]; then
 fi
 
 # ---------------------------------------------------------------- Aufbewahrung Klartext-Dumps
-find "$D" -maxdepth 1 \( -name 'ccm-daily-*' -o -name 'ccm-manual-*' \) -mtime +"$PLAIN_DAYS" -delete
-find "$D" -maxdepth 1 \( -name 'ccm-pre-deploy-*' -o -name 'ccm-pre-restore-*' \) -mtime +30 -delete
+find "$D" -maxdepth 1 \( -name 'ccm-daily-*' -o -name 'ccm-manual-*' -o -name 'zitadel-daily-*' -o -name 'zitadel-manual-*' \) -mtime +"$PLAIN_DAYS" -delete
+find "$D" -maxdepth 1 \( -name 'ccm-pre-deploy-*' -o -name 'ccm-pre-restore-*' -o -name 'zitadel-pre-deploy-*' -o -name 'zitadel-pre-restore-*' \) -mtime +30 -delete
 
 # ---------------------------------------------------------------- Ergebnis
 DUR=$(( $(now_epoch) - START ))
-OK=$([ "$DUMP_OK" = true ] && [ "$LOCAL" = ok ] && echo true || echo false)
+OK=$([ "$DUMP_OK" = true ] && [ "$LOCAL" = ok ] && [ "$ZDUMP" != failed ] && [ "$ZDUMP" != unreadable ] && echo true || echo false)
 TOTAL=$(du -sb "$D" | cut -f1)
 J=$(python3 - "$TAG" "$TS" "$(basename "$F")" "$SIZE" "$SHA" "$ENTRIES" "$DUMP_OK" "$LOCAL" "$LOCAL_SNAP" "$LOCAL_CHECK" \
      "$EXT" "$EXT_KIND" "$EXT_SNAP" "$EXT_CHECK" "$START" "$DUR" "$DUMP_S" "$TOTAL" "$KEY_CREATED" "$OK" <<'PY'
@@ -156,5 +174,5 @@ if [ "$REPORT" = 1 ]; then
 else
   install -d -m 700 "$D/results"; printf '%s\n' "$J" > "$D/results/backup-$TS.json"
 fi
-echo "$( [ "$OK" = true ] && echo ok || echo FEHLER ) $(basename "$F") $(du -h "$F" | cut -f1) lokal=$LOCAL extern=$EXT dauer=${DUR}s"
+echo "$( [ "$OK" = true ] && echo ok || echo FEHLER ) $(basename "$F") $(du -h "$F" | cut -f1) lokal=$LOCAL extern=$EXT anmeldung=$ZDUMP dauer=${DUR}s"
 [ "$DUMP_OK" = true ]

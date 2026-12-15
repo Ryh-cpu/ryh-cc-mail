@@ -1,9 +1,9 @@
 #!/bin/bash
 # Inbetriebnahme in einem Schritt: übernimmt alles, was auf der Eingabeseite (deploy/drop/open.sh) eingegeben wurde.
 # Wiederholbar; fehlende Werte werden übersprungen. Zeigt nie Geheimnisse an. Schaltet den Versand NICHT frei.
-#   bash golive.sh [org_id=sheslays] [Zitadel-Organisationsname=SheSlays]
+#   bash golive.sh [org_id=sheslays]
 set -euo pipefail
-ORG=${1:-sheslays}; ZORG=${2:-SheSlays}
+ORG=${1:-sheslays}
 O=/opt/ryh-ccmail/drop/out; R=/opt/ryh-ccmail/repo; D=$R/deploy
 C="docker compose -p ryh-ccmail --env-file /opt/ryh-ccmail/.env -f $D/compose.yml"
 RESTART=0
@@ -12,35 +12,11 @@ q() { $C exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d ccm -tA -q "$@"
 echo "== 1. Resend"
 if ls $O/resend_* >/dev/null 2>&1; then bash $D/drop/apply.sh "$ORG"; RESTART=1; else echo "keine neuen Resend-Werte"; fi
 
-echo "== 2. Ryh Identity"
-if [ -f $O/zitadel_pat ]; then
-  W=$(mktemp -d /root/zitadel.XXXXXX); chmod 700 "$W"
-  export ZITADEL_PAT_FILE=$O/zitadel_pat ZITADEL_BASE=https://identity.beryh.com ZITADEL_SECRET_OUT=$W/oidc ZITADEL_RESULT_OUT=$W/result.json
-  python3 $D/identity/setup-zitadel.py --customer-org "$ZORG" | tee "$W/preview.txt"
-  if grep -q "^Organisation $ZORG: vorhanden" "$W/preview.txt"; then
-    echo "ABBRUCH Identity: Organisation $ZORG existiert bereits in Ryh Identity – Login-Richtlinie würde dort verschärft."
-    echo "Bitte prüfen (wer ist Mitglied?) und dann bewusst: python3 $D/identity/setup-zitadel.py --apply --customer-org $ZORG"
-  else
-    python3 $D/identity/setup-zitadel.py --apply --new-secret --customer-org "$ZORG"
-    if [ -f "$W/oidc" ]; then
-      grep '^CCM_OIDC_CLIENT_ID=' "$W/oidc" | cut -d= -f2- > "$W/id"; grep '^CCM_OIDC_CLIENT_SECRET=' "$W/oidc" | cut -d= -f2- > "$W/sec"
-      VALUE_FILE=$W/id bash $D/set-secret.sh CCM_OIDC_CLIENT_ID >/dev/null
-      VALUE_FILE=$W/sec bash $D/set-secret.sh CCM_OIDC_CLIENT_SECRET >/dev/null
-      echo "OIDC-Client in .env gesetzt"; RESTART=1
-    fi
-    IDORG=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['orgs'].get(sys.argv[2]) or '')" "$W/result.json" "$ZORG")
-    if [ -n "$IDORG" ]; then
-      q -v org="$ORG" -v idorg="$IDORG" <<'SQL'
-UPDATE ccm.orgs SET identity_org_id = :'idorg' WHERE org_id = :'org' AND identity_org_id IS DISTINCT FROM :'idorg';
-SQL
-      echo "identity_org_id für $ORG gesetzt"
-    fi
-    shred -u $O/zitadel_pat; echo "Admin-Token gelöscht (nach Gebrauch)"
-  fi
-  find "$W" -type f -exec shred -u {} \; ; rmdir "$W"
-else
-  echo "kein Admin-Token eingegeben – übersprungen"
-fi
+echo "== 2. Anmeldung (eigene Instanz auth.ccmail.beryh.com, docs/ANMELDUNG.md)"
+# Ryh Identity ist keine Voraussetzung mehr (Entscheidung 15.12.2026). Einrichtung: deploy/auth/setup.sh init|configure|enable.
+bash $D/auth/setup.sh status || true
+[ -n "$(grep '^CCM_SYSTEM_RESEND_KEY=.' /opt/ryh-ccmail/.env || true)" ] && [ -s /opt/ryh-ccmail/auth/bootstrap.pat ] \
+  && echo "Hinweis: nach neuem System-Schlüssel einmal 'bash $D/auth/setup.sh configure' ausführen (SMTP der Anmeldung)"
 
 if [ $RESTART = 1 ]; then echo "== 3. Neustart API/Worker"; $C up -d --force-recreate api worker 2>&1 | tail -1; sleep 8; fi
 

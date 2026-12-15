@@ -22,7 +22,7 @@ FIELDS = {  # Name: (Beschriftung, Muster)
     "resend_send_key": ("Resend API key (sending access, domain notify.sheslays.com.vn)", r"re_[A-Za-z0-9_]{10,200}"),
     "resend_webhook_secret": ("Resend webhook signing secret", r"whsec_[A-Za-z0-9+/=]{10,200}"),
     "resend_receiving_key": ("Resend API key for receiving (optional, later)", r"re_[A-Za-z0-9_]{10,200}"),
-    "zitadel_pat": ("Ryh Identity: new personal access token of claude-admin (optional)", r"[A-Za-z0-9._\-]{20,2000}"),
+    "resend_system_key": ("Resend API key for system mails (sending access, domain system.ccmail.beryh.com)", r"re_[A-Za-z0-9_]{10,200}"),
 }
 fails = 0
 
@@ -105,7 +105,7 @@ class H(BaseHTTPRequestHandler):
         print(f"stored={','.join(stored) or '-'} rejected={len(bad)}", flush=True)
         msg = ("Saved. " if stored else "") + (f"Not accepted (format): {', '.join(bad)}" if bad else "")
         self._send(200, page(msg or "Nothing new."))
-        if saved() >= {"resend_send_key", "resend_webhook_secret", "resend_receiving_key", "zitadel_pat"}:
+        if saved() >= {"resend_send_key", "resend_webhook_secret", "resend_receiving_key", "resend_system_key"}:
             threading.Timer(2, lambda: os._exit(0)).start()
 
 

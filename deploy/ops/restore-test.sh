@@ -57,11 +57,13 @@ if [ "$SOURCE" = restic ]; then
     "$RESTIC_IMAGE" -r /repo --no-lock --no-cache restore latest --host ccm --tag ccm --include /db --target /out >/dev/null \
     || { FAIL=restic_restore_failed; }
   F=$(find "$WD/src" -name ccm.dump -type f | head -n 1)
+  ZF=$(find "$WD/src" -name zitadel.dump -type f | head -n 1)
   SUMF=$(find "$WD/src" -name ccm.dump.sha256 -type f | head -n 1)
   NAME=$(sed -n 2p "$SUMF" 2>/dev/null || true); WANT=$(head -n 1 "$SUMF" 2>/dev/null | cut -d' ' -f1 || true)
 else
   F=$(find "$BACKUP_DIR" -maxdepth 1 -name 'ccm-*.dump' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)
   NAME=$(basename "${F:-none}"); WANT=$(cat "$F.sha256" 2>/dev/null || true)
+  ZF=$(find "$BACKUP_DIR" -maxdepth 1 -name 'zitadel-*.dump' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)
 fi
 mark source
 finish() {   # Ergebnis schreiben (auch bei Fehler)
@@ -223,6 +225,23 @@ CHECKS+=";sample_fk=$FK_OK;sample_function=$FN_OK;rls_app_rows_without_org=$RLS_
 [ "$AUD_BADHASH" = 0 ] && [ "$AUD_BADLINK" = 0 ] || fail audit_chain_broken
 [ "$INVALID" = 0 ] && [ "$FK_OK" = t ] && [ "$FN_OK" = t ] && [ "$RLS_APP" = 0 ] \
   || fail consistency_failed
+
+# ---------------------------------------------------------------- Anmeldung (Zitadel-Datenbank, falls gesichert)
+# Nur Struktur und Ereignisanzahl; Inhalte bleiben verschlüsselt bzw. ungelesen. Ohne Sicherung: zitadel=absent (kein Fehler).
+if [ -n "${ZF:-}" ] && [ -f "$ZF" ]; then
+  $DC exec -T db psql -X -v ON_ERROR_STOP=1 -q -U postgres -d postgres >/dev/null <<'SQL' || fail zitadel_recreate_failed
+CREATE ROLE zitadel LOGIN;
+CREATE DATABASE zitadel OWNER zitadel;
+SQL
+  $DC exec -T db pg_restore -U postgres -d zitadel --exit-on-error < "$ZF" >/dev/null 2>&1 || fail zitadel_restore_failed
+  ZEV=$($DC exec -T db psql -X -tA -U postgres -d zitadel -c "SELECT count(*) FROM eventstore.events2" 2>/dev/null || echo err)
+  ZINST=$($DC exec -T db psql -X -tA -U postgres -d zitadel -c "SELECT count(DISTINCT instance_id) FROM eventstore.events2" 2>/dev/null || echo err)
+  CHECKS+=";zitadel=restored;zitadel_events=$ZEV;zitadel_instances=$ZINST"
+  [ "$ZINST" = 1 ] || fail zitadel_check_failed
+  mark zitadel_verified
+else
+  CHECKS+=";zitadel=absent"
+fi
 
 # ---------------------------------------------------------------- Anwendung
 if [ "$MODE" != db ]; then

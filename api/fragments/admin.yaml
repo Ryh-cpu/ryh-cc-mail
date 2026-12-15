@@ -14,7 +14,7 @@ info:
       der Identität (Issuer + Subject), nicht an der Organisation der Sitzung.
     - **Kein Betreiber (auch ohne Sitzung) → 404 `not_found` auf jedem `/api/admin/*`**. Die Oberfläche zeigt `/admin` nur,
       wenn `GET /api/admin/me` 200 liefert.
-    - Betreiber ohne MFA-Anmeldung → 403 `mfa_required` (Anmeldung in Ryh Identity mit zweitem Faktor/Passkey wiederholen).
+    - Betreiber ohne MFA-Anmeldung → 403 `mfa_required` (Anmeldung mit zweitem Faktor/Passkey wiederholen).
     - Rollen: `operator_admin` (lesen + alle Aktionen), `operator_support` (lesen inkl. Mitgliederlisten), `operator_readonly`
       (lesen, Mitglieder nur als Anzahl). Schreiben ohne `operator_admin` → 403 `forbidden`.
     - Jede Betreiberhandlung – auch jedes Lesen – wird protokolliert (Hash-Kette `ccm.audit`, mit Betreiber und Grund).

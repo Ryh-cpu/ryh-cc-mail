@@ -57,3 +57,7 @@
 		reverse_proxy web:80
 	}
 }
+
+# Zusätzliche Seiten (z. B. Anmeldung auth.ccmail.beryh.com aus deploy/caddy/auth.caddy). deploy/auth/setup.sh legt sie erst
+# an, wenn DNS-Eintrag und Zitadel bereit sind; vorher ist das Verzeichnis leer und nichts ändert sich.
+import /etc/caddy/sites/*.caddy

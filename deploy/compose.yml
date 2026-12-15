@@ -27,10 +27,22 @@ services:
     environment:
       CCM_DB_DSN: postgresql://ccm_app:${CCM_APP_DB_PASS}@postgres:5432/ccm
       CCM_PUBLIC_URL: https://${CCM_PUBLIC_HOST:?}
-      CCM_OIDC_ISSUER: ${CCM_OIDC_ISSUER:-https://identity.beryh.com}
+      # Anmeldung: eigene Zitadel-Instanz (docs/ANMELDUNG.md); Issuer https://${CCM_AUTH_HOST}. Ryh Identity ist keine Voraussetzung.
+      CCM_OIDC_ISSUER: ${CCM_OIDC_ISSUER:-}
       CCM_OIDC_CLIENT_ID: ${CCM_OIDC_CLIENT_ID:-}
       CCM_OIDC_CLIENT_SECRET: ${CCM_OIDC_CLIENT_SECRET:-}
       CCM_OIDC_REDIRECT: https://${CCM_PUBLIC_HOST}/auth/callback
+      CCM_REQUIRE_MFA: ${CCM_REQUIRE_MFA:-0}
+      CCM_IDENTITY_ACCOUNT_URL: ${CCM_IDENTITY_ACCOUNT_URL:-}
+      # Konten für Einladungen anlegen (Dienstkonto ccm-provisioner, nur ORG_USER_MANAGER); intern ohne Umweg über das Internet
+      CCM_ZITADEL_API: ${CCM_ZITADEL_API:-}
+      CCM_ZITADEL_HOST: ${CCM_AUTH_HOST:-}
+      CCM_ZITADEL_PAT: ${CCM_ZITADEL_PAT:-}
+      CCM_ZITADEL_ORG_ID: ${CCM_ZITADEL_ORG_ID:-}
+      # System-E-Mails (Einladungen) über system.ccmail.beryh.com, unabhängig von Kundenkontingenten und Versandsperren
+      CCM_SYSTEM_RESEND_KEY: ${CCM_SYSTEM_RESEND_KEY:-}
+      CCM_SYSTEM_MAIL_FROM: ${CCM_SYSTEM_MAIL_FROM:-RyhCC Mail <noreply@system.ccmail.beryh.com>}
+      CCM_BRAND_PRIMARY: "${CCM_BRAND_PRIMARY:-#4F46E5}"   # Produktfarbe (aus dem Lovable-Design übernehmen, A0)
       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
       CCM_ATTACHMENTS: ${CCM_ATTACHMENTS:-1}
       CCM_UNSUB_KEY: ${CCM_UNSUB_KEY:?}
@@ -123,6 +135,86 @@ services:
       retries: 10
       start_period: 300s
 
+  # ------------------------------------------------------------------ Anmeldung (eigene Zitadel-Instanz, docs/ANMELDUNG.md)
+  # Getrennt von Ryh Identity: eigene Datenbank "zitadel" (eigener Benutzer), eigener Hauptschlüssel, eigene Domain.
+  # Profil "auth": startet erst nach deploy/auth/setup.sh (setzt CCM_AUTH_ENABLED=1). Version fest (Sicherheitsprüfung 15.12.2026:
+  # v4.22.0 enthält alle Korrekturen bis GHSA-68mv/qx3g; 4.20.5 ist verwundbar).
+  zitadel-init:
+    image: ghcr.io/zitadel/zitadel:${ZITADEL_VERSION:-v4.22.0}
+    profiles: ["auth-init"]
+    command: ["init"]
+    environment:
+      ZITADEL_DATABASE_POSTGRES_HOST: postgres
+      ZITADEL_DATABASE_POSTGRES_PORT: "5432"
+      ZITADEL_DATABASE_POSTGRES_DATABASE: zitadel
+      ZITADEL_DATABASE_POSTGRES_USER_USERNAME: zitadel
+      ZITADEL_DATABASE_POSTGRES_USER_PASSWORD: ${ZITADEL_DB_PASS:-}
+      ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE: disable
+      # Nur dieser einmalige Container erhält das Superuser-Passwort (legt Benutzer und Datenbank an)
+      ZITADEL_DATABASE_POSTGRES_ADMIN_USERNAME: postgres
+      ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD: ${POSTGRES_SUPER_PASS:-}
+      ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_MODE: disable
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  zitadel:
+    image: ghcr.io/zitadel/zitadel:${ZITADEL_VERSION:-v4.22.0}
+    profiles: ["auth"]
+    restart: unless-stopped
+    command: ["start-from-setup", "--masterkeyFromEnv", "--tlsMode", "external"]
+    user: "1000"
+    environment:
+      ZITADEL_MASTERKEY: ${ZITADEL_MASTERKEY:-}
+      ZITADEL_DATABASE_POSTGRES_HOST: postgres
+      ZITADEL_DATABASE_POSTGRES_PORT: "5432"
+      ZITADEL_DATABASE_POSTGRES_DATABASE: zitadel
+      ZITADEL_DATABASE_POSTGRES_USER_USERNAME: zitadel
+      ZITADEL_DATABASE_POSTGRES_USER_PASSWORD: ${ZITADEL_DB_PASS:-}
+      ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE: disable
+      ZITADEL_EXTERNALDOMAIN: ${CCM_AUTH_HOST:-auth.ccmail.beryh.com}
+      ZITADEL_EXTERNALPORT: "443"
+      ZITADEL_EXTERNALSECURE: "true"
+      ZITADEL_TLS_ENABLED: "false"
+      # Erste Instanz (nur beim allerersten Start wirksam)
+      ZITADEL_FIRSTINSTANCE_INSTANCENAME: RyhCC Mail
+      ZITADEL_FIRSTINSTANCE_DEFAULTLANGUAGE: en
+      ZITADEL_FIRSTINSTANCE_ORG_NAME: RyhCC Mail
+      # Notfallkonto (Instanz-Administrator); Passwort nur in .env, Wechsel beim ersten Anmelden, MFA erzwungen
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_USERNAME: ccm-admin
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_FIRSTNAME: RyhCC Mail
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_LASTNAME: Notfallkonto
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_EMAIL_ADDRESS: ccm-admin@${CCM_AUTH_HOST:-auth.ccmail.beryh.com}
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_EMAIL_VERIFIED: "true"
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORD: ${ZITADEL_ADMIN_PASS:-}
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED: "true"
+      # Einrichtungs-Dienstkonto (IAM_OWNER) nur für deploy/auth/bootstrap.py; Token-Datei 0600, läuft nach 30 Tagen ab
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_USERNAME: ccm-bootstrap
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_NAME: RyhCC Mail Einrichtung
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_PAT_EXPIRATIONDATE: ${ZITADEL_BOOTSTRAP_PAT_EXPIRY:-2027-01-15T00:00:00Z}
+      ZITADEL_FIRSTINSTANCE_PATPATH: /zitadel-out/bootstrap.pat
+      # Sichere Vorgaben schon ab dem ersten Start (bootstrap.py setzt sie zusätzlich ausdrücklich)
+      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED: "false"
+      ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_ALLOWREGISTER: "false"
+      ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_ALLOWEXTERNALIDP: "false"
+      ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_FORCEMFA: "true"
+      ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_IGNOREUNKNOWNUSERNAMES: "true"
+      ZITADEL_DEFAULTINSTANCE_LOCKOUTPOLICY_MAXPASSWORDATTEMPTS: "10"
+      ZITADEL_DEFAULTINSTANCE_LOCKOUTPOLICY_MAXOTPATTEMPTS: "10"
+      ZITADEL_DEFAULTINSTANCE_LOCKOUTPOLICY_SHOULDSHOWLOCKOUTFAILURE: "false"
+      ZITADEL_DEFAULTINSTANCE_PASSWORDCOMPLEXITYPOLICY_MINLENGTH: "12"
+      ZITADEL_DEFAULTINSTANCE_DOMAINPOLICY_SMTPSENDERADDRESSMATCHESINSTANCEDOMAIN: "false"
+      ZITADEL_DEFAULTINSTANCE_LABELPOLICY_HIDELOGINNAMESUFFIX: "true"
+      ZITADEL_DEFAULTINSTANCE_LABELPOLICY_DISABLEWATERMARK: "true"
+    volumes:
+      - /opt/ryh-ccmail/auth:/zitadel-out
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "/app/zitadel", "ready"]
+      interval: 15s
+      retries: 10
+      start_period: 60s
+
   web:
     image: ryh-ccmail/web:local
     profiles: ["web"]
@@ -137,9 +229,11 @@ services:
       - "443:443/udp"
     environment:
       CCM_PUBLIC_HOST: ${CCM_PUBLIC_HOST}
+      CCM_AUTH_HOST: ${CCM_AUTH_HOST:-auth.ccmail.beryh.com}
       CCM_CONTRACT_TOKEN: ${CCM_CONTRACT_TOKEN:?}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - /opt/ryh-ccmail/caddy-sites:/etc/caddy/sites:ro
       - /opt/ryh-ccmail/contract:/srv/contract:ro
       - caddy-data:/data
       - caddy-config:/config

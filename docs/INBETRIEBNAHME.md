@@ -1,7 +1,45 @@
 # RyhCC Mail – Was Lars nach der Landung tun muss
 
-Alles andere ist vorbereitet. Die Schritte A–C gehen am Handy; ab D brauchst du einen Rechner. Nach jedem Schritt reicht eine
+Alles andere ist vorbereitet. **Neu ab 15.12.2026: zuerst A0 (eigene Anmeldung).** Die Schritte A–C gehen am Handy; ab D brauchst du einen Rechner. Nach jedem Schritt reicht eine
 kurze Nachricht an Claude („A erledigt“) – Claude führt dann die Serverseite aus (`deploy/golive.sh`) und meldet den Status.
+
+## A0. Eigene Anmeldung auth.ccmail.beryh.com (heute, für den SheSlays-Start; Ryh Identity wird nicht mehr gebraucht)
+Architektur, Sicherheitsvorgaben und Sprachen: `docs/ANMELDUNG.md`. Vorbereitet sind Container, Datenbank, Caddy, Sicherung,
+Wiederherstellung, Dienstkonten, Einladungsablauf, Tests und Skripte.
+
+**Deine Schritte**
+1. **Serverzugang bestätigen.** Tailscale fragt bei SSH nach einer Bestätigung; die Regeln bleiben unverändert.
+2. **DNS in Cloudflare (Zone beryh.com)**, jeweils **„DNS only“ (graue Wolke)**:
+
+   | Typ | Name | Inhalt | Zweck |
+   |---|---|---|---|
+   | A | `auth.ccmail` | `5.75.176.128` | Anmeldung (gleicher Server wie ccmail.beryh.com) |
+   | AAAA | `auth.ccmail` | `2a01:4f8:c0c:e6a8::1` | Anmeldung (IPv6) |
+   | MX, TXT (SPF), TXT (DKIM) | wie Resend sie für `system.ccmail.beryh.com` anzeigt (typisch `send.system.ccmail` MX/TXT und `resend._domainkey.system.ccmail` TXT) | Werte aus Resend übernehmen | Versand der System-Mails |
+   | TXT | `_dmarc.system.ccmail` | `v=DMARC1; p=quarantine; adkim=s; aspf=s` | empfohlen: strenge DMARC-Regel nur für die System-Subdomain |
+
+   Die genauen MX- und DKIM-Werte erzeugt Resend beim Anlegen der Domain; bitte exakt übernehmen.
+   `beryh.com`, `ccmail.beryh.com`, `sheslays.com.vn` und deren MX bleiben unverändert.
+3. **Resend: Domain `system.ccmail.beryh.com` anlegen** (Region wie die übrigen Domains), DNS aus Schritt 2 eintragen, „Verify“.
+   Danach **API Key** `ccmail-system`, Permission *Sending access*, nur Domain `system.ccmail.beryh.com`.
+   Den Schlüssel trägst du in das neue Feld „system mails“ der Eingabeseite ein. Claude öffnet sie auf Zuruf.
+4. **Deine Adresse für das Betreiberkonto** und die **Adresse der ersten SheSlays-Inhaberin** im Chat nennen.
+   Beide erhalten eine Einrichtungs-Mail mit Code. Danach setzen sie ein Passwort und richten den zweiten Faktor ein (Pflicht).
+5. **Offline aufbewahren** (Passwortmanager oder Papier), nachdem Claude `setup.sh init` ausgeführt hat:
+   - `ZITADEL_MASTERKEY`: auf dem Server selbst ablesen mit `grep ZITADEL_MASTERKEY /opt/ryh-ccmail/.env`. Claude zeigt ihn nie an.
+   - den Wiederherstellungsschlüssel der Sicherung (S2)
+
+   Ohne Hauptschlüssel ist eine gesicherte Anmelde-Datenbank nicht lesbar.
+
+**Was Claude dann ausführt** (jeweils mit Prüfung):
+1. `deploy/auth/setup.sh init`: Zitadel v4.22.0 intern starten. Dabei entstehen die Datenbank, das Notfallkonto und das Einrichtungs-Token.
+2. Logo und Farben aus dem Lovable-Projekt übernehmen, dann `deploy/auth/setup.sh configure`. Das setzt Richtlinien, Marke, SMTP, OIDC-App und Dienstkonto.
+3. Nach dem DNS-Eintrag `deploy/auth/setup.sh enable`: Zertifikat holen, Issuer prüfen, API und Worker auf die neue Anmeldung umstellen.
+4. `deploy/auth/setup.sh operator <deine Adresse> "Lars"` legt dein Betreiberkonto an.
+5. Einladung der SheSlays-Inhaberin: `deploy/ops/invite.sh sheslays <adresse> owner vi`.
+6. Echter Ende-zu-Ende-Test mit deinem Konto: Einrichtungs-Mail, Passwort, MFA, Anmeldung, Abmeldung, Passwort zurücksetzen und Sperre nach Fehlversuchen.
+
+Erst danach gilt die Anmeldung als produktiv geprüft.
 
 ## A. Werte auf der sicheren Eingabeseite eintragen (Handy, ca. 10 Min.)
 Claude öffnet auf Zuruf einen neuen Einmal-Link `https://ccmail.beryh.com/drop/...` (30 Min. gültig, nur Eingabe, nichts wird angezeigt).
@@ -12,22 +50,19 @@ Claude öffnet auf Zuruf einen neuen Einmal-Link `https://ccmail.beryh.com/drop/
    URL `https://ccmail.beryh.com/hooks/resend`, alle `email.*`-Ereignisse → Signing Secret (`whsec_…`) ins Feld 2.
 3. *(Optional, für den Posteingang)* zweiter API Key `ccmail-receive` mit *Full access* → Feld 3.
    Ohne ihn funktioniert alles außer dem Abruf eingehender Mails.
-4. **Ryh Identity** (identity.beryh.com, im Handy-Browser „Desktop-Website“ einschalten):
-   Benutzer **claude-admin** → *Personal Access Tokens* → neues Token, Ablauf z. B. 30 Tage → ins Feld 4.
-   Bitte dort auch das versehentlich angelegte **Client-Secret von claude-admin löschen**.
+4. **System-Schlüssel** `ccmail-system` (A0 Schritt 3) → Feld 4 („system mails“).
+   *Ryh Identity wird nicht mehr gebraucht* (kein Token, kein OIDC-Client dort). Unabhängig davon in Ryh Identity noch das
+   versehentlich angelegte Client-Secret von claude-admin löschen und die Instanz auf ≥ 4.20.8 aktualisieren (kritische Lücken in 4.20.5).
 
-→ Claude führt `golive.sh` aus: Resend-Schlüssel verschlüsselt hinterlegt, Webhook aktiv, in Ryh Identity werden Projekt
-„RyhCC Mail“, Rollen, OIDC-Client und die Organisation **SheSlays** (MFA-Pflicht, keine Selbstregistrierung) angelegt,
-Client-Daten in die Server-Konfiguration übernommen, das Token danach gelöscht. Existiert „SheSlays“ in Ryh Identity schon,
-bricht Claude diesen Teil ab und fragt dich.
+→ Claude führt `golive.sh` aus: Resend-Schlüssel verschlüsselt hinterlegt, Webhook aktiv, System-Schlüssel gesetzt; danach A0.
 
 ## B. Testempfänger nennen (Handy, 1 Min.)
 Ein bis drei eigene Adressen für den internen Testbetrieb (im Chat genügt). Claude schaltet SheSlays dann auf
 **internal_only**: Versand ausschließlich an diese Adressen.
 
 ## C. Erste Anmeldung (Handy oder Rechner)
-Claude erzeugt eine Einladung (Rolle owner) für deine Adresse in Ryh Identity. Du öffnest den Link, meldest dich mit
-Ryh Identity an (MFA einrichten), fertig. Danach Testmail an dich selbst senden; Claude prüft Zustellung, Webhook, Statusanzeige.
+Ersetzt durch A0: Konto und Einladung kommen per Mail von noreply@system.ccmail.beryh.com. Du setzt ein Passwort,
+richtest MFA ein und meldest dich an. Danach Testmail an dich selbst senden; Claude prüft Zustellung, Webhook, Statusanzeige.
 
 ## D0. Lovable den verbindlichen API-Vertrag geben (Handy, 1 Min., einmalig)
 Claude veröffentlicht nach jedem erfolgreichen Deploy automatisch den aktuellen Vertrag unter einem festen, nicht erratbaren
@@ -77,7 +112,7 @@ baut und veröffentlicht die Oberfläche mit `deploy/web-deploy.sh` und testet a
 6. **Externe Sicherungskopie** (empfohlen): Hetzner Storage Box bestellen; Claude richtet die verschlüsselte Kopie ein.
 
 ## F. Betreiberzugang (nach C, 1 Min.)
-Nach deiner ersten Anmeldung trägt Claude dich als Betreiber ein (`deploy/ops/operator.sh add <deine Identity-ID> "Lars" operator_admin`).
+Erledigt `deploy/auth/setup.sh operator` in A0 (Konto in der eigenen Anmeldung, Eintrag als operator_admin).
 Erst dann ist die Betreiberkonsole (`/api/admin/*`, Oberfläche aus Auftrag D6) erreichbar. MFA ist dafür Pflicht.
 
 ## G. Eigener Mailserver für Geschäftspostfächer (Rechner, wenn Postfächer gebraucht werden – nicht für den SheSlays-Start)
@@ -170,8 +205,8 @@ Bereits erledigt:
 
 ## T. Sicherheit (Rechner)
 
-1. **Zweiter Faktor:** In Ryh Identity (Zitadel) die Anmelderichtlinie „MFA erzwingen“ setzen und TOTP sowie Passkey aktivieren. Nach einer erfolgreichen Testanmeldung `CCM_REQUIRE_MFA=1` setzen. Danach verlangt RyhCC Mail für alle Anmeldungen einen zweiten Faktor.
-2. **Link zur Kontoverwaltung:** `CCM_IDENTITY_ACCOUNT_URL` auf die Kontoseite der Identity setzen (Standard `<issuer>/ui/console/users/me`).
+1. **Zweiter Faktor:** erledigt durch A0. Die eigene Anmeldung erzwingt MFA, und `setup.sh configure` setzt `CCM_REQUIRE_MFA=1`.
+2. **Link zur Kontoverwaltung:** erledigt durch A0 (`CCM_IDENTITY_ACCOUNT_URL` auf die eigene Anmeldung).
 3. **SheSlays:** In den Organisationseinstellungen `country = VN` und `legal_phone` pflegen. Für vietnamesische Organisationen ist das vor jedem Marketingversand Pflicht. Ebenfalls Pflicht für VN, aber automatisch: Betreff-Präfix `[QC]` und höchstens 3 Werbe-Mails je Empfänger und Tag.
 4. **Vor dem Marketingstart:** eine eigene Versand-Subdomain bzw. einen eigenen Resend-Stream für Marketing einrichten, damit klassischer Verkehr und Marketing auch getrennte Reputation haben.
 5. **Bei Wechsel des Abmeldeschlüssels:** den alten als `CCM_UNSUB_KEY_PREVIOUS` behalten. Nur über den Secret-Store.

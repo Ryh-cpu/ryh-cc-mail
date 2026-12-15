@@ -1,0 +1,16 @@
+# Anmeldung RyhCC Mail (eigene Zitadel-Instanz). Nur Login-Oberfläche, OIDC und APIs der Instanz; TLS endet hier.
+{$CCM_AUTH_HOST} {
+	# Kein Zugriffsprotokoll: Einrichtungs-, Bestätigungs- und Rücksetzlinks enthalten Einmalcodes.
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+	# Kein Einbetten der Anmeldung in fremde Seiten
+	header /ui/* X-Frame-Options DENY
+	reverse_proxy h2c://zitadel:8080
+}

@@ -379,7 +379,7 @@ paths:
       tags: [me]
       summary: |
         Eigene Anmeldungen in RyhCC Mail (90 Tage, alle Organisationen): Zeitpunkt, Organisation, gekürzte IP (/24 bzw. /48).
-        Gerät wird nicht gespeichert (`device` immer null). Geräte, 2FA und Passkeys verwaltet Ryh Identity (`identity_account_url` in GET /api/me).
+        Gerät wird nicht gespeichert (`device` immer null). Geräte, 2FA und Passkeys verwaltet die RyhCC-Mail-Anmeldung (`identity_account_url` in GET /api/me).
       parameters: [ { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } } ]
       responses:
         "200":

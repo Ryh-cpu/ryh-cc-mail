@@ -30,11 +30,11 @@ Infrastruktur brauchen (Mailserver, Versand), melden das selbst (`not_configured
 | Öffentliche Statusseite | `GET /api/public/status` (öffentlich; `components.sending|mailboxes|webmail|api`, `incidents`, `maintenance`) |
 
 ## Benutzersicherheit
-Zwei-Faktor-Anmeldung, Geräte und Passwort verwaltet die zentrale Ryh Identity. Es gibt keine parallele Verwaltung in RyhCC Mail.
-- `GET /api/me` → `session_mfa` (Sitzung mit zweitem Faktor angemeldet) und `identity_account_url` (Link „Sicherheit in Ryh Identity verwalten“).
-- Anmeldehistorie: `GET /api/me/login-history` (Zeit, Ergebnis, gekürzte IP; das Gerät liefert die Identity nicht → `null`).
-- Sitzungen wie bisher `/api/me/sessions*`. Sicherheitsbenachrichtigungen: keine Gegenstelle in der Identity. Bitte als
-  „verwaltet Ryh Identity“ kennzeichnen, ohne eigene Einstellungen anzubieten.
+Zwei-Faktor-Anmeldung, Geräte und Passwort verwaltet die RyhCC-Mail-Anmeldung (ab 2.10.0 eigene Instanz, siehe CCM11). Es gibt keine parallele Verwaltung in der Oberfläche.
+- `GET /api/me` → `session_mfa` (Sitzung mit zweitem Faktor angemeldet) und `identity_account_url` (Link „Konto und Sicherheit verwalten“).
+- Anmeldehistorie: `GET /api/me/login-history` (Zeit, Ergebnis, gekürzte IP; das Gerät liefert die Anmeldung nicht → `null`).
+- Sitzungen wie bisher `/api/me/sessions*`. Sicherheitsbenachrichtigungen: verschickt die Anmeldung selbst (z. B. bei Passwortänderung). Bitte als
+  „über das RyhCC-Mail-Konto“ kennzeichnen, ohne eigene Einstellungen anzubieten.
 - Versandschutz der Organisation: `GET /api/org/security/sending`, Sperre aufheben `POST /api/org/security/blocks/{block_id}/release`.
 - Marketingregeln (Betreff-Präfix, Frequenzgrenze): `GET`/`PUT /api/org/marketing-rules`. Neues Organisationsfeld `legal_phone`.
 

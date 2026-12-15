@@ -4,7 +4,7 @@ info:
   version: 1.0.0-org
   description: |
     Strang Organisation: Einstellungen (Branding, Sprache inkl. de, Zeitzone, Impressum), Rollenmatrix, Einladungen über
-    Ryh Identity, Mitgliederverwaltung, Tarif und Kontingente, Monatsverbrauch, Änderungsanträge (Absender, Tarif,
+    RyhCC-Mail-Anmeldung, Mitgliederverwaltung, Tarif und Kontingente, Monatsverbrauch, Änderungsanträge (Absender, Tarif,
     Löschung), Datenexport, eigene Sitzungen.
 
     Ergänzt `api/openapi.yaml` (gleiche Grundregeln: Cookie-Sitzung `__Host-ccm`, `X-CCM-Request: 1` bei jedem
@@ -37,7 +37,7 @@ info:
     | `request_closed` | 409 | Antrag ist nicht mehr offen |
     | `limit_reached` | 429 | Kontingent erschöpft; `details` = `{kind, limit, used, adding, allowed}`. `kind`: `members` (Einladen, Reaktivieren), `contacts` (`POST /api/contacts`, Importübernahme: zählt nur neue Adressen), `storage_bytes` (`POST /api/attachments`) |
     | `invite_invalid`, `invite_used`, `invite_expired` | 410 | Einladung unbekannt/widerrufen, verbraucht, abgelaufen |
-    | `invite_email_unverified` | 403 | E-Mail in Ryh Identity nicht bestätigt |
+    | `invite_email_unverified` | 403 | E-Mail in der Anmeldung nicht bestätigt |
     | `invite_email_mismatch` | 403 | Angemeldet mit einer anderen E-Mail als eingeladen |
     | `invite_org_mismatch` | 403 | Konto gehört nicht zur Ryh-Identity-Organisation der Organisation |
     | `account_disabled` | 403 | Konto gesperrt |
@@ -152,7 +152,9 @@ paths:
       tags: [org]
       summary: |
         Einladen (Recht `org.members`). admin darf keine owner einladen. Prüft das Kontingent `members`
-        (aktive Mitglieder + offene Einladungen). Der Link erscheint nur in dieser Antwort.
+        (aktive Mitglieder + offene Einladungen). Der Link erscheint nur in dieser Antwort. Ab 2.10.0 zusätzlich
+        Systemversand: Konto in der RyhCC-Mail-Anmeldung anlegen (falls nötig) und Einladung über die System-Absenderdomain
+        senden (`system_delivery`); zählt nicht auf Versandkontingente und wird von Versandsperren nicht blockiert.
       requestBody:
         content:
           application/json:
@@ -162,11 +164,12 @@ paths:
               properties:
                 email: { type: string, format: email, maxLength: 254 }
                 role: { $ref: "#/components/schemas/OrgRole" }
+                language: { type: string, enum: [de, en, vi], description: "Sprache der Einladung (ab 2.10.0); Standard: Sprache der Organisation, sonst en" }
       responses:
         "201": { content: { application/json: { schema: { $ref: "#/components/schemas/OrgInvitationCreated" } } } }
         "403": { $ref: "#/components/responses/OrgForbidden" }
         "409": { description: "`invite_exists`" }
-        "422": { description: "`invalid` (email, role)" }
+        "422": { description: "`invalid` (email, role, language)" }
         "429": { description: "`limit_reached` mit `details.kind = members`" }
   /api/org/invitations/{invitation_id}/renew:
     parameters: [ { $ref: "#/components/parameters/OrgInvitationId" } ]
@@ -458,6 +461,18 @@ components:
             invite_url: { type: string, description: "https://ccmail.beryh.com/auth/login?invite=<token> – nur jetzt sichtbar" }
             landing_url: { type: string, description: "https://ccmail.beryh.com/invite/<token>" }
             delivery: { type: string, enum: [share_link], description: "Der Link wird von der einladenden Person weitergegeben" }
+            system_delivery: { $ref: "#/components/schemas/OrgInvitationSystemDelivery" }
+    OrgInvitationSystemDelivery:
+      type: object
+      description: "Ab 2.10.0. Ergebnis des Systemversands; der Link in dieser Antwort bleibt in jedem Fall gültig."
+      required: [mail, account, language]
+      properties:
+        mail: { type: string, enum: [sent, not_configured, failed], description: "Einladungs-Mail von noreply@system.ccmail.beryh.com" }
+        account:
+          type: string
+          enum: [created, exists, not_configured, failed]
+          description: "Konto in der RyhCC-Mail-Anmeldung: neu angelegt (Einrichtungs-Mail mit Code folgt separat) oder bereits vorhanden"
+        language: { type: string, enum: [de, en, vi] }
     OrgMember:
       type: object
       properties:

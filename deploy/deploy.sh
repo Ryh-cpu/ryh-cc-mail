@@ -47,9 +47,16 @@ for f in "$R"/core/sql/*.sql; do
       | $C exec -T postgres psql -v ON_ERROR_STOP=1 -q -U postgres -d ccm
   fi
 done
+install -d -m 755 /opt/ryh-ccmail/caddy-sites
+# Eigene Anmeldung (Zitadel) mitführen, sobald deploy/auth/setup.sh init gelaufen ist (CCM_AUTH_ENABLED=1)
+if grep -q '^CCM_AUTH_ENABLED=1' "$E"; then
+  $C --profile auth up -d zitadel
+  # Anmeldeseite (auth.caddy) aktuell halten, wenn sie schon aktiviert ist
+  [ -f /opt/ryh-ccmail/caddy-sites/auth.caddy ] && install -m 644 "$R/deploy/caddy/auth.caddy" /opt/ryh-ccmail/caddy-sites/auth.caddy
+fi
 $C up -d api worker caddy
-# Caddy lädt eine geänderte Caddyfile nicht selbst (admin off): bei Änderung neu erstellen
-CS=$(sha256sum "$R/deploy/Caddyfile" | cut -d" " -f1)
+# Caddy lädt eine geänderte Caddyfile nicht selbst (admin off): bei Änderung neu erstellen (inkl. zusätzlicher Seiten)
+CS=$(cat "$R/deploy/Caddyfile" /opt/ryh-ccmail/caddy-sites/*.caddy 2>/dev/null | sha256sum | cut -d" " -f1)
 if [ "$(cat /opt/ryh-ccmail/.caddyfile.sha 2>/dev/null)" != "$CS" ]; then
   $C up -d --force-recreate caddy && echo "$CS" > /opt/ryh-ccmail/.caddyfile.sha && echo "Caddy neu geladen"
 fi

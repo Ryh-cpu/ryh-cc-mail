@@ -595,7 +595,7 @@ def security_put(req: Request, raw: bytes = Depends(raw_body)):
     for k in unknown:
         errs[k] = "unknown"
     if "require_mfa" in d and d["require_mfa"] is not True:
-        errs["require_mfa"] = "read_only"            # MFA ist Pflicht der Plattform (Ryh Identity), nicht abschaltbar
+        errs["require_mfa"] = "read_only"            # MFA ist Pflicht der Plattform (eigene Anmeldung), nicht abschaltbar
     if "session_hours" in d:
         sets["session_hours"] = _int(d, "session_hours", 1, 720, errs)
     if "allowed_domains" in d:

@@ -18,7 +18,7 @@ def _infra(cur) -> dict:
     cur.execute("SELECT EXISTS (SELECT 1 FROM ccm.sender_identities WHERE is_default AND domain_status = 'verified') AS ok")
     sending = bool(cur.fetchone()["ok"])
     return {
-        "identity_client": {"available": bool(env("CCM_OIDC_CLIENT_ID")), "note": "OIDC-Client in Ryh Identity (INBETRIEBNAHME A4)"},
+        "identity_client": {"available": bool(env("CCM_OIDC_CLIENT_ID")), "note": "OIDC-Client der eigenen Anmeldung auth.ccmail.beryh.com (INBETRIEBNAHME A0)"},
         "resend_sending": {"available": sending, "note": "Versandschlüssel und verifizierte Absenderdomain (INBETRIEBNAHME A1)"},
         "resend_receiving": {"available": bool(env("RESEND_RECEIVING_KEY")), "note": "Empfangsschlüssel für den Org-Posteingang (INBETRIEBNAHME A3)"},
         "mail_server": {"available": bool(env("MAILCOW_API_URL")), "note": "Eigener Mailserver für Postfächer (INBETRIEBNAHME G)"},

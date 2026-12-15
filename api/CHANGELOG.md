@@ -6,6 +6,12 @@ Brechende Änderungen nur nach Abstimmung mit der Oberfläche (Lovable) und nur 
 
     - BREAKING (abgestimmt): `<kennung>` – Begründung, mit wem/wann abgestimmt
 
+## 2.10.0 – 2026-12-15 (Eigenständige Anmeldung, Systemversand für Einladungen → MINOR)
+- Anmeldung über die eigene RyhCC-Mail-Instanz (auth.ccmail.beryh.com) statt Ryh Identity; `/auth/login`, `/auth/callback`,
+  `/auth/logout`, Sitzungen, Rollen und Rechte unverändert. MFA ist Pflicht (`CCM_REQUIRE_MFA=1`).
+- `POST /api/org/invitations`: optionales Feld `language` (de|en|vi); Antwort und `…/renew` mit `system_delivery`
+  ({mail, account, language}). `delivery: share_link` bleibt unverändert.
+
 ## 2.9.0 – 2026-12-15 (Tarifstruktur, Stripe-Zuordnung vorbereitet → MINOR)
 - Tarife `free`, `essential`, `business`, `professional`, `enterprise` und `founding-partner` (individuell) mit Preisen als **Entwurf**
   (nicht freigegeben, nicht buchbar). `trial` erhält Business-Funktionen und 14 Tage Laufzeit. Zusatzleistungen hinterlegt.
