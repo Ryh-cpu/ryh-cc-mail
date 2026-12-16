@@ -62,3 +62,17 @@ def ensure_account(email: str, lang: str) -> tuple[str, str | None]:
             return "created", r.json().get("userId")
     except (httpx.HTTPError, ValueError, KeyError):
         return "failed", None
+
+
+def update_name(user_id: str, given: str, family: str) -> str:
+    """Namen eines bestehenden Kontos setzen (Profil, keine E-Mail/Anmeldedaten). -> 'updated'|'not_configured'|'failed'."""
+    if not configured():
+        return "not_configured"
+    try:
+        with _client() as h:
+            r = h.put(f"/v2/users/human/{user_id}", json={"profile": {
+                "givenName": given, "familyName": family, "displayName": f"{given} {family}".strip()}})
+            r.raise_for_status()
+            return "updated"
+    except (httpx.HTTPError, ValueError):
+        return "failed"

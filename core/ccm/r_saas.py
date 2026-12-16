@@ -37,6 +37,7 @@ SIGNUP_KINDS = ("business", "freelancer", "organisation", "clubs", "networks")
 MIGRATION_PROVIDERS = ("zoho", "google", "microsoft", "imap")
 STEPS = ("profile", "branding", "sender", "domain", "team", "contacts", "migration", "consent_texts", "test_mail")
 STEP_STATES = ("open", "done", "skipped")
+PERSONAL_STEPS = ("name", "signature")          # je Person (2.11.0)
 SIGNUP_MIN_SECONDS = 3            # Mindestzeit zwischen Formularabruf und Absenden (Bot-Schutz ohne Captcha)
 SIGNUP_FORM_MAX_AGE = 7200
 INVOICE_LINK_SECONDS = 300
@@ -391,7 +392,16 @@ def _onboarding(cur, c: dict) -> dict:
         status = "done" if computed or manual == "done" else ("skipped" if manual == "skipped" else "open")
         steps.append({"key": k, "status": status, "computed": computed, "manual": manual, "later": k in (row["later"] or [])})
     done = sum(1 for s in steps if s["status"] == "done")
+    cur.execute("SELECT ccm.my_profile_state(%s,%s) AS p", (c["user_id"], org))
+    ps = cur.fetchone()["p"] or {}
+    personal = [{"key": k, "status": "done" if ps.get(k) else "open"} for k in PERSONAL_STEPS]
+    pdone = sum(1 for s in personal if s["status"] == "done")
+    # Gesamtfortschritt der Person: eigene Schritte, mit org.settings zusätzlich die der Organisation
+    own_org = "org.settings" in c["permissions"]
+    total = len(PERSONAL_STEPS) + (len(STEPS) if own_org else 0)
     out = {"steps": steps, "later": list(row["later"] or []), "completeness": round(100 * done / len(STEPS)),
+           "personal": {"steps": personal, "completeness": round(100 * pdone / len(PERSONAL_STEPS))},
+           "overall_completeness": round(100 * (pdone + (done if own_org else 0)) / total),
            "updated_at": row["updated_at"]}
     if "org.settings" in c["permissions"]:
         out["data"] = row["data"] or {}

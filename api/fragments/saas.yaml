@@ -684,7 +684,24 @@ components:
               manual: { type: [string, "null"] }
               later: { type: boolean }
         later: { type: array, items: { $ref: "#/components/schemas/SaasStepKey" } }
-        completeness: { type: integer, minimum: 0, maximum: 100 }
+        completeness: { type: integer, minimum: 0, maximum: 100, description: "Fortschritt der Organisation" }
+        personal:
+          type: object
+          description: "Ab 2.11.0. Schritte der angemeldeten Person: name (PUT /api/me/profile), signature (eigene Signatur)"
+          properties:
+            steps:
+              type: array
+              items:
+                type: object
+                properties:
+                  key: { type: string, enum: [name, signature] }
+                  status: { type: string, enum: [open, done] }
+            completeness: { type: integer, minimum: 0, maximum: 100 }
+        overall_completeness:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: "Ab 2.11.0. Für die dauerhafte Anzeige „bisher xx % ausgefüllt“: eigene Schritte, mit org.settings zusätzlich die der Organisation"
         data: { type: object, description: "nur mit org.settings: Angaben aus der Registrierung (sender, domain, migration, invites)" }
         updated_at: { type: [string, "null"], format: date-time }
     SaasRole:

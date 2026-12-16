@@ -164,6 +164,39 @@ paths:
             schema: { type: object, properties: { locale: { $ref: "#/components/schemas/Locale" } } }
       responses:
         "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/OkResult" } } } }
+  /api/me/profile:
+    put:
+      x-permission: session
+      x-feature: none
+      x-gates: []
+      tags: [me]
+      summary: Eigenen Namen setzen (Einrichtung beim ersten Anmelden; ab 2.11.0).
+      description: |
+        Setzt den Anzeigenamen in RyhCC Mail und im Anmeldekonto (`identity`), damit er beim nächsten Login erhalten bleibt.
+        Danach gilt der persönliche Schritt `name` in `GET /api/onboarding` als erledigt.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [given_name, family_name]
+              properties:
+                given_name: { type: string, minLength: 1, maxLength: 60 }
+                family_name: { type: string, minLength: 1, maxLength: 60 }
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, display_name, identity]
+                properties:
+                  ok: { type: boolean }
+                  display_name: { type: string }
+                  identity: { type: string, enum: [updated, not_configured, failed], description: "Name im Anmeldekonto gesetzt" }
+        "422": { description: "`invalid` (given_name, family_name)" }
   /api/session/org:
     post:
       x-permission: session

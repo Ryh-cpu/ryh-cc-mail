@@ -34,6 +34,8 @@ def fake(monkeypatch):
         if req.url.path == "/v2/users":
             em = body["queries"][0]["emailQuery"]["emailAddress"]
             return httpx.Response(200, json={"result": [{"userId": "u-old"}] if em in state["existing"] else []})
+        if req.method == "PUT" and req.url.path.startswith("/v2/users/human/"):
+            return httpx.Response(200, json={})
         if req.url.path == "/management/v1/users/human/_import":
             return httpx.Response(200, json={"userId": "u-new"})
         return httpx.Response(404)
@@ -113,3 +115,32 @@ def test_messages_all_languages():
         assert "&lt;b&gt;" in m["html"] and "<b>" not in m["html"]
         assert "SheSlays" in m["subject"]
     assert sysmail.pick_lang(None, "vi") == "vi" and sysmail.pick_lang("de", "vi") == "de" and sysmail.pick_lang(None, None) == "en"
+
+
+def test_profile_name_and_progress(su, api, fake):
+    calls, _ = fake
+    o = make_org(su, "auth-d")
+    c = api(o)
+    ob = c.get("/api/onboarding").json()
+    assert ob["personal"]["completeness"] == 0 and 0 <= ob["overall_completeness"] < 100
+    assert c.put("/api/me/profile", json={"given_name": "Lan", "family_name": "<b>"}).status_code == 422
+    assert c.put("/api/me/profile", json={"given_name": "", "family_name": "Nguyen"}).status_code == 422
+    # Benutzer aus fremdem Issuer (make_org): nur lokal, Anmeldung unberührt
+    r = c.put("/api/me/profile", json={"given_name": " Lan ", "family_name": "Nguyễn"})
+    assert r.status_code == 200 and r.json() == {"ok": True, "display_name": "Lan Nguyễn", "identity": "not_configured"}
+    assert not [x for x in calls["zitadel"] if x["path"].startswith("/v2/users/human/")]
+    ob = c.get("/api/onboarding").json()
+    assert {s["key"]: s["status"] for s in ob["personal"]["steps"]} == {"name": "done", "signature": "open"}
+    assert ob["personal"]["completeness"] == 50
+    assert su.execute("SELECT display_name FROM ccm.users WHERE user_id = %s", (o["user"],)).fetchone()["display_name"] == "Lan Nguyễn"
+
+
+def test_profile_name_updates_own_identity(su, api, fake, monkeypatch):
+    calls, _ = fake
+    monkeypatch.setenv("CCM_OIDC_ISSUER", "https://id.test")      # Benutzer aus make_org gehört zur eigenen Anmeldung
+    o = make_org(su, "auth-e")
+    sub = su.execute("SELECT identity_subject FROM ccm.users WHERE user_id = %s", (o["user"],)).fetchone()["identity_subject"]
+    r = api(o).put("/api/me/profile", json={"given_name": "Lars", "family_name": "K"})
+    assert r.json()["identity"] == "updated"
+    up = [x for x in calls["zitadel"] if x["path"] == f"/v2/users/human/{sub}"][0]
+    assert up["body"] == {"profile": {"givenName": "Lars", "familyName": "K", "displayName": "Lars K"}}

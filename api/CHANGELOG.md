@@ -6,6 +6,11 @@ Brechende Änderungen nur nach Abstimmung mit der Oberfläche (Lovable) und nur 
 
     - BREAKING (abgestimmt): `<kennung>` – Begründung, mit wem/wann abgestimmt
 
+## 2.11.0 – 2026-12-16 (Einrichtung: eigener Name, Fortschritt → MINOR)
+- `PUT /api/me/profile` (given_name, family_name): Name in RyhCC Mail und im Anmeldekonto.
+- `GET /api/onboarding`: zusätzlich `personal` (Schritte name, signature) und `overall_completeness` (dauerhafte Anzeige
+  „bisher xx % ausgefüllt“).
+
 ## 2.10.0 – 2026-12-15 (Eigenständige Anmeldung, Systemversand für Einladungen → MINOR)
 - Anmeldung über die eigene RyhCC-Mail-Instanz (auth.ccmail.beryh.com) statt Ryh Identity; `/auth/login`, `/auth/callback`,
   `/auth/logout`, Sitzungen, Rollen und Rechte unverändert. MFA ist Pflicht (`CCM_REQUIRE_MFA=1`).

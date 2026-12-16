@@ -20,7 +20,7 @@ from fastapi import Depends, FastAPI, File, Header, Query, Request, Response, Up
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from . import content as C
-from . import csvimport, db, oidc
+from . import csvimport, db, oidc, zitadel_users
 from .resend import verify_webhook
 from .security import Fail, fingerprint, ip_prefix, new_token, token_hash
 
@@ -390,6 +390,30 @@ def me_prefs(req: Request, raw: bytes = Depends(raw_body)):
     with db.system() as cur:
         cur.execute("SELECT ccm.set_my_locale(%s,%s)", (c["user_id"], d["locale"]))
     return {"ok": True}
+
+
+_NAME_PART = re.compile(r"^[^\x00-\x1f\x7f<>]{1,60}$")
+
+
+@app.put("/api/me/profile")
+def me_profile(req: Request, raw: bytes = Depends(raw_body)):
+    """Eigenen Namen setzen (Einrichtung). Wird auch in der Anmeldung gesetzt, damit er beim nächsten Login bestehen bleibt."""
+    c = ctx(req)
+    d = body_json(raw, 2000)
+    given, family = (d.get("given_name") or ""), (d.get("family_name") or "")
+    errs = {k: "invalid" for k, v in (("given_name", given), ("family_name", family))
+            if not isinstance(v, str) or not _NAME_PART.match(v.strip())}
+    if errs:
+        raise Fail(422, "invalid", {"fields": errs})
+    given, family = given.strip(), family.strip()
+    name = f"{given} {family}"
+    with db.system() as cur:
+        cur.execute("SELECT ccm.set_my_name(%s,%s)", (c["user_id"], name))
+        cur.execute("SELECT issuer, subject FROM ccm.my_identity(%s)", (c["user_id"],))
+        ident = cur.fetchone()
+    own = ident and ident["issuer"].rstrip("/") == os.environ.get("CCM_OIDC_ISSUER", "").rstrip("/")
+    status = zitadel_users.update_name(ident["subject"], given, family) if own else "not_configured"
+    return {"ok": True, "display_name": name, "identity": status}
 
 
 @app.post("/api/session/org")
