@@ -57,7 +57,7 @@ def call(method: str, path: str, body=None, org: str | None = None, raw: bytes |
         detail = e.read()[:300].decode(errors="replace")
         if ok409 and e.code == 409:
             return {"_exists": True}
-        if e.code == 400 and "NotChanged" in detail:      # Wert ist bereits gesetzt (wiederholter Lauf, Startvorgaben)
+        if e.code == 400 and ("NotChanged" in detail or "not been changed" in detail):     # Wert ist bereits gesetzt (wiederholter Lauf, Startvorgaben)
             return {"_unchanged": True}
         raise HTTPFail(e.code, f"{method} {path} {detail}") from None
 
