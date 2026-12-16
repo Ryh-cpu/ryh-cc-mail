@@ -57,6 +57,8 @@ def call(method: str, path: str, body=None, org: str | None = None, raw: bytes |
         detail = e.read()[:300].decode(errors="replace")
         if ok409 and e.code == 409:
             return {"_exists": True}
+        if e.code == 400 and "NotChanged" in detail:      # Wert ist bereits gesetzt (wiederholter Lauf, Startvorgaben)
+            return {"_unchanged": True}
         raise HTTPFail(e.code, f"{method} {path} {detail}") from None
 
 
@@ -91,7 +93,7 @@ def policies():
     # Kein Zweitfaktor per E-Mail/SMS (schwächer): falls vorhanden entfernen
     for t in ("SECOND_FACTOR_TYPE_OTP_EMAIL", "SECOND_FACTOR_TYPE_OTP_SMS"):
         soft(f"2fa-{t}", lambda t=t: call("DELETE", f"/admin/v1/policies/login/second_factors/{t.split('_TYPE_')[1]}"))
-    call("PUT", "/admin/v1/policies/lockout", {"maxPasswordAttempts": "10", "maxOtpAttempts": "10"})
+    call("PUT", "/admin/v1/policies/password/lockout", {"maxPasswordAttempts": "10", "maxOtpAttempts": "10"})
     call("PUT", "/admin/v1/policies/password/complexity",
          {"minLength": "12", "hasUppercase": True, "hasLowercase": True, "hasNumber": True, "hasSymbol": False})
     soft("notification", lambda: call("PUT", "/admin/v1/policies/notification", {"passwordChange": True}))
