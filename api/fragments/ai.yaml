@@ -406,7 +406,7 @@ components:
       properties:
         enabled: { type: boolean, description: "KI für diesen Benutzer grundsätzlich nutzbar" }
         reason: { $ref: "#/components/schemas/AiReason" }
-        provider: { type: string, enum: [anthropic] }
+        provider: { type: string, enum: [openai, anthropic], description: "ab 2.12.0 Standard openai (Betreiber)" }
         model: { type: [string, "null"] }
         redact_pii: { type: boolean }
         allow_mail_content: { type: boolean }
@@ -434,8 +434,8 @@ components:
       type: object
       properties:
         enabled: { type: boolean, default: false }
-        provider: { type: string, enum: [anthropic] }
-        model: { type: [string, "null"], enum: [null, claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5], description: "null = Standard des Betreibers" }
+        provider: { type: string, enum: [openai, anthropic], description: "ab 2.12.0 Standard openai (Betreiber)" }
+        model: { type: [string, "null"], pattern: "^[a-z0-9][a-z0-9._:-]{1,63}$", description: "null = Standard des Betreibers; erlaubte Werte: `models` (je Anbieter, ab 2.12.0)" }
         allowed_features: { type: array, items: { $ref: "#/components/schemas/AiFeatureName" } }
         redact_pii: { type: boolean, default: true }
         allow_mail_content: { type: boolean, default: false }
@@ -455,7 +455,7 @@ components:
         allowed_features: { type: array, items: { $ref: "#/components/schemas/AiFeatureName" } }
         redact_pii: { type: boolean }
         allow_mail_content: { type: boolean }
-        model: { type: [string, "null"], enum: [null, claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5] }
+        model: { type: [string, "null"], pattern: "^[a-z0-9][a-z0-9._:-]{1,63}$", description: "eines aus `models` der Einstellungen" }
         confirm_data_processing:
           type: object
           required: [accepted, version]

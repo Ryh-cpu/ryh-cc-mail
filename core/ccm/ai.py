@@ -2,7 +2,7 @@
 
 Grundsätze (docs/KI-DATENSCHUTZ.md):
 - Hier wird nichts gespeichert und nichts protokolliert, was Inhalte enthält (auch keine Fehlertexte des Anbieters).
-- Anbieter: `anthropic` (Messages API über httpx) und `mock` (nur Entwicklung/Tests, Betreiberschalter CCM_AI_PROVIDER=mock).
+- Anbieter: `openai` (Chat Completions, Standard ab 2.12.0), `anthropic` (Messages API) und `mock` (nur Entwicklung/Tests, Betreiberschalter CCM_AI_PROVIDER=mock).
 - Ausgaben sind Vorschläge; HTML wird in r_ai.py mit content.clean_html bereinigt.
 """
 from __future__ import annotations
@@ -22,8 +22,30 @@ log = logging.getLogger("ccm.ai")
 FEATURES = ("compose", "reply", "improve", "translate", "summarise", "subject_suggestions", "newsletter_draft", "search_assist")
 MODELS = ("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5")
 DEFAULT_MODEL = "claude-sonnet-5-5"
-# Version des Textes zur KI-Auftragsverarbeitung, den der Inhaber bestätigt. Neue Fassung → neue Version → erneute Bestätigung.
-DPA_VERSION = "2026-12-ai-1"
+# Version des Textes zur KI-Auftragsverarbeitung, den der Inhaber bestätigt – je Anbieter. Neue Fassung oder anderer Anbieter
+# → neue Version → erneute Bestätigung.
+DPA_VERSIONS = {"anthropic": "2026-12-ai-1", "openai": "2026-12-ai-openai-1"}
+DPA_VERSION = DPA_VERSIONS["anthropic"]          # Kompatibilität
+PROVIDERS = ("openai", "anthropic")
+OPENAI_URL = "https://api.openai.com"
+
+
+def default_provider() -> str:
+    p = os.environ.get("CCM_AI_DEFAULT_PROVIDER", "openai")
+    return p if p in PROVIDERS else "openai"
+
+
+def dpa_version(provider: str | None) -> str:
+    return DPA_VERSIONS.get(provider or default_provider(), DPA_VERSIONS["openai"])
+
+
+def models_for(provider: str | None) -> tuple[str, ...]:
+    """Erlaubte Modelle je Anbieter. OpenAI: vom Betreiber gepflegt (CCM_AI_OPENAI_MODELS, kommagetrennt)."""
+    if (provider or default_provider()) == "openai":
+        ms = [m.strip() for m in os.environ.get("CCM_AI_OPENAI_MODELS", "").split(",") if m.strip()]
+        dm = os.environ.get("CCM_AI_OPENAI_MODEL", "").strip()
+        return tuple(dict.fromkeys(([dm] if dm else []) + ms))
+    return MODELS
 LOCALES = ("en", "de", "vi", "fr", "es", "it", "nl", "pl", "pt", "ja", "ko", "zh", "th", "id")
 LOCALE_NAMES = {"en": "English", "de": "German", "vi": "Vietnamese", "fr": "French", "es": "Spanish", "it": "Italian",
                 "nl": "Dutch", "pl": "Polish", "pt": "Portuguese", "ja": "Japanese", "ko": "Korean", "zh": "Chinese (Simplified)",
@@ -223,6 +245,49 @@ class AnthropicProvider(Provider):
             raise AIError(502, "ai_provider_error") from None
 
 
+class OpenAIProvider(Provider):
+    """OpenAI über Chat Completions. Schlüssel CCM_AI_OPENAI_KEY (nur Umgebung, nie DB/Protokoll). `store: false`: keine
+    Speicherung der Anfrage zur späteren Anzeige beim Anbieter. Aufbewahrung beim Anbieter (Missbrauchsüberwachung) und Region
+    richten sich nach dem Vertrag mit OpenAI („zu prüfen“, docs/KI-DATENSCHUTZ.md)."""
+    name = "openai"
+
+    def __init__(self, api_key: str, model: str, timeout: float, base_url: str = OPENAI_URL,
+                 transport: httpx.BaseTransport | None = None, project: str = ""):
+        self.api_key, self.model, self.timeout, self.base_url, self.transport, self.project = \
+            api_key, model, timeout, base_url, transport, project
+
+    def generate(self, task: str, inputs: dict, locale: str) -> Result:
+        system, user = build_prompt(task, inputs, locale)
+        body = {"model": self.model, "store": False,
+                "max_completion_tokens": min(MAX_TOKENS[task], env_int("CCM_AI_MAX_OUTPUT_TOKENS", 4000)),
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        headers = {"Authorization": f"Bearer {self.api_key}", "content-type": "application/json"}
+        if self.project:
+            headers["OpenAI-Project"] = self.project
+        try:
+            with httpx.Client(transport=self.transport, timeout=self.timeout) as cl:
+                r = cl.post(f"{self.base_url}/v1/chat/completions", json=body, headers=headers)
+        except httpx.TimeoutException:
+            log.warning("ai provider timeout task=%s", task)
+            raise AIError(504, "ai_timeout") from None
+        except httpx.HTTPError as e:
+            log.warning("ai provider transport error task=%s kind=%s", task, type(e).__name__)
+            raise AIError(502, "ai_provider_error") from None
+        if r.status_code in (429, 503):
+            log.warning("ai provider busy status=%s", r.status_code)
+            raise AIError(503, "ai_provider_busy")
+        if r.status_code != 200:
+            log.warning("ai provider error status=%s", r.status_code)   # bewusst ohne Antworttext
+            raise AIError(502, "ai_provider_error")
+        try:
+            d = r.json()
+            text = "".join((ch.get("message") or {}).get("content") or "" for ch in d.get("choices", [])[:1])
+            u = d.get("usage") or {}
+            return Result(text, int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0), d.get("model") or self.model)
+        except (ValueError, AttributeError, TypeError):
+            raise AIError(502, "ai_provider_error") from None
+
+
 class MockProvider(Provider):
     """Nur Entwicklung/Tests: deterministische Vorschläge, kein Netz."""
     name = "mock"
@@ -243,7 +308,16 @@ def provider_for(settings: dict) -> Provider | None:
     """None = kein Anbieter verfügbar (kein Schlüssel) → Funktion nicht verfügbar."""
     if os.environ.get("CCM_AI_PROVIDER") == "mock":
         return MockProvider()
-    if settings.get("provider", "anthropic") == "anthropic":
+    prov = settings.get("provider") or default_provider()
+    if prov == "openai":
+        key = os.environ.get("CCM_AI_OPENAI_KEY", "")
+        allowed = models_for("openai")
+        if not key or not allowed:
+            return None
+        model = settings.get("model") if settings.get("model") in allowed else allowed[0]
+        return OpenAIProvider(key, model, float(env_int("CCM_AI_TIMEOUT", 30)), os.environ.get("CCM_AI_OPENAI_URL", OPENAI_URL),
+                              TRANSPORT, os.environ.get("CCM_AI_OPENAI_PROJECT", ""))
+    if prov == "anthropic":
         key = os.environ.get("CCM_AI_ANTHROPIC_KEY", "")
         if not key:
             return None

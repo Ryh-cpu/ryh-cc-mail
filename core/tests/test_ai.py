@@ -19,6 +19,7 @@ from .conftest import make_org
 def _env(monkeypatch, su):
     monkeypatch.setenv("CCM_AI_ENABLED", "1")
     monkeypatch.setenv("CCM_AI_ANTHROPIC_KEY", "sk-test-not-real")
+    monkeypatch.setenv("CCM_AI_DEFAULT_PROVIDER", "anthropic")      # diese Datei prüft den Anthropic-Weg; OpenAI: test_ai_openai.py
     monkeypatch.delenv("CCM_AI_PROVIDER", raising=False)
     monkeypatch.delenv("CCM_AI_MODEL", raising=False)
     monkeypatch.delenv("CCM_AI_DEFAULT_MONTHLY_TOKENS", raising=False)

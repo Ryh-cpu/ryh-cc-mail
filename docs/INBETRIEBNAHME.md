@@ -146,9 +146,16 @@ Platzhalter: `<D>` = Plattformdomain (z. B. die Domain von RyhCC Mail), Mail-Hos
    freigibst (nach bestandener Go-live-Liste und 1–2 Wochen Aufwärmphase); bis dahin bleibt Zoho unverändert.
 
 ## H. Optionale Funktionen (keine Eile)
-1. **KI-Assistent:** Anthropic-Konto/API-Schlüssel und Datenverarbeitungsvertrag (DPA) mit Anthropic. Schlüssel verdeckt per
-   `deploy/set-secret.sh CCM_AI_ANTHROPIC_KEY`, dann `CCM_AI_ENABLED=1`. Je Organisation zusätzlich Freigabe durch deren
-   Owner; vertrauliche Inhalte gehen nie ohne Zustimmung hinaus (`docs/KI-DATENSCHUTZ.md`).
+1. **KI über OpenAI (ab 2.12.0):**
+   1. OpenAI-Organisation auf Keyperion Germany GmbH, eigenes Projekt „RyhCC Mail“, Projekt-API-Schlüssel mit Ausgabenlimit.
+   2. Datenverarbeitungsvertrag (DPA) mit OpenAI abschließen; Zero Data Retention bei OpenAI beantragen, falls gewünscht.
+   3. Modell festlegen (`CCM_AI_OPENAI_MODEL`, weitere wählbare in `CCM_AI_OPENAI_MODELS`).
+   4. Schlüssel über die Eingabeseite (Feld „OpenAI“) oder `deploy/set-secret.sh CCM_AI_OPENAI_KEY`.
+   5. Einkaufspreise je Modell im Kostencontrolling eintragen (U2).
+   6. Erst nach Rechtsprüfung (R) `CCM_AI_ENABLED=1`.
+
+   Danach schaltet jede Organisation selbst je Funktion frei und bestätigt die Auftragsverarbeitung. Standard: alles aus.
+   Mailinhalte nur mit zusätzlicher Freigabe `allow_mail_content` (`docs/KI-DATENSCHUTZ.md`).
 2. **Öffnungs-/Klickmessung:** technisch fertig, standardmäßig aus. Vor dem Einschalten rechtliche Prüfung
    (ePrivacy/TTDSG §25, DSGVO, Vietnam Dekret 13/2023) und Text für die Datenschutzhinweise von SheSlays.
 3. **Ryh Legal:** Impressum, Datenschutzhinweise und KI-Hinweis für RyhCC Mail als eigenständiges Produkt.
@@ -167,7 +174,7 @@ Entwürfe: `docs/legal/` (de/en/vi, alle `status: draft`, nicht in Kraft). Volls
    - Adressen für Support, Abuse und Sicherheit.
 2. **Verträge abschließen:**
    - Resend-DPA: Wem gehört das Team?
-   - Anthropic-DPA und Zero Data Retention, erst nötig, wenn KI eingeschaltet wird.
+   - OpenAI-DPA und Zero Data Retention, erst nötig, wenn KI eingeschaltet wird.
    - Ziel der externen Sicherung, z. B. eine Storage Box.
 3. **Pilot SheSlays:** 90 Tage bestätigen, kostenfrei oder vergütet; Haftungshöchstbetrag, Gerichtsstand, maßgebliche Sprache.
 4. **Fristen festlegen:**
@@ -175,7 +182,7 @@ Entwürfe: `docs/legal/` (de/en/vi, alle `status: draft`, nicht in Kraft). Volls
    - Meldefrist an Kunden bei Vorfällen (vorgeschlagen 24 h)
    - Ankündigung neuer Unterauftragsverarbeiter
 5. **Anwaltliche Prüfung beauftragen:**
-   - **DE/EU:** Aufsichtsbehörde, Rangfolge der Dokumente und Sprachen, Haftung, Übermittlung an Resend und Anthropic, TDDDG § 25, KI-VO.
+   - **DE/EU:** Aufsichtsbehörde, Rangfolge der Dokumente und Sprachen, Haftung, Übermittlung an Resend und OpenAI, TDDDG § 25, KI-VO.
    - **Vietnam:** Pflichten der Keyperion als ausländischer Auftragsverarbeiter, Einreichung bei A05, Dekret 91/2020, Prüfung der vietnamesischen Übersetzung.
 6. **SheSlays (Verantwortlicher nach PDPL):** Folgenabschätzung für die grenzüberschreitende Übermittlung erstellen und bei A05 einreichen. Empfehlung: vor dem Live-Gang.
 7. **Freigabe:** Erst nach der Prüfung gibst du die Dokumentversionen in der Betreiberkonsole frei. Claude gibt nichts frei.

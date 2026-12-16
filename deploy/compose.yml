@@ -70,6 +70,11 @@ services:
       # KI (optional, Standard aus; docs/KI-DATENSCHUTZ.md). Schlüssel nur per set-secret.sh.
       CCM_AI_ENABLED: ${CCM_AI_ENABLED:-0}
       CCM_AI_ANTHROPIC_KEY: ${CCM_AI_ANTHROPIC_KEY:-}
+      CCM_AI_DEFAULT_PROVIDER: ${CCM_AI_DEFAULT_PROVIDER:-openai}
+      CCM_AI_OPENAI_KEY: ${CCM_AI_OPENAI_KEY:-}
+      CCM_AI_OPENAI_PROJECT: ${CCM_AI_OPENAI_PROJECT:-}
+      CCM_AI_OPENAI_MODEL: ${CCM_AI_OPENAI_MODEL:-}          # Betreiber legt das Modell fest (INBETRIEBNAHME H1)
+      CCM_AI_OPENAI_MODELS: ${CCM_AI_OPENAI_MODELS:-}        # weitere wählbare Modelle, kommagetrennt
       CCM_AI_MODEL: ${CCM_AI_MODEL:-claude-sonnet-5-5}
       CCM_AI_DEFAULT_MONTHLY_TOKENS: ${CCM_AI_DEFAULT_MONTHLY_TOKENS:-200000}
       CCM_AI_RATE_PER_MIN: ${CCM_AI_RATE_PER_MIN:-20}

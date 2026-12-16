@@ -6,6 +6,11 @@ Brechende Änderungen nur nach Abstimmung mit der Oberfläche (Lovable) und nur 
 
     - BREAKING (abgestimmt): `<kennung>` – Begründung, mit wem/wann abgestimmt
 
+## 2.12.0 – 2026-12-16 (KI über OpenAI → MINOR)
+- KI-Anbieter `openai` (Standard für neue Organisationen); Modelle je Anbieter in `models` der KI-Einstellungen
+  (Betreiber pflegt sie), `model` ist dafür kein fester Aufzählungstyp mehr. Bestätigung der Auftragsverarbeitung je Anbieter
+  (`dpa_version_current`). KI bleibt standardmäßig aus: Betreiberschalter, Freigabe je Organisation und je Funktion.
+
 ## 2.11.0 – 2026-12-16 (Einrichtung: eigener Name, Fortschritt → MINOR)
 - `PUT /api/me/profile` (given_name, family_name): Name in RyhCC Mail und im Anmeldekonto.
 - `GET /api/onboarding`: zusätzlich `personal` (Schritte name, signature) und `overall_completeness` (dauerhafte Anzeige

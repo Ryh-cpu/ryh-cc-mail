@@ -22,7 +22,7 @@ def _infra(cur) -> dict:
         "resend_sending": {"available": sending, "note": "Versandschlüssel und verifizierte Absenderdomain (INBETRIEBNAHME A1)"},
         "resend_receiving": {"available": bool(env("RESEND_RECEIVING_KEY")), "note": "Empfangsschlüssel für den Org-Posteingang (INBETRIEBNAHME A3)"},
         "mail_server": {"available": bool(env("MAILCOW_API_URL")), "note": "Eigener Mailserver für Postfächer (INBETRIEBNAHME G)"},
-        "ai_provider": {"available": env("CCM_AI_ENABLED", "0") == "1" and bool(env("CCM_AI_ANTHROPIC_KEY")),
+        "ai_provider": {"available": env("CCM_AI_ENABLED", "0") == "1" and bool(env("CCM_AI_OPENAI_KEY") or env("CCM_AI_ANTHROPIC_KEY")),
                         "note": "KI-Anbieter mit Vertrag (INBETRIEBNAHME H1)"},
     }
 

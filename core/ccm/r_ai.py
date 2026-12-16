@@ -29,7 +29,7 @@ router = APIRouter(dependencies=[Depends(_gate)])
 MAIL_CONTENT = {"reply", "summarise"}      # translate nur mit inbound_id
 URLS = {"compose": "compose", "reply": "reply", "improve": "improve", "translate": "translate", "summarise": "summarise",
         "subject_suggestions": "subject-suggestions", "newsletter_draft": "newsletter-draft", "search_assist": "search-assist"}
-DEFAULT_SETTINGS = {"enabled": False, "provider": "anthropic", "model": None, "allowed_features": [], "redact_pii": True,
+DEFAULT_SETTINGS = {"enabled": False, "provider": None, "model": None, "allowed_features": [], "redact_pii": True,
                     "allow_mail_content": False, "retention": "none", "data_processing_confirmed_by": None,
                     "data_processing_confirmed_at": None, "dpa_version": None, "updated_at": None}
 SET_COLS = ("enabled, provider, model, allowed_features, redact_pii, allow_mail_content, retention, data_processing_confirmed_by, "
@@ -69,7 +69,7 @@ def _state(cur, c: dict) -> dict:
     cur.execute("SELECT inbox_enabled FROM ccm.orgs WHERE org_id = %s", (c["org_id"],))
     o = cur.fetchone()
     return {"plan": plan, "settings": s, "quota": _quota(cur, c["org_id"]), "inbox": bool(o and o["inbox_enabled"]),
-            "provider": A.provider_for(s), "confirmed": s["dpa_version"] == A.DPA_VERSION
+            "provider": A.provider_for(s), "confirmed": s["dpa_version"] == A.dpa_version(s["provider"])
             and s["data_processing_confirmed_at"] is not None}
 
 
@@ -131,19 +131,27 @@ def ai_features(req: Request):
         feats[f] = {"enabled": r is None, "reason": r, "uses_mail_content": f in MAIL_CONTENT}
     q = st["quota"]
     return {"enabled": reason is None, "reason": reason, "provider": s["provider"],
-            "model": (st["provider"].model if isinstance(st["provider"], A.AnthropicProvider) else None),
+            "model": getattr(st["provider"], "model", None) if st["provider"] is not None and st["provider"].name != "mock" else None,
             "redact_pii": s["redact_pii"], "allow_mail_content": s["allow_mail_content"],
-            "dpa_version_current": A.DPA_VERSION, "dpa_confirmed": st["confirmed"],
+            "dpa_version_current": A.dpa_version(s["provider"]), "dpa_confirmed": st["confirmed"],
             "quota": {"limit_tokens": q["limit_tokens"], "used_tokens": q["used_tokens"]},
             "rate_limit_per_minute": A.env_int("CCM_AI_RATE_PER_MIN", 20), "max_input_chars": _max_chars(),
             "locales": list(A.LOCALES), "features": feats}
 
 
+def _provider_of(c: dict) -> str:
+    with db.tenant(c["org_id"]) as cur:
+        cur.execute("SELECT provider FROM ccm.ai_settings")
+        r = cur.fetchone()
+    return (r and r["provider"]) or A.default_provider()
+
+
 def _settings_out(s: dict) -> dict:
     out = {k: s.get(k) for k in DEFAULT_SETTINGS}
-    out["dpa_version_current"] = A.DPA_VERSION
-    out["dpa_confirmed"] = s.get("dpa_version") == A.DPA_VERSION and s.get("data_processing_confirmed_at") is not None
-    out["models"] = list(A.MODELS)
+    out["provider"] = s.get("provider") or A.default_provider()
+    out["dpa_version_current"] = A.dpa_version(out["provider"])
+    out["dpa_confirmed"] = s.get("dpa_version") == out["dpa_version_current"] and s.get("data_processing_confirmed_at") is not None
+    out["models"] = list(A.models_for(out["provider"]))
     out["features_available"] = list(A.FEATURES)
     return out
 
@@ -176,27 +184,28 @@ def ai_settings_put(req: Request, raw: bytes = Depends(raw_body)):
             raise Fail(422, "invalid", {"fields": {"allowed_features": "invalid"}})
         fields["allowed_features"] = sorted(set(v))
     if "model" in d:
-        if d["model"] is not None and d["model"] not in A.MODELS:
+        if d["model"] is not None and d["model"] not in A.models_for(_provider_of(c)):
             raise Fail(422, "invalid", {"fields": {"model": "invalid"}})
         fields["model"] = d["model"]
     confirm = d.get("confirm_data_processing")
     if confirm is not None:
         if not isinstance(confirm, dict) or confirm.get("accepted") is not True or not isinstance(confirm.get("version"), str):
             raise Fail(422, "invalid", {"fields": {"confirm_data_processing": "invalid"}})
-        if confirm["version"] != A.DPA_VERSION:
-            raise Fail(409, "ai_dpa_version_mismatch", {"dpa_version": A.DPA_VERSION})
+        if confirm["version"] != A.dpa_version(_provider_of(c)):
+            raise Fail(409, "ai_dpa_version_mismatch", {"dpa_version": A.dpa_version(_provider_of(c))})
     if not fields and confirm is None:
         raise Fail(422, "invalid")
     with db.tenant(c["org_id"]) as cur:
-        cur.execute("INSERT INTO ccm.ai_settings(org_id) VALUES (%s) ON CONFLICT DO NOTHING", (c["org_id"],))
+        cur.execute("INSERT INTO ccm.ai_settings(org_id, provider) VALUES (%s,%s) ON CONFLICT DO NOTHING", (c["org_id"], A.default_provider()))
         cur.execute(f"SELECT {SET_COLS} FROM ccm.ai_settings FOR UPDATE")
         cur_s = cur.fetchone()
         if confirm is not None:
-            fields.update(data_processing_confirmed_by=c["user_id"], dpa_version=A.DPA_VERSION)
+            fields.update(data_processing_confirmed_by=c["user_id"], dpa_version=A.dpa_version(cur_s["provider"]))
         will_enable = fields.get("enabled", cur_s["enabled"])
-        confirmed = confirm is not None or (cur_s["dpa_version"] == A.DPA_VERSION and cur_s["data_processing_confirmed_at"])
+        cur_v = A.dpa_version(cur_s["provider"])
+        confirmed = confirm is not None or (cur_s["dpa_version"] == cur_v and cur_s["data_processing_confirmed_at"])
         if will_enable and not confirmed:
-            raise Fail(409, "ai_confirmation_required", {"dpa_version": A.DPA_VERSION})
+            raise Fail(409, "ai_confirmation_required", {"dpa_version": cur_v})
         sets = [f"{k} = %s" for k in fields] + ["updated_by = %s", "updated_at = now()"]
         args = list(fields.values()) + [c["user_id"]]
         if confirm is not None:
@@ -213,8 +222,10 @@ def ai_settings_put(req: Request, raw: bytes = Depends(raw_body)):
 @router.get("/api/ai/data-processing")
 def ai_dpa(req: Request):
     """Kurzfassung für den Bestätigungsdialog. Der verbindliche Text der Auftragsverarbeitung wird vom Betreiber gestellt."""
-    ctx(req)
-    return {"version": A.DPA_VERSION, "provider": "anthropic", "subprocessor": "Anthropic PBC", "processing_region": "USA",
+    c = ctx(req)
+    prov = _provider_of(c)
+    sub = {"openai": "OpenAI (Vertragspartner gemäß Vertrag mit OpenAI, zu prüfen)", "anthropic": "Anthropic PBC"}[prov]
+    return {"version": A.dpa_version(prov), "provider": prov, "subprocessor": sub, "processing_region": "USA",
             "retention": "none", "training_on_customer_data": False,
             "verify": ["zero_data_retention_agreement", "data_residency_options", "dpa_signed_with_provider"],
             "document_url": "/legal/ai-data-processing",
