@@ -194,6 +194,7 @@ services:
       ZITADEL_FIRSTINSTANCE_PATPATH: /zitadel-out/bootstrap.pat
       # Sichere Vorgaben schon ab dem ersten Start (bootstrap.py setzt sie zusätzlich ausdrücklich)
       ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED: "false"
+      ZITADEL_SYSTEMDEFAULTS_MULTIFACTORS_OTP_ISSUER: "RyhCC Mail"   # Name in der Authenticator-App
       ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_ALLOWREGISTER: "false"
       ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_ALLOWEXTERNALIDP: "false"
       ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_FORCEMFA: "true"
