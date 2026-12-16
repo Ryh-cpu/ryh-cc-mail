@@ -9,6 +9,6 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 git -C "$W" fetch -q origin
 git -C "$W" archive "$REF" src docs 2>/dev/null | tar x -C "$T" || git -C "$W" archive "$REF" src | tar x -C "$T"
 python3 -c 'import sys,yaml,json; json.dump(yaml.safe_load(open(sys.argv[1])), open(sys.argv[2],"w"))' \
-  "$R/dist/ryhcc-mail-openapi.yaml" "$T/contract.json"
+  /opt/ryh-ccmail/contract/current/ryhcc-mail-openapi.yaml "$T/contract.json"
 echo "Web $(git -C "$W" rev-parse --short "$REF")"
 python3 "$R/tools/uicoverage.py" "$T/contract.json" "$T/src" "$T/docs/api-coverage.csv"
