@@ -108,12 +108,22 @@ PY
     echo "OK: Anmeldung über https://$AUTH_HOST aktiv (Issuer geprüft). Öffentliche Registrierung: aus. MFA: Pflicht."
     ;;
   operator)
-    EMAIL=${2:?email}; NAME=${3:?Name}; LNG=${4:-de}; HOME_ORG=${5:-}
+    # Ohne Mitgliedschaft keine Anmeldung: Heimat ist die interne Betreiber-Organisation (Versand gesperrt, keine Kundendaten)
+    EMAIL=${2:?email}; NAME=${3:?Name}; LNG=${4:-de}; HOME_ORG=${5:-keyperion-ops}
     [ -s "$A/bootstrap.pat" ] || { echo "erst: setup.sh init"; exit 1; }
     OUT=$(bootstrap user "$EMAIL" "$LNG")
     UID_=$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["user_id"])' "$OUT")
     echo "Konto: $UID_ ($(python3 -c 'import json,sys;print("neu – Einrichtungs-Mail mit Code versendet" if json.loads(sys.argv[1])["created"] else "bestand bereits")' "$OUT"))"
-    bash "$R/deploy/ops/operator.sh" add "$UID_" "$NAME" operator_admin ${HOME_ORG:+"$HOME_ORG"}
+    $C exec -T postgres psql -v ON_ERROR_STOP=1 -q -U postgres -d ccm -v org="$HOME_ORG" <<'SQL'
+INSERT INTO ccm.orgs(org_id, name, display_name, status, sending_mode, default_locale)
+SELECT :'org', 'Keyperion Betrieb', 'Keyperion Betrieb (intern)', 'active', 'locked', 'en' WHERE :'org' = 'keyperion-ops'
+ON CONFLICT (org_id) DO NOTHING;
+INSERT INTO ccm.org_limits(org_id, warmup_stage) SELECT :'org', 1 WHERE EXISTS (SELECT 1 FROM ccm.orgs WHERE org_id = :'org')
+ON CONFLICT (org_id) DO NOTHING;
+SQL
+    # Bestätigung von operator.sh: der Aufruf dieses Befehls ist die bewusste Entscheidung
+    echo OPERATOR | bash "$R/deploy/ops/operator.sh" add "$UID_" "$NAME" operator_admin "$HOME_ORG"
+    bash "$R/deploy/ops/operator.sh" list | grep -q "$UID_" || { echo "FEHLER: Betreiber nicht eingetragen"; exit 1; }
     ;;
   status)
     echo "Host: $AUTH_HOST  Issuer: $(envget CCM_OIDC_ISSUER)"
