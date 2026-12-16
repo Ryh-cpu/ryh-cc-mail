@@ -1,17 +1,15 @@
 ---
 doc_key: security_policy
-version: 0.1.0
+version: 1.0.0
 language: en
-status: draft
+status: published
 title: "Security Policy and Vulnerability Reporting – RyhCC Mail"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
 
-> **DRAFT – subject to legal review, not in force.**
-> English convenience translation of the German reference version (`docs/legal/de/security_policy.md`). In case of discrepancies the German version prevails [OPEN: precedence clause to be reviewed].
-> Working draft, not legal advice; does not replace review by a lawyer.
+This English version is a translation of the German version; in case of discrepancies the German version prevails.
 
 ## 1. Purpose
 
@@ -33,24 +31,21 @@ vulnerabilities. The specific measures are set out in the TOMs (`tom`).
 1. Assign roles according to least privilege; remove departed members without undue delay.
 2. Define permitted invitation domains and session duration in the security settings.
 3. Use the attachment policy (`block_risky`) if risky file types are not needed.
-4. Report suspected account takeover or data leakage immediately ({{org_security_contact}} → Operator).
+4. Report suspected account takeover or data leakage to the Operator immediately via the customer's security contact.
 
 ## 4. Reporting vulnerabilities
 
-4.1 Reporting channel: [OPEN: define security contact. legal.beryh.com refers to a page "Report security issue"
-(https://legal.beryh.com/sicherheit), the content of which was not evaluated for this draft; no dedicated security address
-is published.]
+4.1 Reporting channel: support@keyperion.de with the subject "Security".
 
 4.2 Please report: affected address/function, steps to reproduce, possible impact, your contact details.
 
 4.3 Please refrain from: accessing data of others, modifying or deleting data, denial of service, social
 engineering, sending spam, automated mass scans.
 
-4.4 Target response times (not guaranteed): acknowledgement of receipt within 3 business days, initial assessment
-within 10 business days. [OPEN: confirm target values.]
+4.4 Target response times (aimed for, not guaranteed): acknowledgement of receipt within 3 business days, initial assessment
+within 10 business days.
 
 4.5 Anyone who complies with these rules and reports vulnerabilities confidentially will not be subject to legal action by the Operator.
-[OPEN: review safe harbour wording legally.]
 
 ## 5. Security incidents
 

@@ -1,18 +1,15 @@
 ---
 doc_key: impressum
-version: 0.1.0
+version: 1.0.0
 language: en
-status: draft
+status: published
 title: "Legal Notice – RyhCC Mail"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
 
-> **DRAFT – subject to legal review, not in force.**
-> English convenience translation of the German reference version (`docs/legal/de/impressum.md`). In case of discrepancies the German version prevails [OPEN: precedence clause to be reviewed].
-> Working draft, not legal advice; does not replace review by a lawyer. Details of the Operator taken from
-> https://legal.beryh.com/impressum (version 1.1, as of 2026-08-27, retrieved 2026-12-14).
+This English version is a translation of the German version; in case of discrepancies the German version prevails.
 
 ## 1. Provider (information pursuant to § 5 DDG)
 
@@ -35,45 +32,30 @@ Represented by the managing director Lars Kurjo.
 - Email (Ryh support): support@ryh.de
 - Email (company): support@keyperion.de
 - Help centre: https://help.ryh.de
-
-[OPEN: define a dedicated contact address for RyhCC Mail (support/abuse); no product-specific address is currently published.]
+- Abuse and security reports: support@keyperion.de (subject "Abuse" or "Security")
 
 ## 4. Register entry
 
 - Register court: Amtsgericht Frankfurt am Main (Local Court of Frankfurt am Main)
 - Commercial register: HRB 143014
 
-## 5. VAT
-
-VAT identification number pursuant to § 27a UStG: [OPEN: the VAT ID is not published on legal.beryh.com; to be added by Lars
-or to be confirmed that none exists.]
-
-## 6. Data protection officer
+## 5. Data protection officer
 
 External data protection officer: HeyData GmbH, Schützenstraße 5, 10117 Berlin, Germany, datenschutz@heydata.eu.
 
-## 7. Data protection supervisory authority
+## 6. Data protection supervisory authority
 
-[OPEN: competent supervisory authority. legal.beryh.com does not yet name it ("will be named here as soon as it has been determined"). Given the
-registered office in Frankfurt am Main, the Hessian Commissioner for Data Protection and Freedom of Information comes into consideration – to be
-confirmed legally.]
+Der Hessische Beauftragte für Datenschutz und Informationsfreiheit (Hessian Commissioner for Data Protection and Freedom of
+Information), Gustav-Stresemann-Ring 1, 65189 Wiesbaden, Germany.
 
-## 8. Consumer dispute resolution
+## 7. Consumer dispute resolution
 
 RyhCC Mail is aimed exclusively at business customers. Keyperion Germany GmbH is neither willing nor obliged to participate in
-dispute resolution proceedings before a consumer arbitration board (§ 36 VSBG); identical wording on legal.beryh.com.
+dispute resolution proceedings before a consumer arbitration board (§ 36 VSBG).
 
-## 9. Customer content
+## 8. Customer content
 
 Emails, newsletters, forms, preference centre pages and archive pages that customers send or publish with RyhCC Mail
-are the content of the respective customers. Every newsletter contains the legal notice of the sending customer (mandatory fields
-`legal_name` and `legal_address`; without these details the system refuses to start the campaign, `core/sql/030_campaigns.sql`).
-The respective customer is responsible for this content. To report abuse: see document `abuse_reporting`.
-
-## 10. Open points of this document
-
-- [OPEN: VAT ID]
-- [OPEN: competent data protection supervisory authority]
-- [OPEN: product-specific contact, abuse and security address]
-- [OPEN: Should the RyhCC Mail legal notice link to legal.beryh.com (single source) instead of maintaining its own copy? Recommendation: link,
-  to avoid discrepancies.]
+are the content of the respective customers. Every newsletter contains the legal notice of the sending customer (company name and
+address); without these details the system refuses to start the campaign.
+The respective customer is responsible for this content. To report abuse: see document "Report Abuse".

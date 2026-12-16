@@ -1,17 +1,13 @@
 ---
 doc_key: avv
-version: 0.1.0
+version: 1.0.0
 language: de
-status: draft
+status: published
 title: "Auftragsverarbeitungsvertrag (AVV) nach Art. 28 DSGVO – RyhCC Mail"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
-
-> **ENTWURF – rechtlich zu prüfen, nicht in Kraft.**
-> Arbeitsentwurf, keine Rechtsberatung; ersetzt keine anwaltliche Prüfung. Vorlage für die automatische Erzeugung je
-> Organisation (Platzhalter siehe `docs/legal/PLATZHALTER.md`).
 
 **zwischen**
 
@@ -58,8 +54,7 @@ Ausführung bis zur Bestätigung aussetzen.
 ## 4. Vertraulichkeit
 
 Die Auftragsverarbeiterin setzt nur Personen ein, die zur Vertraulichkeit verpflichtet sind oder einer gesetzlichen
-Verschwiegenheitspflicht unterliegen. [OFFEN: schriftliche Vertraulichkeitsverpflichtung der eingesetzten Personen
-nachweisen.]
+Verschwiegenheitspflicht unterliegen.
 
 ## 5. Sicherheit der Verarbeitung
 
@@ -71,17 +66,18 @@ dokumentiert.
 ## 6. Unterauftragsverarbeiter
 
 6.1 Der Verantwortliche erteilt die allgemeine Genehmigung zum Einsatz der in Anlage 3 (`subprocessors`) genannten
-Unterauftragsverarbeiter.
+Unterauftragsverarbeiter. Dies sind derzeit die Hetzner Online GmbH (Hosting, Deutschland), Resend, Inc. (E-Mail-Versand) und –
+nur wenn der Verantwortliche KI-Funktionen selbst einschaltet – OpenAI Ireland Ltd. (KI-Hilfen).
 
-6.2 Über beabsichtigte Änderungen informiert die Auftragsverarbeiterin mindestens {{subprocessor_notice_days}} Tage vorher in
-Textform. Der Verantwortliche kann aus wichtigem datenschutzrechtlichem Grund widersprechen; kommt keine Einigung zustande, kann
-er den betroffenen Dienst bzw. den Vertrag kündigen. [OFFEN: Frist, Vorschlag 30 Tage.]
+6.2 Über beabsichtigte Änderungen informiert die Auftragsverarbeiterin mindestens 30 Tage vorher in Textform. Der
+Verantwortliche kann innerhalb dieser 30 Tage aus wichtigem datenschutzrechtlichem Grund widersprechen; kommt keine Einigung
+zustande, kann er den betroffenen Dienst bzw. den Vertrag kündigen.
 
 6.3 Die Auftragsverarbeiterin verpflichtet Unterauftragsverarbeiter vertraglich auf ein gleichwertiges Schutzniveau (Art. 28
 Abs. 4 DSGVO) und haftet für deren Verschulden.
 
-6.4 Funktionen mit eigenem Unterauftragsverarbeiter, die standardmäßig ausgeschaltet sind (KI), werden erst mit der
-Aktivierung durch den Verantwortlichen genutzt.
+6.4 Funktionen mit eigenem Unterauftragsverarbeiter, die standardmäßig ausgeschaltet sind (KI), werden erst genutzt, wenn der
+Verantwortliche sie selbst einschaltet.
 
 ## 7. Unterstützung bei Betroffenenrechten
 
@@ -94,9 +90,9 @@ Abmeldung und Widerspruch gegen Messung.
 
 ## 8. Meldung von Verletzungen des Schutzes personenbezogener Daten
 
-8.1 Die Auftragsverarbeiterin meldet dem Verantwortlichen eine Verletzung unverzüglich nach Kenntnis, angestrebt innerhalb von
-{{breach_notice_hours}} Stunden, an {{org_security_contact}}. [OFFEN: Frist; Vorschlag 24 Stunden, damit der Verantwortliche die
-72-Stunden-Fristen nach Art. 33 DSGVO und Art. 23 PDPL (Vietnam) einhalten kann.]
+8.1 Die Auftragsverarbeiterin meldet dem Verantwortlichen eine Verletzung unverzüglich, spätestens innerhalb von 24 Stunden nach
+Kenntnis, an {{org_security_contact}}, damit der Verantwortliche die 72-Stunden-Fristen nach Art. 33 DSGVO bzw. Art. 23 PDPL
+(Vietnam) einhalten kann.
 
 8.2 Die Meldung enthält, soweit bekannt, die Angaben nach Art. 33 Abs. 3 DSGVO; fehlende Angaben werden nachgereicht.
 
@@ -107,22 +103,20 @@ Abmeldung und Widerspruch gegen Messung.
 Die Auftragsverarbeiterin unterstützt den Verantwortlichen bei Datenschutz-Folgenabschätzungen, vorherigen Konsultationen und
 – bei vietnamesischen Verantwortlichen – bei der Folgenabschätzung für die Verarbeitung und der Folgenabschätzung für die
 grenzüberschreitende Übermittlung (Ziffer 14) durch Bereitstellung der erforderlichen Informationen (u. a. Anlagen 1–3,
-Datenflussbeschreibung). [OFFEN: Vergütung des Aufwands.]
+Datenflussbeschreibung).
 
 ## 10. Löschung und Rückgabe nach Vertragsende
 
 10.1 Der Verantwortliche kann seine Daten bis zum Vertragsende exportieren.
 
-10.2 Mit Vertragsende wird die Organisation beendet (Versand gesperrt, Sitzungen und Einladungen beendet). Nach
-{{post_contract_deletion_days}} Tagen löscht die Auftragsverarbeiterin die Daten, sofern keine gesetzliche Pflicht zur
-Speicherung besteht. Die Löschung wird dokumentiert. [OFFEN: Frist; das endgültige Löschen ist derzeit ein manueller,
-dokumentierter Betreiberschritt – siehe ARCHITEKTUR-ABGLEICH.]
+10.2 Mit Vertragsende wird die Organisation beendet (Versand gesperrt, Sitzungen und Einladungen beendet). 30 Tage nach
+Vertragsende löscht die Auftragsverarbeiterin die Daten, sofern keine gesetzliche Pflicht zur Speicherung besteht. Die Löschung
+ist ein dokumentierter Arbeitsschritt der Betreiberin.
 
 10.3 Datensicherungen werden nicht gezielt bereinigt, sondern laufen nach ihrer Aufbewahrungszeit ab (täglich 14 Tage, vor
-Updates 30 Tage); bis dahin sind sie gegen Zugriff geschützt.
+Updates 30 Tage); bis dahin sind sie verschlüsselt und gegen Zugriff geschützt.
 
-10.4 Hashwerte der Sperrliste und das Sicherheitsprotokoll können zur Nachweisführung länger aufbewahrt werden. [OFFEN:
-Zulässigkeit und Frist.]
+10.4 Hashwerte der Sperrliste und das Sicherheitsprotokoll können zur Nachweisführung länger aufbewahrt werden.
 
 ## 11. Nachweise und Kontrollen
 
@@ -137,12 +131,12 @@ das Unterauftragsverarbeiter-Verzeichnis und Auszüge des Sicherheitsprotokolls 
 ## 12. Übermittlungen in Drittländer
 
 12.1 Übermittlungen an Unterauftragsverarbeiter außerhalb des EWR erfolgen nur auf Grundlage von Art. 44 ff. DSGVO
-(Angemessenheitsbeschluss einschließlich EU-US Data Privacy Framework, Standardvertragsklauseln nach Durchführungsbeschluss (EU)
-2021/914 oder andere geeignete Garantien). Einzelheiten in Anlage 3.
+(Angemessenheitsbeschluss, Standardvertragsklauseln nach Durchführungsbeschluss (EU) 2021/914 oder andere geeignete
+Garantien). Einzelheiten in Anlage 3.
 
 12.2 Hat der Verantwortliche seinen Sitz in einem Drittland ohne Angemessenheitsbeschluss (z. B. Vietnam), erfolgt die
-Rückübermittlung an ihn auf Grundlage der Standardvertragsklauseln Modul 4 (Auftragsverarbeiter an Verantwortlichen), die als
-Anlage 5 Bestandteil dieses AVV werden. [OFFEN: Erforderlichkeit und Ausgestaltung anwaltlich prüfen.]
+Rückübermittlung an ihn auf Grundlage der Standardvertragsklauseln Modul 4 (Auftragsverarbeiter an Verantwortlichen) nach
+Durchführungsbeschluss (EU) 2021/914, die durch Verweis als Anlage 5 Bestandteil dieses AVV werden.
 
 ## 13. Haftung
 
@@ -159,7 +153,6 @@ nhân“ (Auftragsverarbeiter) im Sinne von Art. 2 PDPL. Die Auftragsverarbeiter
 b) Die Nutzung der außerhalb Vietnams betriebenen Plattform ist eine grenzüberschreitende Übermittlung. Die Erstellung und
 Einreichung der Folgenabschätzung für die grenzüberschreitende Übermittlung bei der zuständigen Behörde des Ministeriums für
 öffentliche Sicherheit (A05) obliegt dem Verantwortlichen; die Auftragsverarbeiterin liefert die nötigen Angaben (Ziffer 9).
-[OFFEN: Rollen- und Pflichtenverteilung anwaltlich nach vietnamesischem Recht prüfen; siehe `docs/legal/VIETNAM-SHESLAYS.md`.]
 
 c) Einwilligungen nach Art. 9 PDPL holt der Verantwortliche ein und weist sie nach; die Plattform speichert Zeitpunkt, Methode,
 Textversion und Nachweis.
@@ -168,28 +161,28 @@ d) Verletzungen meldet die Auftragsverarbeiterin nach Ziffer 8, damit der Verant
 einhalten kann.
 
 e) Die Auftragsverarbeiterin arbeitet, soweit rechtlich zulässig, mit den zuständigen vietnamesischen Behörden zusammen und
-informiert den Verantwortlichen über Anfragen, soweit zulässig. [OFFEN: Konflikt mit EU-Recht bei Behördenanfragen prüfen.]
+informiert den Verantwortlichen über Anfragen, soweit zulässig.
 
 ## 15. Schlussbestimmungen
 
 15.1 Es gilt das Recht des Hauptvertrags; Ziffer 14 und zwingendes Datenschutzrecht bleiben unberührt.
 
-15.2 Änderungen bedürfen der Textform. Die {{governing_language}} Fassung ist maßgeblich. [OFFEN: Rangfolgeklausel der
-Sprachfassungen prüfen.]
+15.2 Änderungen bedürfen der Textform. Maßgeblich ist die deutsche Fassung; die englische und die vietnamesische Fassung sind
+Übersetzungen.
 
 ## Anlage 1 – Beschreibung der Verarbeitung
 
 | Merkmal | Inhalt |
 |---|---|
-| Zwecke | {{processing_purposes}} – Standard: Bereitstellung einer E-Mail- und Kommunikationsplattform: Versand und Empfang von E-Mails, Verwaltung von Kontakten und Einwilligungen, Newsletter/Kampagnen, Automationen, Veranstaltungsmails, Formulare, Präferenzcenter, Statistik, Zusammenarbeit, ggf. Postfächer/Webmail und KI-Hilfen |
-| Betroffene | {{data_subject_categories}} – Standard: Kontakte des Kunden (Kunden, Interessenten, Abonnenten, Geschäftspartner, Gäste), Empfänger und Absender von E-Mails, Benutzer (Mitarbeitende) des Kunden |
-| Datenkategorien | {{data_categories}} – Standard: Stammdaten (Name, E-Mail, Telefon, Sprache, Felder nach Wahl des Kunden), Einwilligungs- und Abmeldedaten (Zeitpunkt, Methode, Textversion, gekürzte IP, Nachweis), Kommunikationsinhalte (Betreff, Text, Anhänge), Versand- und Zustelldaten (Status, Bounces, Beschwerden), Messdaten falls aktiviert (aggregierte Zähler; bei `per_recipient` empfängerbezogene Öffnungen/Klicks ohne IP/User-Agent), Nutzungs- und Protokolldaten der Benutzer |
+| Zwecke | Bereitstellung einer E-Mail- und Kommunikationsplattform: Versand und Empfang von E-Mails, Verwaltung von Kontakten und Einwilligungen, Newsletter/Kampagnen, Automationen, Veranstaltungsmails, Formulare, Präferenzcenter, Statistik, Zusammenarbeit, ggf. Postfächer/Webmail (nach deren Inbetriebnahme) und KI-Hilfen (nur wenn vom Verantwortlichen eingeschaltet) |
+| Betroffene | Kontakte des Kunden (Kunden, Interessenten, Abonnenten, Geschäftspartner, Gäste), Empfänger und Absender von E-Mails, Benutzer (Mitarbeitende) des Kunden |
+| Datenkategorien | Stammdaten (Name, E-Mail, Telefon, Sprache, Felder nach Wahl des Kunden), Einwilligungs- und Abmeldedaten (Zeitpunkt, Methode, Textversion, gekürzte IP, Nachweis), Kommunikationsinhalte (Betreff, Text, Anhänge), Versand- und Zustelldaten (Status, Bounces, Beschwerden), Messdaten falls aktiviert (aggregierte Zähler; bei `per_recipient` empfängerbezogene Öffnungen/Klicks ohne IP/User-Agent), Nutzungs- und Protokolldaten der Benutzer |
 | Besondere Kategorien (Art. 9 DSGVO) | nicht vorgesehen; der Kunde verarbeitet solche Daten nicht ohne gesonderte Vereinbarung |
-| Freigeschaltete Module | {{enabled_modules}} |
-| Messung | {{tracking_mode}} |
-| KI | {{ai_enabled}} (Version KI-Bestätigung: {{ai_dpa_version}}) |
-| Aufbewahrung | Papierkorb {{retention_trash_days}} Tage; Unterhaltungen {{retention_mail_years}} Jahre; Kampagneninhalte {{retention_campaign_years}} Jahre; im Übrigen `retention` |
-| Ort der Verarbeitung | Server ryh-ccmail-01 [ZU BESTÄTIGEN: Anbieter und Standort; Repository deutet auf Hetzner hin] sowie Unterauftragsverarbeiter nach Anlage 3 |
+| Freigeschaltete Module | gemäß Tarif und den in der Plattform dokumentierten Freigaben der Organisation |
+| Messung | standardmäßig ausgeschaltet; Einstellung durch den Verantwortlichen (aus, aggregiert oder empfängerbezogen) |
+| KI | standardmäßig ausgeschaltet; nur wenn der Verantwortliche sie selbst einschaltet und die KI-Zusatzbedingungen bestätigt |
+| Aufbewahrung | Papierkorb 30 Tage (Standard, einstellbar 1–90 Tage); Unterhaltungen und Kampagneninhalte nach der Aufbewahrungsrichtlinie der Organisation; im Übrigen Löschkonzept (`retention`) |
+| Ort der Verarbeitung | Server ryh-ccmail-01 der Hetzner Online GmbH im Rechenzentrum Nürnberg, Deutschland, sowie Unterauftragsverarbeiter nach Anlage 3 |
 
 ## Anlage 2 – Technische und organisatorische Maßnahmen
 
@@ -205,12 +198,15 @@ Dokument `subprocessors` in der bei Vertragsschluss gültigen Version.
 
 ## Anlage 5 – Standardvertragsklauseln (nur bei Verantwortlichen in Drittländern ohne Angemessenheitsbeschluss)
 
-[OFFEN: SCC Modul 4 nach Durchführungsbeschluss (EU) 2021/914 mit ausgefüllten Anhängen beifügen.]
+Es gelten die Standardvertragsklauseln Modul 4 (Übermittlung von Auftragsverarbeitern an Verantwortliche) nach
+Durchführungsbeschluss (EU) 2021/914, die durch Verweis in diesen AVV einbezogen werden. Die Angaben für ihre Anhänge ergeben
+sich aus diesem AVV: Parteien aus dem Vertragseingang, Beschreibung der Übermittlung aus Anlage 1, technische und
+organisatorische Maßnahmen aus Anlage 2.
 
 ## Unterschriften
 
 | Verantwortlicher | Auftragsverarbeiterin |
 |---|---|
 | {{org_name}} | Keyperion Germany GmbH |
-| {{signatory_name}}, {{signatory_role}} | {{operator_signatory_name}}, {{operator_signatory_role}} |
+| {{signatory_name}}, {{signatory_role}} | Lars Kurjo, Geschäftsführer |
 | Ort/Datum: {{contract_place}}, {{contract_date}} | Ort/Datum: {{contract_place}}, {{contract_date}} |

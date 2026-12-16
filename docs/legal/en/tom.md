@@ -1,31 +1,28 @@
 ---
 doc_key: tom
-version: 0.1.0
+version: 1.0.0
 language: en
-status: draft
+status: published
 title: "Technical and Organisational Measures (TOMs) (Art. 32 GDPR) – RyhCC Mail"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
 
-> **DRAFT – subject to legal review, not in force.**
-> English convenience translation of the German reference version (`docs/legal/de/tom.md`). In case of discrepancies the German version prevails [OPEN: precedence clause to be reviewed].
-> Working draft, not legal advice. Annex 2 to the DPA. Only what is evidenced in the repository is described (references in
-> `docs/legal/ARCHITEKTUR-ABGLEICH.md`). Anything not evidenced is marked as [OPEN] or [TO BE CONFIRMED]. There are no
-> certifications.
+This English version is a translation of the German version; in case of discrepancies the German version prevails.
+This document is Annex 2 to the DPA.
 
 ## 1. Scope
 
-The measures apply to the RyhCC Mail platform (API, worker, database, virus scanning, web server) on the server
-ryh-ccmail-01 as well as to its operation by Keyperion Germany GmbH. Sub-processors are subject to their own
+The measures apply to the RyhCC Mail platform (API, worker, database, virus scanning, web server, sign-in service) on a
+server of Hetzner Online GmbH in the Nuremberg data centre (Germany) as well as to its operation by Keyperion Germany GmbH. Sub-processors are subject to their own
 measures (Annex 3).
 
 ## 2. Confidentiality
 
 ### 2.1 Physical access control
-Data centre of the hosting provider. [TO BE CONFIRMED: provider, location and its physical access measures; the repository mentions
-Hetzner backups of the server, but no location.]
+Data centre of the hosting provider Hetzner Online GmbH in Nuremberg, Germany. Physical access control is the responsibility of
+the hosting provider under its own measures.
 
 ### 2.2 System access control
 - Only HTTP/HTTPS (ports 80/443) are publicly reachable; all other services only internally or on 127.0.0.1.
@@ -61,10 +58,10 @@ production data.
 
 - Transport encryption: HTTPS with automatically managed certificates, HSTS (1 year, incl. subdomains); mail server
   and IMAP connections with TLS verification via the private network.
-- Encryption of stored secrets (provider keys, outbox for recall/scheduled sending) with AES-256-GCM,
-  bound to the data record.
+- Encryption of stored secrets (provider keys, access data for migrations and mailboxes, outbox for recall/scheduled
+  sending) with AES-256-GCM, bound to the data record.
 - One-time tokens (invitation, double opt-in, unsubscribe, tracking) stored as HMAC or only as a hash.
-- Log (`ccm.audit`) append-only and secured by a SHA-256 hash chain; retention runs do not modify it.
+- Security log append-only and secured by a SHA-256 hash chain; retention runs do not modify it.
 - Inputs are validated; HTML is sanitised; strict Content Security Policy without external sources; webmail does not load
   external images.
 - Attachments are scanned for viruses (local ClamAV service).
@@ -72,14 +69,12 @@ production data.
 
 ## 4. Availability and resilience
 
-- Daily database backup (03:17 UTC), retention 14 days; backup before every update, 30 days; checksum per file;
-  backup directory readable only by root.
+- Daily encrypted database backup (AES-256 or restic), retention 14 days; backup before every update, 30 days; checksum per
+  file; backup directory readable only by root.
 - Weekly automatic restore test in a disposable database.
-- External, encrypted copy (AES-256, key derivation PBKDF2) **prepared**, but only active if a target is
-  configured. [TO BE CONFIRMED: external backup target active? Recommendation INBETRIEBNAHME E6: Hetzner Storage Box.]
-- Additional backups of the entire server at the hosting provider. [TO BE CONFIRMED: activated, retention.]
+- Backups are currently stored on the same server; an external backup target is not yet in place.
 - Health checks of the services, worker heartbeats, operational events without content.
-- Fallback to the previous state per commit (rollback), additive database migrations, tests before every deployment.
+- Fallback to the previous state per release (rollback), additive database migrations, tests before every deployment.
 - Sending protection: daily, monthly, hourly and warm-up limits, automatic emergency brake in the event of high bounce or
   complaint rates, fair distribution between organisations.
 - No availability figures are guaranteed (see `sla`). For the planned own mail server the target values
@@ -88,10 +83,10 @@ production data.
 ## 5. Procedures for regular review
 
 - Continuous integration on every push (tests with database, Shellcheck, configuration check, secret scanning).
-- Automated tests before every deployment (currently 426 tests, all 527 API operations covered) and contract check.
+- Automated tests before every deployment covering all API operations, and contract check.
 - New migrations are checked in advance against a copy of the live state.
-- Internal security review of the overall state with documented corrections. [OPEN: external penetration test – not
-  carried out.]
+- Internal security review of the overall state with documented corrections. An external penetration test has not been
+  carried out.
 
 ## 6. Privacy-friendly default settings
 
@@ -107,11 +102,10 @@ registrations; retention policy per organisation; legal hold.
 
 - Operator roles (`operator_admin`, `operator_support` and others) with separate privileges; Operator actions logged.
 - Releases relating to individuals (e.g. live sending, marketing) are stored with name and time.
-- [OPEN: document confidentiality undertaking, training, emergency and incident process, permission review in text
-  form.]
 
-## 9. Not guaranteed / open
+## 9. Not in place
 
-- [OPEN: encryption of storage media or of the database at rest – not evidenced in the repository.]
-- [OPEN: location and certifications of the data centre.]
+- Storage media and the database at rest are not additionally encrypted (transport encryption, encrypted secrets and
+  encrypted backups are in place).
+- An external backup target is not yet in place.
 - No certification of the Operator (ISO 27001, SOC 2 or similar).

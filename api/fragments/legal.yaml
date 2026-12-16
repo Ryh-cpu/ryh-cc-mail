@@ -39,6 +39,63 @@ info:
     | `invalid_state` | 409 | Aktion im aktuellen Zustand nicht möglich |
 paths:
   # ======================================================================================== Mandant: Legal Center
+  /api/public/legal:
+    get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
+      security: []
+      tags: [legal-public]
+      summary: Öffentliche Rechtstexte ohne Anmeldung (ab 2.13.0) – aktuell gültige veröffentlichte Fassung je Dokument und Sprache.
+      description: |
+        Öffentlich bestimmt: impressum, datenschutz, agb, subscription_terms, aup, anti_spam, abuse_reporting, security_policy,
+        subprocessors, ai_terms, sla. AVV, TOM, Pilotvereinbarung, Sonderbedingungen und Löschkonzept nur nach Anmeldung
+        (/api/legal/...). Cache-Control public, max-age=300; 120 Aufrufe je Minute und Adressbereich.
+      parameters: [ { $ref: "#/components/parameters/LegalLanguage" } ]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/LegalPublicDocument" } }
+                  next_cursor: { type: "null" }
+        "422": { $ref: "#/components/responses/LegalError" }
+        "429": { $ref: "#/components/responses/LegalError" }
+  /api/public/legal/{doc_key}:
+    get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
+      security: []
+      tags: [legal-public]
+      summary: Öffentlicher Rechtstext mit Inhalt (Markdown). Ohne language die deutsche (maßgebliche) Fassung.
+      parameters:
+        - { name: doc_key, in: path, required: true, schema: { type: string, enum: [impressum, datenschutz, agb, subscription_terms, aup, anti_spam, abuse_reporting, security_policy, subprocessors, ai_terms, sla] } }
+        - { $ref: "#/components/parameters/LegalLanguage" }
+      responses:
+        "200": { content: { application/json: { schema: { allOf: [ { $ref: "#/components/schemas/LegalPublicDocument" }, { type: object, required: [body_markdown], properties: { body_markdown: { type: string } } } ] } } } }
+        "404": { $ref: "#/components/responses/LegalError" }
+        "422": { $ref: "#/components/responses/LegalError" }
+        "429": { $ref: "#/components/responses/LegalError" }
+  /api/public/legal/{doc_key}/pdf:
+    get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
+      security: []
+      tags: [legal-public]
+      summary: Öffentlicher Rechtstext als PDF (SHA-256 im Fuß).
+      parameters:
+        - { name: doc_key, in: path, required: true, schema: { type: string, enum: [impressum, datenschutz, agb, subscription_terms, aup, anti_spam, abuse_reporting, security_policy, subprocessors, ai_terms, sla] } }
+        - { $ref: "#/components/parameters/LegalLanguage" }
+      responses:
+        "200": { $ref: "#/components/responses/LegalPdf" }
+        "404": { $ref: "#/components/responses/LegalError" }
+        "422": { $ref: "#/components/responses/LegalError" }
+        "429": { $ref: "#/components/responses/LegalError" }
   /api/legal/catalog:
     get:
       x-permission: session
@@ -651,7 +708,7 @@ paths:
       tags: [admin-legal]
       summary: Rechtlicher Status einer Organisation (Annahmen, Verträge, Bedingungen, Anfragen, Support-Zugriff, Löschantrag).
       responses:
-        "200": { content: { application/json: { schema: { type: object, required: [org_id, legal], properties: { org_id: { type: string }, legal: { $ref: "#/components/schemas/LegalStatus" } } } } } }
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/LegalAdminOrg" } } } }
   /api/admin/legal/orgs/{org_id}/contract-fields:
     parameters: [ { $ref: "#/components/parameters/LegalOrgId" } ]
     get:
@@ -1067,6 +1124,50 @@ components:
         valid_from: { type: [string, "null"] }
         review_required: { type: boolean }
         body_markdown: { type: string }
+    LegalPublicDocument:
+      type: object
+      required: [doc_key, version, language, title, sha256]
+      properties:
+        doc_key: { type: string }
+        version: { type: string }
+        language: { type: string, enum: [de, en, vi] }
+        title: { type: string }
+        sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        valid_from: { type: [string, "null"], format: date }
+        published_at: { type: [string, "null"], format: date-time }
+    LegalAdminOrg:
+      type: object
+      description: "Rechtsstand einer Organisation für den Betreiber (vollständig typisiert ab 2.13.0)."
+      required: [org_id, legal, acceptances, contracts, terms, dsr, support_content_access, pending_deletion_request]
+      properties:
+        org_id: { type: string }
+        display_name: { type: string }
+        plan_id: { type: string }
+        status: { type: string }
+        sending_mode: { type: string }
+        marketing_enabled: { type: boolean }
+        legal_info_complete: { type: boolean, description: "legal_name, legal_address und legal_email gesetzt" }
+        legal: { $ref: "#/components/schemas/LegalStatus" }
+        acceptances:
+          type: array
+          items:
+            type: object
+            required: [doc_key, version, language, method, accepted_at]
+            properties:
+              doc_key: { type: string }
+              version: { type: string }
+              language: { type: string, enum: [de, en, vi] }
+              method: { type: string }
+              signer_role: { type: [string, "null"] }
+              accepted_at: { type: string, format: date-time }
+        contracts: { type: array, items: { $ref: "#/components/schemas/LegalContract" }, description: "ohne Vertragstext" }
+        terms: { type: array, items: { $ref: "#/components/schemas/LegalTerm" }, description: "ohne body_markdown" }
+        dsr:
+          type: object
+          required: [open, overdue]
+          properties: { open: { type: integer }, overdue: { type: integer } }
+        support_content_access: { type: boolean }
+        pending_deletion_request: { type: boolean }
     LegalStatus:
       type: object
       required: [org_id, ready, items, missing]

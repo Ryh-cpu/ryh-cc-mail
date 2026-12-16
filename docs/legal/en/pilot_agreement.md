@@ -1,18 +1,15 @@
 ---
 doc_key: pilot_agreement
-version: 0.1.0
+version: 1.0.0
 language: en
-status: draft
+status: published
 title: "Pilot Agreement RyhCC Mail"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
 
-> **DRAFT – subject to legal review, not in force.**
-> English convenience translation of the German reference version (`docs/legal/de/pilot_agreement.md`). In case of discrepancies the German version prevails [OPEN: precedence clause to be reviewed].
-> Working draft, not legal advice; does not replace review by a lawyer. Template for the pilot customer SheSlays, usable
-> for further pilot customers. **[DRAFT – term of 90 days subject to confirmation]**
+This English version is a translation of the German version; in case of discrepancies the German version prevails.
 
 **between** {{org_name}} ({{org_legal_form}}), {{org_address}}, {{org_country}}, identifier {{org_register}}, represented by
 {{org_representative}} ("Pilot Customer")
@@ -30,33 +27,32 @@ are given.
 
 ## 2. Term
 
-2.1 The pilot phase begins on {{pilot_start}} and ends on {{pilot_end}} ({{pilot_duration_days}} days). **[DRAFT – term of 90 days subject to confirmation]**
+2.1 The pilot phase begins on {{contract_start}} and ends after 90 days.
 
 2.2 An extension or the transition to a subscription requires an agreement in text form. Absent such an agreement the
 pilot phase ends automatically; no payment obligation arises.
 
 2.3 Either party may end the pilot phase with a notice period of 14 days in text form; the right to terminate without notice for
-good cause remains unaffected. [OPEN: confirm period.]
+good cause remains unaffected.
 
 ## 3. Remuneration
 
-The pilot phase is {{pilot_fee}}. [OPEN: free of charge or individual remuneration; in the case of remuneration the
-subscription terms apply accordingly.] Third-party costs that the Pilot Customer engages itself (e.g. own domain, own
+The pilot phase is free of charge. Third-party costs that the Pilot Customer engages itself (e.g. own domain, own
 email service) are borne by the Pilot Customer.
 
 ## 4. Staged activation
 
 4.1 **Stage 0 – set-up:** organisation created, sending blocked (`locked`). No real contact data.
 
-4.2 **Stage 1 – internal test:** sending only to at most three test recipients named by the Pilot Customer ({{test_recipients}})
-(`internal_only`). Only test data or the Pilot Customer's own data are used. Sending domain: {{sending_domain}}; reply-to address:
-{{reply_to}}.
+4.2 **Stage 1 – internal test:** sending only to at most three test recipients named by the Pilot Customer in text form
+(`internal_only`). Only test data or the Pilot Customer's own data are used. Sending domain and reply-to address are agreed in
+text form.
 
 4.3 **Stage 2 – real data and external sending:** only once all of the following requirements are met:
 1. Data Processing Agreement (`avv`) including annexes signed;
 2. legal notice/sender details of the Pilot Customer (company name, address) stored in the platform;
 3. review under Vietnamese data protection law completed (in particular the impact assessment for cross-border
-   transfer by the Pilot Customer, see `docs/legal/VIETNAM-SHESLAYS.md`);
+   transfer by the Pilot Customer);
 4. contract/DPA with the sending service provider (Resend) and confirmation of the transfer basis;
 5. technical review (delivery, bounce, status display, restore test) passed;
 6. express release by the Operator (Lars Kurjo), which is logged with name and time.
@@ -83,14 +79,13 @@ set-up, support via the platform. No availability commitment (`sla` applies as a
 ## 7. Data at the end of the pilot phase
 
 The Pilot Customer can export its data until the end. If the pilot phase does not transition into a subscription, the
-organisation is terminated and the data are deleted after {{post_contract_deletion_days}} days (DPA Clause 10). Test data can
+organisation is terminated and the data are deleted 30 days after the end of the pilot phase (DPA Clause 10). Test data can
 be deleted immediately on request.
 
 ## 8. Liability
 
 For the free pilot phase the Operator is liable only for intent and gross negligence, in the event of injury to life, body
-or health, under the Product Liability Act and under Art. 82 GDPR. [OPEN: review admissibility of the limitation in B2B and for a
-remunerated pilot phase.]
+or health, under the Product Liability Act and under Art. 82 GDPR.
 
 ## 9. Confidentiality
 
@@ -99,9 +94,8 @@ as a reference only with its consent.
 
 ## 10. Final provisions
 
-The GTC apply additionally. Special terms: {{special_terms_ref}}. The {{governing_language}} version is authoritative
-[OPEN: review precedence clause]; the Vietnamese version is an unreviewed translation. Place of jurisdiction
-{{jurisdiction}} [OPEN].
+The GTC apply additionally. Special terms: {{special_terms_ref}}. The German version is authoritative; the English and
+Vietnamese versions are translations. Place of jurisdiction is Frankfurt am Main.
 
 | Pilot Customer | Operator |
 |---|---|

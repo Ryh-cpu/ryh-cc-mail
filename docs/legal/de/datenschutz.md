@@ -1,22 +1,18 @@
 ---
 doc_key: datenschutz
-version: 0.1.0
+version: 1.0.0
 language: de
-status: draft
+status: published
 title: "Datenschutzhinweise RyhCC Mail (Website und Plattform)"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
-
-> **ENTWURF – rechtlich zu prüfen, nicht in Kraft.**
-> Arbeitsentwurf, keine Rechtsberatung; ersetzt keine anwaltliche Prüfung. Jede technische Aussage ist in
-> `docs/legal/ARCHITEKTUR-ABGLEICH.md` belegt.
 
 ## 1. Verantwortliche
 
 Keyperion Germany GmbH, Große Gallusstraße 14, 60311 Frankfurt am Main, Deutschland; vertreten durch den Geschäftsführer
-Lars Kurjo; Telefon +49 69 94323281; E-Mail support@ryh.de. (Quelle: legal.beryh.com)
+Lars Kurjo; Telefon +49 69 94323281; E-Mail support@ryh.de.
 
 ## 2. Datenschutzbeauftragter
 
@@ -36,7 +32,7 @@ von Empfängern solcher E-Mails richten Sie bitte zuerst an den im Impressum der
 ## 4. Aufruf der Plattform
 
 4.1 Beim Aufruf verarbeitet der Server technisch notwendig Ihre IP-Adresse, um die Verbindung herzustellen. Es werden **keine
-Zugriffsprotokolle** gespeichert (Webserver ohne Zugriffslog, Anwendungsserver mit `--no-access-log`).
+Zugriffsprotokolle** gespeichert (weder Webserver noch Anwendungsserver führen ein Zugriffsprotokoll).
 
 4.2 Wo IP-Adressen gespeichert werden (Sicherheitsprotokoll, Einwilligungsnachweis), nur gekürzt (/24 bei IPv4, /48 bei IPv6).
 
@@ -48,9 +44,10 @@ Es gibt keine Analyse-, Werbe- oder Drittanbieter-Cookies und keine Einbindung f
 
 ## 5. Anmeldung über Ryh Identity
 
-5.1 Die Anmeldung erfolgt über Ryh Identity (https://identity.beryh.com), einen Anmeldedienst der Betreiberin auf Basis von
-Zitadel (OpenID Connect). Die Plattform erhält ein geprüftes ID-Token mit Kennung, E-Mail-Adresse und Bestätigungsstatus; der
-Browser erhält kein Token. Mehr-Faktor-Anmeldung wird von Ryh Identity für alle Kundenorganisationen erzwungen.
+5.1 Die Anmeldung erfolgt über Ryh Identity (https://auth.ccmail.beryh.com), einen eigenen Anmeldedienst der Betreiberin auf Basis
+von Zitadel (OpenID Connect), der auf demselben Server wie die Plattform betrieben wird. Die Plattform erhält ein geprüftes
+ID-Token mit Kennung, E-Mail-Adresse und Bestätigungsstatus; der Browser erhält kein Token. Mehr-Faktor-Anmeldung wird von Ryh
+Identity für alle Kundenorganisationen erzwungen.
 
 5.2 Sitzungen laufen spätestens nach 12 Stunden ab und werden bei Inaktivität nach 2 Stunden entfernt. Anmeldevorgänge werden
 nach Ablauf gelöscht.
@@ -69,7 +66,8 @@ nach Ablauf gelöscht.
 ## 7. Support
 
 Supportanfragen (Betreff, Nachricht, technischer Kontext, keine Dateien) werden zur Bearbeitung gespeichert; Rechtsgrundlage
-Art. 6 Abs. 1 lit. b DSGVO. [OFFEN: Löschfrist für Supportanfragen – im System derzeit keine automatische Löschung.]
+Art. 6 Abs. 1 lit. b DSGVO. Eine automatische Löschung erfolgt nicht; auf Anfrage löschen wir Supportanfragen, soweit keine
+gesetzlichen Aufbewahrungspflichten entgegenstehen.
 
 ## 8. Abrechnung
 
@@ -96,28 +94,38 @@ IP-Adressen und keine User-Agents gespeichert. Unter der Abmeldeseite kann die M
 
 ## 10. KI-Funktionen
 
-Optionale KI-Hilfen sind standardmäßig ausgeschaltet und werden nur auf ausdrückliche Aktion eines Benutzers ausgeführt. Ist KI
-aktiviert, wird der Aufgabentext (nach Schwärzung von E-Mail-Adressen, Telefonnummern, IBAN-ähnlichen Kennungen und langen
-Ziffernfolgen) an Anthropic PBC (USA) übermittelt. Details: KI-Zusatzbedingungen (`ai_terms`).
+Optionale KI-Hilfen sind standardmäßig ausgeschaltet und werden nur genutzt, wenn eine Organisation sie selbst einschaltet;
+derzeit sind sie plattformweit nicht aktiv. Sie werden nur auf ausdrückliche Aktion eines Benutzers ausgeführt. Ist KI
+eingeschaltet, wird der Aufgabentext (nach Schwärzung von E-Mail-Adressen, Telefonnummern, IBAN-ähnlichen Kennungen und langen
+Ziffernfolgen) an die OpenAI Ireland Ltd., Dublin, übermittelt; die Verarbeitung erfolgt auch durch OpenAI, L.L.C., USA.
+Details: KI-Zusatzbedingungen (`ai_terms`).
 
 ## 11. Empfänger und Unterauftragsverarbeiter
 
-Wir setzen Dienstleister für Hosting, E-Mail-Versand und – falls aktiviert – KI ein. Das aktuelle Verzeichnis steht im Dokument
-`subprocessors`. [OFFEN: Hosting-Anbieter und Standort vom Betreiber zu bestätigen.]
+Wir setzen folgende Dienstleister ein: Hetzner Online GmbH, Industriestr. 25, 91710 Gunzenhausen (Hosting im Rechenzentrum
+Nürnberg, Deutschland), Resend, Inc., USA (E-Mail-Versand) und – nur wenn eine Organisation KI selbst einschaltet – OpenAI
+(KI-Hilfen). Ein eigener Mailserver für Postfächer ist noch nicht in Betrieb; vor seiner Inbetriebnahme wird das Verzeichnis als
+neue Version ergänzt. Das aktuelle Verzeichnis steht im Dokument `subprocessors`.
 
 ## 12. Übermittlung in Drittländer
 
-12.1 E-Mail-Versand: Resend (Unternehmenssitz USA; Versanddomain in der EU-Region eingerichtet). [OFFEN: Vertragsgrundlage –
-DPF-Zertifizierung oder Standardvertragsklauseln bestätigen.]
+12.1 Hosting: Die Daten werden in Deutschland gespeichert; eine Übermittlung in Drittländer findet beim Hosting nicht statt.
 
-12.2 KI (nur wenn aktiviert): Anthropic PBC, USA. [OFFEN: DPA und Übermittlungsgrundlage.]
+12.2 E-Mail-Versand: Resend, Inc., USA. Der Versand über Kundendomains erfolgt in der Region EU (Irland); Systemmails
+(Einladungen, Anmeldung) werden über `system.ccmail.beryh.com` in der Region Japan versendet, für die ein
+Angemessenheitsbeschluss der EU-Kommission besteht. Grundlage ist der Auftragsverarbeitungsvertrag von Resend einschließlich der
+EU-Standardvertragsklauseln.
 
-12.3 Für Kunden außerhalb der EU (z. B. Vietnam) werden Daten an den Kunden selbst übermittelt; Grundlage siehe AVV.
+12.3 KI (nur wenn von einer Organisation eingeschaltet): OpenAI Ireland Ltd., Dublin; Verarbeitung auch durch OpenAI, L.L.C.,
+USA. Übermittlungen in die USA erfolgen nur auf Grundlage von Art. 44 ff. DSGVO.
+
+12.4 Für Kunden außerhalb der EU (z. B. Vietnam) werden Daten an den Kunden selbst übermittelt; Grundlage siehe AVV.
 
 ## 13. Speicherdauer
 
 Siehe Löschkonzept (`retention`). Kurzüberblick: Sitzungen höchstens 12 Stunden; Datensicherungen 14 Tage (täglich) bzw.
-30 Tage (vor Updates); Sicherheitsprotokoll derzeit ohne automatische Löschung [OFFEN: Frist festlegen].
+30 Tage (vor Updates); Sicherheitsprotokoll derzeit unbefristet; Supportanfragen bis zur Löschung auf Anfrage; Rechnungen nach
+den gesetzlichen Fristen nach HGB/AO (bis zu 10 Jahre).
 
 ## 14. Ihre Rechte
 
@@ -127,7 +135,8 @@ Zukunft widerrufen.
 
 ## 15. Beschwerderecht
 
-Sie können sich bei einer Datenschutzaufsichtsbehörde beschweren (Art. 77 DSGVO). [OFFEN: federführend zuständige Behörde.]
+Sie können sich bei einer Datenschutzaufsichtsbehörde beschweren (Art. 77 DSGVO). Zuständig für die Betreiberin ist der
+Hessische Beauftragte für Datenschutz und Informationsfreiheit, Gustav-Stresemann-Ring 1, 65189 Wiesbaden.
 
 ## 16. Änderungen
 

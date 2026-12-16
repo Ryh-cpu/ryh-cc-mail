@@ -132,7 +132,7 @@ def invitation_accept(req: Request, token: str):
 # Einstellungen
 # =====================================================================================================
 SETTINGS_COLS = ("org_id, name, display_name, status, sending_mode, marketing_enabled, primary_color, secondary_color, accent_color, default_locale, "
-                 "timezone, footer_text, legal_name, legal_address, legal_email, legal_website, legal_register, legal_phone, plan_id, "
+                 "timezone, footer_text, legal_name, legal_address, legal_email, legal_website, legal_register, legal_phone, country, plan_id, "
                  "(identity_org_id IS NOT NULL) AS identity_linked, (logo_png IS NOT NULL) AS has_logo")
 
 
@@ -196,6 +196,12 @@ def settings_patch(req: Request, raw: bytes = Depends(raw_body)):
         if v and not _PHONE.match(v):
             errs["legal_phone"] = "invalid"
         sets["legal_phone"] = v
+    if "country" in d:                               # ab 2.13.0: Sitzland (ISO 3166-1 alpha-2), z. B. VN
+        v = d["country"]
+        if v is not None and (not isinstance(v, str) or not re.fullmatch(r"[A-Za-z]{2}", v)):
+            errs["country"] = "invalid"
+        else:
+            sets["country"] = v.upper() if v else None
     with _tx(c["org_id"]) as cur:
         if "timezone" in d:
             tz = d["timezone"]

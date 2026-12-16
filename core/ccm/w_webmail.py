@@ -18,7 +18,7 @@ import json
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import db, imapgw
+from . import db, imapgw, webpush
 from . import webmail_mime as M
 from . import webmail_sieve as S
 from .imapgw import GatewayError
@@ -215,6 +215,36 @@ def poll_one(it: dict) -> dict:
         s.close()
 
 
+def _new_in_inbox(before: dict | None, states: dict) -> int:
+    """Neue Nachrichten = Anstieg von UIDNEXT in INBOX bei gleicher UIDVALIDITY. Erster Abgleich (before leer) zählt nicht."""
+    now = next((v for k, v in states.items() if k.upper() == "INBOX"), None)
+    if not before or not now or before["uidnext"] is None or now.get("uidnext") is None:
+        return 0
+    if int(now.get("uidvalidity") or 0) != int(before["uidvalidity"] or 0):
+        return 0
+    return max(0, int(now["uidnext"]) - int(before["uidnext"]))
+
+
+def push_new_mail(mailbox_id, before: dict | None, states: dict) -> int:
+    """Browser-Push an berechtigte Personen (ohne Inhalte). Fehler beim Push beeinflussen den Abgleich nie."""
+    n = _new_in_inbox(before, states)
+    if not n or not webpush.configured():
+        return 0
+    sent = 0
+    try:
+        with db.system() as cur:
+            cur.execute("SELECT * FROM ccm.webmail_push_targets(%s)", (mailbox_id,))
+            subs = cur.fetchall()
+        for s in subs:
+            r = webpush.send(s, {"t": "mail", "n": min(n, 999), "mb": str(mailbox_id)})
+            with db.system() as cur:
+                cur.execute("SELECT ccm.webmail_push_result(%s, %s)", (s["subscription_id"], r))
+            sent += r == "ok"
+    except Exception as e:  # noqa: BLE001
+        log("push_error", id=str(mailbox_id), error=type(e).__name__)
+    return sent
+
+
 def poll_round(force: bool = False) -> int:
     if not imapgw.available() or not _due("poll", 10, force):
         return 0
@@ -230,9 +260,12 @@ def poll_round(force: bool = False) -> int:
         try:
             res = poll_one(it)
             with db.system() as cur:
+                cur.execute("SELECT * FROM ccm.webmail_inbox_state(%s)", (it["mailbox_id"],))
+                before = cur.fetchone()
                 cur.execute("SELECT ccm.webmail_state_update(%s, %s, %s, NULL) AS n",
                             (it["mailbox_id"], json.dumps(res["states"], default=str), res["complete"]))
                 changed += cur.fetchone()["n"] or 0
+            push_new_mail(it["mailbox_id"], before, res["states"])
         except GatewayError as e:
             with db.system() as cur:
                 cur.execute("SELECT ccm.webmail_state_update(%s, NULL, false, %s)", (it["mailbox_id"], e.code))

@@ -24,6 +24,7 @@ import hashlib
 import hmac
 import imaplib
 import ipaddress
+import json
 import os
 import re
 import socket
@@ -674,11 +675,84 @@ class ImapConnection:
             pass
 
 
+# OAuth2 für Google (Gmail/Workspace) und Microsoft (Exchange Online, Outlook.com), ab 2.13.0. Zugangsdaten der eigenen
+# OAuth-Anwendung nur aus der Umgebung (Betreiber, docs/INBETRIEBNAHME.md). Ohne sie: 'oauth_not_configured'.
+OAUTH = {
+    "google": {"auth": "https://accounts.google.com/o/oauth2/v2/auth", "token": "https://oauth2.googleapis.com/token",
+               "scope": "https://mail.google.com/ openid email", "id": "CCM_MIGRATION_GOOGLE_CLIENT_ID",
+               "secret": "CCM_MIGRATION_GOOGLE_CLIENT_SECRET", "extra": {"access_type": "offline", "prompt": "consent"}},
+    "microsoft": {"auth": "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize",
+                  "token": "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token",
+                  "scope": "https://outlook.office.com/IMAP.AccessAsUser.All offline_access openid email",
+                  "id": "CCM_MIGRATION_MS_CLIENT_ID", "secret": "CCM_MIGRATION_MS_CLIENT_SECRET",
+                  "extra": {"prompt": "select_account"}},
+}
+OAUTH_TRANSPORT = None          # Tests: httpx.MockTransport
+
+
 def oauth_configured(source_type: str) -> bool:
-    """Vorbereitet: OAuth2 (Google XOAUTH2, Microsoft XOAUTH2 über Entra ID) ist noch nicht angebunden (kein
-    Autorisierungsablauf, keine Token-Speicherung) → immer False, die API antwortet 'oauth_not_configured'.
-    Siehe docs/MIGRATION.md, Abschnitt OAuth2."""
-    return False
+    o = OAUTH.get(source_type)
+    return bool(o and os.environ.get(o["id"]) and os.environ.get(o["secret"]))
+
+
+def _oauth_url(source_type: str, kind: str) -> str:
+    return OAUTH[source_type][kind].replace("{tenant}", os.environ.get("CCM_MIGRATION_MS_TENANT", "common"))
+
+
+def oauth_authorize_url(source_type: str, state: str, challenge: str, redirect_uri: str, login_hint: str | None) -> str:
+    from urllib.parse import urlencode
+    o = OAUTH[source_type]
+    q = {"client_id": os.environ[o["id"]], "redirect_uri": redirect_uri, "response_type": "code", "scope": o["scope"],
+         "state": state, "code_challenge": challenge, "code_challenge_method": "S256", **o["extra"]}
+    if login_hint:
+        q["login_hint"] = login_hint
+    return f"{_oauth_url(source_type, 'auth')}?{urlencode(q)}"
+
+
+def _oauth_token(source_type: str, data: dict) -> dict:
+    import httpx
+    o = OAUTH[source_type]
+    body = {"client_id": os.environ[o["id"]], "client_secret": os.environ[o["secret"]], **data}
+    try:
+        with httpx.Client(transport=OAUTH_TRANSPORT, timeout=20) as cl:
+            r = cl.post(_oauth_url(source_type, "token"), data=body, headers={"Accept": "application/json"})
+    except httpx.HTTPError:
+        raise MigrationError("oauth_provider_unreachable", retry=True) from None
+    if r.status_code != 200:
+        raise MigrationError("oauth_token_rejected")                    # bewusst ohne Antworttext (kann Hinweise enthalten)
+    try:
+        return r.json()
+    except ValueError:
+        raise MigrationError("oauth_token_rejected") from None
+
+
+def oauth_exchange(source_type: str, code: str, verifier: str, redirect_uri: str) -> tuple[str, str | None]:
+    """Code → (refresh_token, E-Mail aus dem id_token). Das id_token kommt direkt vom Token-Endpunkt (TLS), daher keine
+    Signaturprüfung nötig; es dient nur dem Abgleich mit dem Quellkonto."""
+    import base64
+    d = _oauth_token(source_type, {"grant_type": "authorization_code", "code": code, "code_verifier": verifier,
+                                   "redirect_uri": redirect_uri})
+    rt = d.get("refresh_token")
+    if not isinstance(rt, str) or not rt:
+        raise MigrationError("oauth_no_refresh_token")
+    email = None
+    idt = d.get("id_token")
+    if isinstance(idt, str) and idt.count(".") == 2:
+        try:
+            p = idt.split(".")[1]
+            claims = json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
+            email = claims.get("email") or claims.get("preferred_username")
+        except (ValueError, TypeError):
+            email = None
+    return rt, (email.strip().lower() if isinstance(email, str) else None)
+
+
+def oauth_access_token(source_type: str, refresh_token: str) -> str:
+    d = _oauth_token(source_type, {"grant_type": "refresh_token", "refresh_token": refresh_token})
+    at = d.get("access_token")
+    if not isinstance(at, str) or not at:
+        raise MigrationError("oauth_token_rejected")
+    return at
 
 
 def xoauth2(user: str, token: str) -> bytes:
@@ -711,7 +785,10 @@ def connect_source(project: dict, username: str, secret: str) -> ImapConnection:
             if "STARTTLS" not in imap.capabilities:
                 raise MigrationError("starttls_unavailable")
             imap.starttls(ctx)
-        imap.login(username, secret)
+        if project.get("auth_method") == "oauth2":
+            imap.authenticate("XOAUTH2", lambda _: xoauth2(username, secret))
+        else:
+            imap.login(username, secret)
     except MigrationError:
         _quiet_logout(imap)
         raise

@@ -1761,7 +1761,7 @@ def push_config(req: Request):
     need(c, "webmail.use")
     import os
     key = (os.environ.get("CCM_VAPID_PUBLIC_KEY") or "").strip()
-    return {"enabled": bool(key), "vapid_public_key": key or None, "sending": False}
+    return {"enabled": bool(key), "vapid_public_key": key or None, "sending": bool(key) and os.environ.get("CCM_PUSH_SENDING") == "1"}
 
 
 @router.get(P + "/push/subscriptions")

@@ -1,18 +1,13 @@
 ---
 doc_key: ai_terms
-version: 0.1.0
+version: 1.0.0
 language: de
-status: draft
+status: published
 title: "KI-Zusatzbedingungen und Hinweise zur KI-Datenverarbeitung – RyhCC Mail"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
-
-> **ENTWURF – rechtlich zu prüfen, nicht in Kraft.**
-> Arbeitsentwurf, keine Rechtsberatung; ersetzt keine anwaltliche Prüfung. Dieses Dokument ist als verbindlicher Text zur
-> technischen Bestätigung vorgesehen (`/legal/ai-data-processing`, Version {{ai_dpa_version}}; derzeit im Code
-> `2026-12-ai-1`). Ändert sich der Text, muss die Version im Code erhöht werden, damit Inhaber neu bestätigen.
 
 ## 1. Geltung
 
@@ -20,14 +15,16 @@ Diese Bedingungen ergänzen AGB und AVV, wenn eine Organisation KI-Funktionen vo
 
 ## 2. Aktivierung
 
-KI-Funktionen sind standardmäßig ausgeschaltet. Sie stehen erst zur Verfügung, wenn (1) die Betreiberin sie global aktiviert
-hat, (2) der Tarif sie enthält und (3) der Inhaber der Organisation sie einschaltet und diesen Text in der aktuellen Version
-bestätigt. Gespeichert werden bestätigende Person, Zeitpunkt und Version. Der Inhaber legt fest, welche Funktionen erlaubt sind,
-ob vorhandene Mail-Inhalte verwendet werden dürfen (Standard: nein) und ob Schwärzung aktiv ist (Standard: ja).
+KI-Funktionen sind standardmäßig ausgeschaltet und werden nur genutzt, wenn eine Organisation sie selbst einschaltet. Sie stehen
+erst zur Verfügung, wenn (1) die Betreiberin sie global aktiviert hat, (2) der Tarif sie enthält und (3) der Inhaber der
+Organisation sie einschaltet und diesen Text in der aktuellen Version bestätigt. Gespeichert werden bestätigende Person,
+Zeitpunkt und Version. Der Inhaber legt fest, welche Funktionen erlaubt sind, ob vorhandene Mail-Inhalte verwendet werden dürfen
+(Standard: nein) und ob Schwärzung aktiv ist (Standard: ja). Derzeit sind KI-Funktionen plattformweit nicht aktiv. Ändert sich
+dieser Text, müssen Inhaber die neue Version erneut bestätigen.
 
 ## 3. Funktionen
 
-Schreiben aus Stichpunkten, Verbessern, Betreffvorschläge, Newsletter-Entwurf, Suchhilfe (ohne Mail-Inhalte); Antwortvorschlag,
+Schreiben aus Stichpunkten, Verbessern, Betreffvorschläge, Newsletter-Rohfassung, Suchhilfe (ohne Mail-Inhalte); Antwortvorschlag,
 Zusammenfassung und Übersetzung eingegangener Mails (nur mit Freigabe der Mail-Inhalte).
 
 ## 4. Datenverarbeitung
@@ -35,22 +32,22 @@ Zusammenfassung und Übersetzung eingegangener Mails (nur mit Freigabe der Mail-
 4.1 Jeder Aufruf erfolgt nur auf ausdrückliche Aktion eines angemeldeten Benutzers. Es gibt keine automatische Verarbeitung im
 Hintergrund.
 
-4.2 Übermittelt wird nur der Aufgabentext (Anweisung, Entwurf, ggf. freigegebene Mail-Inhalte). Vor der Übermittlung werden
+4.2 Übermittelt wird nur der Aufgabentext (Anweisung, Rohfassung, ggf. freigegebene Mail-Inhalte). Vor der Übermittlung werden
 E-Mail-Adressen, IBAN-ähnliche Kennungen, Telefonnummern ab 8 Ziffern und Ziffernfolgen ab 6 Stellen durch Platzhalter ersetzt
 und in der Antwort wiederhergestellt. Namen, Anschriften und Freitext werden nicht erkannt; die Schwärzung ist eine
 Minimierung, keine Anonymisierung.
 
 4.3 Es werden keine Benutzer-, Organisations- oder Kontaktkennungen übermittelt.
 
-4.4 Unterauftragsverarbeiter: Anthropic PBC (USA), Messages API. Verarbeitung in den USA. [OFFEN: DPA mit Anthropic,
-Übermittlungsgrundlage (EU-US Data Privacy Framework oder Standardvertragsklauseln), Datenresidenz-Optionen.]
+4.4 Unterauftragsverarbeiter: OpenAI Ireland Ltd., Dublin, Irland; die Verarbeitung erfolgt auch durch OpenAI, L.L.C., USA.
+Übermittlungen in die USA erfolgen nur auf Grundlage von Art. 44 ff. DSGVO.
 
 4.5 Aufbewahrung: RyhCC Mail speichert weder Eingaben noch Ausgaben, auch nicht in Protokollen; gespeichert werden nur Funktion,
 Ergebnis, Tokenzahlen, Modell und Anzahl der Schwärzungen. Beim Anbieter gilt ohne gesonderte Vereinbarung dessen
-Standardaufbewahrung (z. B. zur Missbrauchsüberwachung). [OFFEN: Zero-Data-Retention-Vereinbarung mit Anthropic.]
+Standardaufbewahrung (z. B. zur Missbrauchsüberwachung).
 
 4.6 Kein Training: Nach den kommerziellen Bedingungen des Anbieters werden API-Eingaben und -Ausgaben standardmäßig nicht zum
-Training verwendet. [OFFEN: schriftlich bestätigen lassen.] Die Betreiberin nutzt Kundendaten nicht zum Training.
+Training verwendet. Die Betreiberin nutzt Kundendaten nicht zum Training.
 
 ## 5. Ergebnisse
 
@@ -71,9 +68,7 @@ behandelt; ein vollständiger Schutz ist nicht möglich.
 ## 7. Einordnung nach der KI-Verordnung (EU) 2024/1689
 
 Die Funktionen sind Assistenzfunktionen zur Texterstellung und keine Hochrisiko-Anwendungen. Transparenzpflichten nach Art. 50
-gelten seit 2. August 2026. [OFFEN: Prüfen, ob die Betreiberin als Anbieterin oder Betreiberin im Sinne von Art. 50 gilt,
-ob maschinenlesbare Kennzeichnung KI-erzeugter Texte (Art. 50 Abs. 2) erforderlich ist und welche Änderungen der
-Omnibus-Verordnung (EU) 2026/1744 gelten.]
+gelten seit 2. August 2026.
 
 ## 8. Kontingente und Grenzen
 

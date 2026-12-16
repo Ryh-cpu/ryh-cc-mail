@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
 from . import db
-from .app import Fail, audit, body_json, client_ip, ctx, need, raw_body
+from .app import LIMIT, Fail, audit, body_json, client_ip, ctx, need, raw_body
 from .r_admin import _ip, _op
 from .security import ip_prefix
 
@@ -538,6 +538,52 @@ def legal_document_pdf(req: Request, doc_key: str, language: str = "", version: 
         d = _pick_doc(cur, doc_key, language, version)
     pdf = make_pdf(d["title"], d["body_markdown"], d["sha256"], f"{d['doc_key']} {d['version']} ({d['language']})", False)
     return _pdf_response(pdf, f"{d['doc_key']}-{d['version']}-{d['language']}.pdf")
+
+
+# ---------------------------------------------------------------- Öffentliche Rechtstexte (ab 2.13.0, ohne Anmeldung)
+# Nur diese Dokumente sind öffentlich bestimmt; AVV, TOM, Pilotvereinbarung, Sonderbedingungen und Löschkonzept erhalten
+# Organisationen nach Anmeldung (Vertragsweg). Immer nur veröffentlichte Fassungen (RLS app_published).
+PUBLIC_DOCS = ("impressum", "datenschutz", "agb", "subscription_terms", "aup", "anti_spam", "abuse_reporting",
+               "security_policy", "subprocessors", "ai_terms", "sla")
+
+
+def _public_doc(req: Request, doc_key: str, language: str) -> dict:
+    LIMIT.check(f"public_legal:{ip_prefix(client_ip(req))}", 120, 60)
+    if doc_key not in PUBLIC_DOCS:
+        raise Fail(404, "not_found")
+    with _remap(), db.system() as cur:
+        return _pick_doc(cur, doc_key, language, "")
+
+
+def _public_cache(resp: Response) -> None:
+    resp.headers["Cache-Control"] = "public, max-age=300"
+
+
+@router.get("/api/public/legal")
+def public_legal_list(req: Request, response: Response, language: str = ""):
+    LIMIT.check(f"public_legal:{ip_prefix(client_ip(req))}", 120, 60)
+    lang = _lang(language) if language else None
+    with _remap(), db.system() as cur:
+        docs = [d for d in _current_docs(cur, lang) if d["doc_key"] in PUBLIC_DOCS]
+    _public_cache(response)
+    return {"items": [{k: d[k] for k in ("doc_key", "version", "language", "title", "sha256", "valid_from", "published_at")}
+                      for d in docs], "next_cursor": None}
+
+
+@router.get("/api/public/legal/{doc_key}")
+def public_legal_document(req: Request, response: Response, doc_key: str, language: str = ""):
+    d = _public_doc(req, doc_key, language)
+    _public_cache(response)
+    return {k: d[k] for k in ("doc_key", "version", "language", "title", "sha256", "valid_from", "published_at", "body_markdown")}
+
+
+@router.get("/api/public/legal/{doc_key}/pdf")
+def public_legal_pdf(req: Request, doc_key: str, language: str = ""):
+    d = _public_doc(req, doc_key, language)
+    pdf = make_pdf(d["title"], d["body_markdown"], d["sha256"], f"{d['doc_key']} {d['version']} ({d['language']})", False)
+    r = _pdf_response(pdf, f"{d['doc_key']}-{d['version']}-{d['language']}.pdf")
+    _public_cache(r)
+    return r
 
 
 @router.get("/api/legal/status")

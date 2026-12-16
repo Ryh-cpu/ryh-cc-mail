@@ -1,41 +1,38 @@
 ---
 doc_key: subprocessors
-version: 0.1.0
+version: 1.0.0
 language: de
-status: draft
+status: published
 title: "Unterauftragsverarbeiter – RyhCC Mail"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
-
-> **ENTWURF – rechtlich zu prüfen, nicht in Kraft.**
-> Arbeitsentwurf, keine Rechtsberatung. Anlage 3 zum AVV. Ausführliche Herleitung mit Fundstellen:
-> `docs/legal/UNTERAUFTRAGSVERARBEITER.md`.
 
 ## 1. Erläuterung
 
-Aufgeführt sind Dienstleister, die personenbezogene Daten der Kunden im Auftrag der Keyperion Germany GmbH verarbeiten oder
-verarbeiten können. Status: **aktiv** = wird für Kundendaten genutzt; **bedingt** = nur wenn der Kunde die Funktion aktiviert;
-**vorgesehen** = angebunden bzw. geplant, derzeit nicht aktiv.
+Dieses Verzeichnis ist Anlage 3 zum AVV. Aufgeführt sind Dienstleister, die personenbezogene Daten der Kunden im Auftrag der
+Keyperion Germany GmbH verarbeiten oder verarbeiten können. Status: **aktiv** = wird für Kundendaten genutzt; **bedingt** = nur
+wenn die Organisation die Funktion selbst einschaltet.
 
 ## 2. Verzeichnis
 
 | Nr. | Dienstleister | Zweck | Datenkategorien | Standort | Übermittlungsgrundlage | Status |
 |---|---|---|---|---|---|---|
-| 1 | [ZU BESTÄTIGEN: Hetzner (genaue Firma)] | Hosting des Servers ryh-ccmail-01 (Datenbank, Anwendung, Sicherungen), Server-Sicherungen | alle Kundendaten | [ZU BESTÄTIGEN: Rechenzentrum, EU] | innerhalb EU/EWR [ZU BESTÄTIGEN] | aktiv |
-| 2 | Resend [OFFEN: genaue Firma, vermutlich Resend, Inc., USA] | Versand ausgehender E-Mails, Zustell- und Beschwerdeereignisse (Webhook), optional Abruf eingehender E-Mails | Empfängeradresse, Absender, Betreff, Inhalt, Anhänge, Zustellstatus | Unternehmenssitz USA; Versanddomain in EU-Region eingerichtet | [OFFEN: EU-US DPF-Zertifizierung oder SCC Modul 3 bestätigen; DPA abschließen] | aktiv (derzeit nur Testempfänger) |
-| 3 | Anthropic PBC, USA | KI-Hilfen (Schreiben, Antwortvorschlag, Zusammenfassen, Übersetzen u. a.) auf Benutzeraktion | Aufgabentext, ggf. freigegebene Mail-Inhalte, geschwärzt; keine Kennungen | USA | [OFFEN: DPA, DPF/SCC, Zero Data Retention] | bedingt (Standard aus; global deaktiviert) |
-| 4 | [ZU BESTÄTIGEN: Hetzner Storage Box (genaue Firma)] | externe verschlüsselte Sicherungskopie | verschlüsselte Datenbanksicherung | [ZU BESTÄTIGEN] | innerhalb EU [ZU BESTÄTIGEN] | vorgesehen |
-| 5 | [OFFEN: Anbieter des eigenen Mailservers] | Postfächer, Webmail, IMAP/SMTP (Mailcow) | Postfachinhalte | [OFFEN] | [OFFEN] | vorgesehen (nicht in Betrieb) |
+| 1 | Hetzner Online GmbH, Industriestr. 25, 91710 Gunzenhausen, Deutschland | Hosting des Servers ryh-ccmail-01 (Datenbank, Anwendung, Anmeldedienst Ryh Identity, Datensicherungen) | alle Kundendaten sowie Benutzer- und Anmeldedaten | Rechenzentrum Nürnberg, Deutschland | keine Drittlandübermittlung | aktiv |
+| 2 | Resend, Inc., USA | Versand ausgehender E-Mails, Zustell- und Beschwerdeereignisse (Webhook), optional Abruf eingehender E-Mails | Empfängeradresse, Absender, Betreff, Inhalt, Anhänge, Zustellstatus | Unternehmenssitz USA; Versand über Kundendomains in Region EU (Irland); Systemmails (Einladungen, Anmeldung) über `system.ccmail.beryh.com` in Region Japan | Auftragsverarbeitungsvertrag von Resend einschließlich EU-Standardvertragsklauseln; für Japan Angemessenheitsbeschluss | aktiv |
+| 3 | OpenAI Ireland Ltd., Dublin, Irland; Verarbeitung auch durch OpenAI, L.L.C., USA | KI-Hilfen (Schreiben, Antwortvorschlag, Zusammenfassen, Übersetzen u. a.) auf Benutzeraktion | Aufgabentext, ggf. freigegebene Mail-Inhalte, geschwärzt; keine Kennungen | Irland, USA | Art. 44 ff. DSGVO | bedingt (standardmäßig aus; nur wenn die Organisation KI selbst einschaltet; derzeit plattformweit nicht aktiv) |
+
+Ein eigener Mailserver für Postfächer ist noch nicht in Betrieb. Vor seiner Inbetriebnahme wird dieses Verzeichnis als neue
+Version ergänzt.
 
 ## 3. Keine Unterauftragsverarbeiter (zur Klarstellung)
 
 | Dienst | Begründung |
 |---|---|
-| Ryh Identity (identity.beryh.com) | eigener Anmeldedienst der Betreiberin (Zitadel, Server ryh-identity-01). [ZU BESTÄTIGEN: Hosting-Anbieter dieses Servers – wäre ggf. weiterer Unterauftragsverarbeiter für Benutzerdaten.] |
+| Ryh Identity (auth.ccmail.beryh.com) | eigener Anmeldedienst der Betreiberin (Zitadel), betrieben auf demselben Server wie die Plattform; kein weiterer Unterauftragsverarbeiter |
 | HeyData GmbH | externer Datenschutzbeauftragter, kein Auftragsverarbeiter |
-| Tailscale | privates Verwaltungsnetz (Ende-zu-Ende verschlüsselt); verarbeitet Geräte- und Verbindungsmetadaten, keine Kundendaten im Klartext. [OFFEN: rechtlich einordnen] |
+| Tailscale | privates Verwaltungsnetz (Ende-zu-Ende verschlüsselt); verarbeitet Geräte- und Verbindungsmetadaten, keine Kundendaten im Klartext |
 | Öffentliche DNS-Resolver (1.1.1.1, 9.9.9.9, 8.8.8.8) | Prüfung von DNS-Einträgen der Kundendomains; nur Domainnamen |
 | GitHub, Lovable | Quellcode, Tests mit synthetischen Daten, Oberflächen-Build; keine Kundendaten |
 | ClamAV (lokal) | Virenprüfung auf dem eigenen Server; nur Signatur-Updates aus dem Internet |
@@ -44,4 +41,5 @@ verarbeiten können. Status: **aktiv** = wird für Kundendaten genutzt; **beding
 
 ## 4. Änderungen
 
-Änderungen werden gemäß AVV Ziffer 6 angekündigt. Jede Änderung dieses Verzeichnisses ist eine neue Version.
+Änderungen werden gemäß AVV Ziffer 6 mindestens 30 Tage vorher angekündigt. Jede Änderung dieses Verzeichnisses ist eine neue
+Version.

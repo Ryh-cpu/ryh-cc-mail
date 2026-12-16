@@ -1,19 +1,17 @@
 ---
 doc_key: ai_terms
-version: 0.1.0
+version: 1.0.0
 language: en
-status: draft
+status: published
 title: "AI Supplementary Terms and Information on AI Data Processing – RyhCC Mail"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
 
-> **DRAFT – subject to legal review, not in force.**
-> English convenience translation of the German reference version (`docs/legal/de/ai_terms.md`). In case of discrepancies the German version prevails [OPEN: precedence clause to be reviewed].
-> Working draft, not legal advice; does not replace review by a lawyer. This document is intended as the binding text for
-> technical confirmation (`/legal/ai-data-processing`, version {{ai_dpa_version}}; currently in the code
-> `2026-12-ai-1`). If the text changes, the version in the code must be incremented so that owners confirm again.
+This English version is a translation of the German version; in case of discrepancies the German version prevails.
+This document is the binding text that the owner of an organisation confirms in the platform when switching on AI. If the
+text changes, a new version is published and owners must confirm again.
 
 ## 1. Applicability
 
@@ -21,7 +19,7 @@ These terms supplement the GTC and the DPA when an organisation uses AI function
 
 ## 2. Activation
 
-AI functions are switched off by default. They become available only when (1) the Operator has activated them globally,
+AI functions are switched off by default and are currently not active on the platform. They become available only when (1) the Operator has activated them globally,
 (2) the plan includes them and (3) the owner of the organisation switches them on and confirms this text in the current version.
 The confirming person, time and version are stored. The owner determines which functions are permitted,
 whether existing mail content may be used (default: no) and whether redaction is active (default: yes).
@@ -43,15 +41,15 @@ minimisation, not anonymisation.
 
 4.3 No user, organisation or contact identifiers are transmitted.
 
-4.4 Sub-processor: Anthropic PBC (USA), Messages API. Processing in the USA. [OPEN: DPA with Anthropic,
-transfer basis (EU-US Data Privacy Framework or standard contractual clauses), data residency options.]
+4.4 Sub-processor: OpenAI Ireland Ltd., Dublin, Ireland; processing also by OpenAI, L.L.C., USA. OpenAI is used only if an
+organisation switches on AI itself. Transfers to the USA take place only in accordance with Art. 44 et seq. GDPR.
 
 4.5 Retention: RyhCC Mail stores neither inputs nor outputs, including in logs; only function,
 result, token counts, model and number of redactions are stored. At the provider, absent a separate agreement, its
-standard retention applies (e.g. for abuse monitoring). [OPEN: Zero Data Retention agreement with Anthropic.]
+standard retention applies (e.g. for abuse monitoring).
 
 4.6 No training: According to the provider's commercial terms, API inputs and outputs are not used for
-training by default. [OPEN: obtain written confirmation.] The Operator does not use customer data for training.
+training by default. The Operator does not use customer data for training.
 
 ## 5. Results
 
@@ -72,9 +70,7 @@ complete protection is not possible.
 ## 7. Classification under the EU AI Act (EU) 2024/1689
 
 The functions are assistance functions for text creation and not high-risk applications. Transparency obligations under Art. 50
-apply since 2 August 2026. [OPEN: Review whether the Operator qualifies as provider or deployer within the meaning of Art. 50,
-whether machine-readable marking of AI-generated texts (Art. 50(2)) is required and which amendments of the
-Omnibus Regulation (EU) 2026/1744 apply.]
+apply since 2 August 2026.
 
 ## 8. Quotas and limits
 

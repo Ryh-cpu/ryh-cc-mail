@@ -1,28 +1,24 @@
 ---
 doc_key: special_terms
-version: 0.1.0
+version: 1.0.0
 language: de
-status: draft
+status: published
 title: "Sonderbedingungen der Organisation (Vertragsanhang) – Vorlage"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
-
-> **ENTWURF – rechtlich zu prüfen, nicht in Kraft.**
-> Arbeitsentwurf, keine Rechtsberatung. Vorlage für individuelle Abweichungen je Organisation. Jede ausgefüllte Fassung ist
-> ein eigenes, versioniertes Dokument (`{{special_terms_ref}}`) und wird von beiden Parteien in Textform vereinbart.
 
 ## 1. Parteien und Bezug
 
 Zwischen {{org_name}}, {{org_address}} (Organisation `{{org_id}}`) und der Keyperion Germany GmbH, Große Gallusstraße 14, 60311
 Frankfurt am Main. Diese Sonderbedingungen ergänzen den Vertrag vom {{contract_date}} und den AVV in Version {{avv_version}}.
+Sie sind ein eigenes, versioniertes Dokument ({{special_terms_ref}}) und werden von beiden Parteien in Textform vereinbart.
 
 ## 2. Rangfolge
 
 Diese Sonderbedingungen gehen den AGB, Abonnement- bzw. Pilotbedingungen und der Service-Beschreibung vor. Dem AVV gehen sie nur
 vor, soweit sie eine Regelung des AVV ausdrücklich benennen und die Abweichung zwingendes Datenschutzrecht nicht unterschreitet.
-[OFFEN: Rangfolge prüfen.]
 
 ## 3. Vereinbarte Abweichungen
 
@@ -48,5 +44,5 @@ bestehen.
 
 | {{org_name}} | Keyperion Germany GmbH |
 |---|---|
-| {{signatory_name}}, {{signatory_role}} | {{operator_signatory_name}}, {{operator_signatory_role}} |
+| {{signatory_name}}, {{signatory_role}} | Lars Kurjo, Geschäftsführer |
 | {{contract_place}}, {{contract_date}} | {{contract_place}}, {{contract_date}} |

@@ -1,23 +1,20 @@
 ---
 doc_key: datenschutz
-version: 0.1.0
+version: 1.0.0
 language: en
-status: draft
+status: published
 title: "Privacy Notice RyhCC Mail (Website and Platform)"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
 
-> **DRAFT – subject to legal review, not in force.**
-> English convenience translation of the German reference version (`docs/legal/de/datenschutz.md`). In case of discrepancies the German version prevails [OPEN: precedence clause to be reviewed].
-> Working draft, not legal advice; does not replace review by a lawyer. Every technical statement is substantiated in
-> `docs/legal/ARCHITEKTUR-ABGLEICH.md`.
+This English version is a translation of the German version; in case of discrepancies the German version prevails.
 
 ## 1. Controller
 
 Keyperion Germany GmbH, Große Gallusstraße 14, 60311 Frankfurt am Main, Germany; represented by the managing director
-Lars Kurjo; telephone +49 69 94323281; email support@ryh.de. (Source: legal.beryh.com)
+Lars Kurjo; telephone +49 69 94323281; email support@ryh.de.
 
 ## 2. Data protection officer
 
@@ -49,7 +46,7 @@ There are no analytics, advertising or third-party cookies and no embedding of e
 
 ## 5. Sign-in via Ryh Identity
 
-5.1 Sign-in takes place via Ryh Identity (https://identity.beryh.com), a sign-in service of the Operator based on
+5.1 Sign-in takes place via Ryh Identity (https://auth.ccmail.beryh.com), a sign-in service of the Operator based on
 Zitadel (OpenID Connect). The platform receives a verified ID token with identifier, email address and verification status; the
 browser does not receive a token. Multi-factor authentication is enforced by Ryh Identity for all customer organisations.
 
@@ -70,7 +67,7 @@ after expiry.
 ## 7. Support
 
 Support requests (subject, message, technical context, no files) are stored for processing; legal basis
-Art. 6(1)(b) GDPR. [OPEN: deletion period for support requests – currently no automatic deletion in the system.]
+Art. 6(1)(b) GDPR. Support requests are not deleted automatically; they are deleted on request.
 
 ## 8. Invoicing
 
@@ -97,28 +94,35 @@ IP addresses and no user agents are stored. Tracking can be ended via the unsubs
 
 ## 10. AI functions
 
-Optional AI assistance is switched off by default and is executed only upon an explicit action by a user. If AI is
-activated, the task text (after redaction of email addresses, telephone numbers, IBAN-like identifiers and long
-digit sequences) is transmitted to Anthropic PBC (USA). Details: AI supplementary terms (`ai_terms`).
+Optional AI assistance is switched off by default, is currently not active on the platform and is executed only upon an explicit
+action by a user. Only if an organisation switches on AI itself is the task text (after redaction of email addresses, telephone
+numbers, IBAN-like identifiers and long digit sequences) transmitted to OpenAI Ireland Ltd., Dublin; processing also takes place
+by OpenAI, L.L.C., USA. Details: AI supplementary terms (`ai_terms`).
 
 ## 11. Recipients and sub-processors
 
 We use service providers for hosting, email sending and – if activated – AI. The current list is set out in the document
-`subprocessors`. [OPEN: hosting provider and location to be confirmed by the Operator.]
+`subprocessors`. Hosting: Hetzner Online GmbH, Industriestr. 25, 91710 Gunzenhausen, Germany; data centre Nuremberg,
+Germany; no transfer to third countries.
 
 ## 12. Transfers to third countries
 
-12.1 Email sending: Resend (registered office USA; sending domain set up in the EU region). [OPEN: contractual basis –
-confirm DPF certification or standard contractual clauses.]
+12.1 Hosting: Data is stored in Germany; hosting does not involve any transfer to third countries.
 
-12.2 AI (only if activated): Anthropic PBC, USA. [OPEN: DPA and transfer basis.]
+12.2 Email sending: Resend, Inc., USA. Sending for customer domains takes place in the EU region (Ireland); system emails
+(invitations, sign-in) are sent via the region Japan, for which an adequacy decision of the European Commission exists. Basis:
+data processing agreement of Resend including the EU Standard Contractual Clauses.
 
-12.3 For customers outside the EU (e.g. Vietnam), data is transferred to the customer itself; for the basis see the DPA.
+12.3 AI (only if an organisation switches on AI itself): OpenAI Ireland Ltd., Dublin; processing also by OpenAI, L.L.C., USA.
+Transfers to the USA take place only in accordance with Art. 44 et seq. GDPR.
+
+12.4 For customers outside the EU (e.g. Vietnam), data is transferred to the customer itself; for the basis see the DPA.
 
 ## 13. Storage period
 
 See the deletion concept (`retention`). Brief overview: sessions at most 12 hours; backups 14 days (daily) or
-30 days (before updates); security log currently without automatic deletion [OPEN: define period].
+30 days (before updates); security log currently without automatic deletion; support requests no automatic deletion,
+deletion on request; invoices according to the statutory periods under HGB/AO (up to 10 years).
 
 ## 14. Your rights
 
@@ -128,7 +132,9 @@ future.
 
 ## 15. Right to lodge a complaint
 
-You may lodge a complaint with a data protection supervisory authority (Art. 77 GDPR). [OPEN: lead competent authority.]
+You may lodge a complaint with a data protection supervisory authority (Art. 77 GDPR). The supervisory authority competent for the Operator is: Der Hessische Beauftragte für Datenschutz und
+Informationsfreiheit (Hessian Commissioner for Data Protection and Freedom of Information), Gustav-Stresemann-Ring 1, 65189
+Wiesbaden, Germany.
 
 ## 16. Changes
 

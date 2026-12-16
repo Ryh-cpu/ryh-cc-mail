@@ -1,17 +1,15 @@
 ---
 doc_key: abuse_reporting
-version: 0.1.0
+version: 1.0.0
 language: en
-status: draft
+status: published
 title: "Report Abuse – RyhCC Mail"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
 
-> **DRAFT – subject to legal review, not in force.**
-> English convenience translation of the German reference version (`docs/legal/de/abuse_reporting.md`). In case of discrepancies the German version prevails [OPEN: precedence clause to be reviewed].
-> Working draft, not legal advice; does not replace review by a lawyer.
+This English version is a translation of the German version; in case of discrepancies the German version prevails.
 
 ## 1. What this page applies to
 
@@ -26,15 +24,14 @@ sending service provider and automatically blocks the address for the sending or
 
 ## 3. Reporting channel
 
-[OPEN: define abuse address (e.g. dedicated address for RyhCC Mail); no abuse address is currently published. Until then:
-support@ryh.de.]
+Please send abuse reports to support@keyperion.de with the subject "Abuse".
 
 Please provide: complete email with headers (as attachment or source text), time, type of abuse, where applicable affected
 address. Do not forward malware unencrypted.
 
 ## 4. Handling
 
-1. Acknowledgement of receipt and initial assessment, targeted within 2 business days (not guaranteed). [OPEN: target value.]
+1. Acknowledgement of receipt and initial assessment, targeted within 2 business days (targeted, not guaranteed).
 2. Attribution to the sending organisation on the basis of the sending data.
 3. Measures depending on severity: notice to the customer, pause of the organisation's sending, blocking of content, termination.
 4. The customer is given the opportunity to comment, insofar as this does not jeopardise the defence against abuse.
@@ -47,6 +44,4 @@ and warm-up limits; virus scanning of attachments.
 
 ## 6. Authorities
 
-Reports from authorities are handled with priority. [OPEN: review reporting channels under Vietnamese law (Decree 91/2020) and DSA
-classification; RyhCC Mail is not a hosting service for public content in the sense of a platform, but does publish
-archive and form pages of customers.]
+Reports from authorities are handled with priority.

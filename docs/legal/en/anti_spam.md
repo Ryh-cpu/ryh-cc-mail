@@ -1,18 +1,15 @@
 ---
 doc_key: anti_spam
-version: 0.1.0
+version: 1.0.0
 language: en
-status: draft
+status: published
 title: "Anti-Spam Policy – RyhCC Mail"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
 
-> **DRAFT – subject to legal review, not in force.**
-> English convenience translation of the German reference version (`docs/legal/de/anti_spam.md`). In case of discrepancies the German version prevails [OPEN: precedence clause to be reviewed].
-> Working draft, not legal advice; does not replace review by a lawyer. Country notes are summaries, not a
-> complete account (sources in `docs/legal/QUELLEN.md`).
+This English version is a translation of the German version; in case of discrepancies the German version prevails.
 
 ## 1. Principle
 
@@ -60,12 +57,9 @@ bounces and complaints block the address; they cannot be unblocked.
 |---|---|---|
 | Germany – § 7 UWG | prior express consent, also B2B; exception for existing customers only if all requirements of § 7(3) UWG are met (notice at collection and in every email) | consent mandatory; an existing-customer exception is technically **not** provided |
 | EU – GDPR / TDDDG § 25 | legal basis; consent for access to terminal equipment (e.g. tracking pixels) | tracking off by default; recipient-level only with consent |
-| Vietnam – Decree 91/2020/ND-CP; PDPL Art. 28 | prior consent; label "[QC]" or "[AD]" at the beginning of the subject; at most 3 advertising emails per recipient and 24 hours, unless otherwise agreed; sender details (name, telephone, email, address, website) before the unsubscribe section; evidence for at least 1 year | [OPEN: subject labelling, frequency limit and telephone/website in the sender block are technically missing – see MARKETING-PRUEFUNG] |
+| Vietnam – Decree 91/2020/ND-CP; PDPL Art. 28 | prior consent; label "[QC]" or "[AD]" at the beginning of the subject; at most 3 advertising emails per recipient and 24 hours, unless otherwise agreed; sender details (name, telephone, email, address, website) before the unsubscribe section; evidence for at least 1 year | consent mandatory, immediate unsubscribe; subject labelling, the frequency limit and telephone/website in the sender block are not technically enforced and must be ensured by the customer |
 | USA – CAN-SPAM | no misleading headers/subjects, identification as advertising, postal address, implement unsubscribe within 10 business days and keep it functional for 30 days | legal notice with address, immediate unsubscribe |
 | Canada – CASL | express or (time-limited) implied consent, identification, unsubscribe within 10 business days | consent mandatory, immediate unsubscribe |
-
-[OPEN: The information on Vietnam is based on secondary sources and an unofficial translation; a successor to Decree
-91/2020 exists in draft form.]
 
 ## 7. Responsibility
 

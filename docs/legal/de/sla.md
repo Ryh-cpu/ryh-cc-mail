@@ -1,58 +1,59 @@
 ---
 doc_key: sla
-version: 0.1.0
+version: 1.0.0
 language: de
-status: draft
+status: published
 title: "Service-Beschreibung und Zielwerte – RyhCC Mail"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
 
-> **ENTWURF – rechtlich zu prüfen, nicht in Kraft.**
-> Arbeitsentwurf, keine Rechtsberatung. **Alle Zielwerte sind angestrebt und nicht zugesichert.** Eine garantierte
-> Verfügbarkeit wird erst vereinbart, wenn sie durch Messung belegt ist.
+**Alle Zielwerte sind angestrebt und nicht zugesichert.** Eine garantierte Verfügbarkeit wird erst vereinbart, wenn sie durch
+Messung belegt ist.
 
 ## 1. Leistungsumfang
 
 Bereitstellung der Plattform RyhCC Mail unter https://ccmail.beryh.com (Oberfläche, API, Hintergrundverarbeitung,
-öffentliche Seiten für Abmeldung, Einwilligung, Formulare, Präferenzcenter, Archiv) für {{org_name}} im Tarif {{plan_name}}.
+öffentliche Seiten für Abmeldung, Einwilligung, Formulare, Präferenzcenter, Archiv) für die Organisation des Kunden im
+vereinbarten Tarif.
 
 ## 2. Betriebsumgebung
 
-Ein Server (ryh-ccmail-01) mit Datenbank, Anwendung und Worker; E-Mail-Versand über Resend; Anmeldung über Ryh Identity. Die
-Plattform ist derzeit nicht redundant über mehrere Standorte ausgelegt. [ZU BESTÄTIGEN: Hosting-Anbieter und Standort.]
+Ein Server (ryh-ccmail-01) der Hetzner Online GmbH im Rechenzentrum Nürnberg, Deutschland, mit Datenbank, Anwendung, Worker und
+dem Anmeldedienst Ryh Identity; E-Mail-Versand über Resend. Die Plattform ist derzeit nicht redundant über mehrere Standorte
+ausgelegt.
 
 ## 3. Verfügbarkeit
 
-3.1 Verfügbarkeitsziel: [OFFEN: kein Wert, bis Messdaten vorliegen. Vorschlag nach drei Monaten Messung.]
+3.1 Verfügbarkeitsziel: Es wird keine Verfügbarkeit zugesichert; ein Prozentwert ist nicht festgelegt.
 
-3.2 Abhängigkeiten außerhalb des Einflusses der Betreiberin (Versanddienstleister, Anmeldedienst bei Ausfall des Servers
-ryh-identity-01, Internet, Empfänger-Mailserver) sind nicht Teil des Ziels.
+3.2 Abhängigkeiten außerhalb des Einflusses der Betreiberin (Versanddienstleister, Internet, Empfänger-Mailserver) sind nicht
+Teil des Ziels.
 
 ## 4. Wartung
 
 Updates werden nach automatisierten Tests eingespielt; vor jeder Datenbankänderung wird gesichert. Angestrebt sind kurze
-Unterbrechungen außerhalb der Hauptgeschäftszeit des Kunden ({{support_hours}}); Zeitzone der Organisation (Standard
+Unterbrechungen außerhalb der üblichen Geschäftszeiten des Kunden; maßgeblich ist die Zeitzone der Organisation (Standard
 Asia/Ho_Chi_Minh). Geplante längere Wartungen werden als Systemmeldung angekündigt.
 
 ## 5. Datensicherung und Wiederherstellung
 
 | Kennzahl | Zielwert (angestrebt) | Grundlage |
 |---|---|---|
-| Sicherungsintervall Datenbank | täglich (03:17 UTC) und vor jedem Update | Sicherungsskript |
+| Sicherungsintervall Datenbank | täglich (03:17 UTC) und vor jedem Update | automatische, verschlüsselte Sicherung |
 | Datenverlust im Störfall (RPO) | bis zu 24 Stunden | tägliche Sicherung |
-| Wiederherstellungszeit (RTO) | [OFFEN] | wöchentlicher Wiederherstellungstest belegt Machbarkeit, nicht Dauer |
-| Aufbewahrung der Sicherungen | 14 Tage (täglich), 30 Tage (vor Updates) | Sicherungsskript |
+| Wiederherstellungszeit (RTO) | kein Zielwert festgelegt | wöchentlicher Wiederherstellungstest belegt Machbarkeit, nicht Dauer |
+| Aufbewahrung der Sicherungen | 14 Tage (täglich), 30 Tage (vor Updates) | Speicherort derzeit derselbe Server; ein externes Sicherungsziel ist noch nicht aktiv |
 
 ## 6. Support
 
 | Thema | Zielwert (angestrebt) |
 |---|---|
-| Kanal | Supportfunktion in der Plattform; E-Mail support@ryh.de ({{support_channel}}) |
-| Supportzeiten | {{support_hours}} [OFFEN] |
-| Erste Reaktion bei Störung des Versands | [OFFEN: Vorschlag 1 Werktag] |
-| Erste Reaktion bei sonstigen Anfragen | [OFFEN: Vorschlag 3 Werktage] |
+| Kanal | Supportfunktion in der Plattform; E-Mail support@ryh.de; Telefon +49 69 94323281; Hilfe-Center https://help.ryh.de |
+| Supportzeiten | Werktage; feste Supportzeiten werden nicht zugesichert |
+| Eingangsbestätigung einer Supportanfrage | 1 Werktag |
+| Lösungsziel | 3 Werktage |
 
 ## 7. Störungskommunikation
 

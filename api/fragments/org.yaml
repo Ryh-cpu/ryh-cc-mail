@@ -504,6 +504,7 @@ components:
         legal_website: { type: [string, "null"] }
         legal_register: { type: [string, "null"] }
         legal_phone: { type: [string, "null"], description: "Telefon für Absenderangaben (Strang Härtung; Pflicht für Marketing bei country VN)" }
+        country: { type: [string, "null"], pattern: "^[A-Z]{2}$", description: "Sitzland ISO 3166-1 alpha-2 (ab 2.13.0)" }
         plan_id: { type: string }
         identity_linked: { type: boolean, description: "Organisation ist einer Ryh-Identity-Organisation zugeordnet" }
         logo_url: { type: [string, "null"] }
@@ -524,6 +525,7 @@ components:
         legal_website: { type: [string, "null"], pattern: "^(https://.*)?$", maxLength: 200, description: "https-URL; leerer Text oder null entfernt den Wert" }
         legal_register: { type: [string, "null"], maxLength: 200, description: "Register/Steuernummer, einzeilig" }
         legal_phone: { type: [string, "null"], maxLength: 40, pattern: "^(\\+?[0-9][0-9 ()./-]{4,38}[0-9])?$", description: "Telefon (Ziffern, Leerzeichen, + ( ) . / -); leer oder null entfernt den Wert. Pflicht vor Marketingversand für Organisationen mit country VN (Dekret 91/2020 Art. 19), erscheint dann im Footer vor dem Abmeldelink" }
+        country: { type: [string, "null"], pattern: "^[A-Za-z]{2}$", description: "Sitzland ISO 3166-1 alpha-2 (Groß-/Kleinschreibung egal, gespeichert groß); null entfernt. Bei VN ist legal_phone vor Marketingversand Pflicht (ab 2.13.0)" }
     OrgQuota:
       type: object
       properties:

@@ -6,6 +6,17 @@ Brechende Änderungen nur nach Abstimmung mit der Oberfläche (Lovable) und nur 
 
     - BREAKING (abgestimmt): `<kennung>` – Begründung, mit wem/wann abgestimmt
 
+## 2.13.0 – 2026-12-16 (Inbetriebnahme: Rechtstexte öffentlich, OAuth-Umzug, Push, Land → MINOR)
+- Öffentliche Rechtstexte ohne Anmeldung: `GET /api/public/legal`, `/api/public/legal/{doc_key}`, `…/pdf` (nur gültige
+  Fassungen öffentlicher Dokumente; AVV, TOM, Pilotvereinbarung, Sonderbedingungen, Aufbewahrung nur mit Sitzung).
+- Umzug mit OAuth2 (Google, Microsoft): `POST /api/migration/jobs/{job_id}/oauth/start` liefert `authorize_url`;
+  `GET /api/migration/oauth/callback` (öffentlich) leitet auf `/migration?job=…&oauth=connected|denied|expired|account_mismatch|failed`.
+- Organisationseinstellungen: `country` (ISO 3166-1 alpha-2).
+- Betreiber: typisierte Supportliste (`AdminSupportTicketSummary`, `AdminSupportTicket`) und Rechtsstand einer Organisation
+  (`LegalAdminOrg`).
+- `POST /api/signup/verify`: Link-Format `{PUBLIC_URL}/signup/verify#<token>` dokumentiert.
+- Web-Push: `sending = true`, sobald der Betreiber Push eingeschaltet hat (Inhalt ohne Mailinhalt: `{t, n, mb}`).
+
 ## 2.12.0 – 2026-12-16 (KI über OpenAI → MINOR)
 - KI-Anbieter `openai` (Standard für neue Organisationen); Modelle je Anbieter in `models` der KI-Einstellungen
   (Betreiber pflegt sie), `model` ist dafür kein fester Aufzählungstyp mehr. Bestätigung der Auftragsverarbeitung je Anbieter

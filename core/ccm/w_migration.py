@@ -72,6 +72,8 @@ def _credentials(job: dict) -> tuple[str, str]:
         raise
     except Exception:  # noqa: BLE001 – falscher Schlüssel/manipuliert: nie Details
         raise MigrationError("credentials_unreadable") from None
+    if d.get("rt"):                                   # OAuth2 (ab 2.13.0): kurzlebiges Zugriffstoken je Verbindung
+        return d.get("u") or job["source_username"], M.oauth_access_token(job["source_type"], d["rt"])
     return d.get("u") or job["source_username"], d.get("p") or ""
 
 

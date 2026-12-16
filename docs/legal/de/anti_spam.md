@@ -1,17 +1,13 @@
 ---
 doc_key: anti_spam
-version: 0.1.0
+version: 1.0.0
 language: de
-status: draft
+status: published
 title: "Anti-Spam-Richtlinie – RyhCC Mail"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
-
-> **ENTWURF – rechtlich zu prüfen, nicht in Kraft.**
-> Arbeitsentwurf, keine Rechtsberatung; ersetzt keine anwaltliche Prüfung. Länderhinweise sind Kurzfassungen, keine
-> vollständige Darstellung (Quellen in `docs/legal/QUELLEN.md`).
 
 ## 1. Grundsatz
 
@@ -55,16 +51,15 @@ Bounces und Beschwerden sperren die Adresse; sie können nicht entsperrt werden.
 
 ## 6. Länderhinweise (Kurzfassung)
 
+Die Länderhinweise sind Kurzfassungen und keine vollständige Darstellung der jeweiligen Rechtslage.
+
 | Recht | Kernpflichten | Umsetzung in der Plattform |
 |---|---|---|
 | Deutschland – § 7 UWG | vorherige ausdrückliche Einwilligung, auch B2B; Ausnahme für Bestandskunden nur unter allen Voraussetzungen des § 7 Abs. 3 UWG (Hinweis bei Erhebung und in jeder Mail) | Einwilligung Pflicht; eine Bestandskunden-Ausnahme ist technisch **nicht** vorgesehen |
 | EU – DSGVO / TDDDG § 25 | Rechtsgrundlage; Einwilligung für Zugriffe auf Endgeräte (z. B. Zählpixel) | Messung standardmäßig aus; empfängerbezogen nur mit Einwilligung |
-| Vietnam – Dekret 91/2020/ND-CP; PDPL Art. 28 | vorherige Zustimmung; Kennzeichnung „[QC]“ oder „[AD]“ zu Beginn des Betreffs; höchstens 3 Werbe-E-Mails je Empfänger und 24 Stunden, soweit nicht anders vereinbart; Absenderangaben (Name, Telefon, E-Mail, Anschrift, Website) vor dem Abmeldebereich; Nachweise mindestens 1 Jahr | [OFFEN: Kennzeichnung im Betreff, Frequenzgrenze und Telefon/Website im Absenderblock fehlen technisch – siehe MARKETING-PRUEFUNG] |
+| Vietnam – Dekret 91/2020/ND-CP; PDPL Art. 28 | vorherige Zustimmung; Kennzeichnung „[QC]“ oder „[AD]“ zu Beginn des Betreffs; höchstens 3 Werbe-E-Mails je Empfänger und 24 Stunden, soweit nicht anders vereinbart; Absenderangaben (Name, Telefon, E-Mail, Anschrift, Website) vor dem Abmeldebereich; Nachweise mindestens 1 Jahr | Kennzeichnung im Betreff, Frequenzgrenze sowie Telefon und Website im Absenderblock werden technisch nicht erzwungen; der Kunde stellt sie selbst sicher |
 | USA – CAN-SPAM | keine irreführenden Kopfzeilen/Betreffs, Kennzeichnung als Werbung, Postanschrift, Abmeldung binnen 10 Werktagen umsetzen und 30 Tage funktionsfähig halten | Impressum mit Anschrift, sofortige Abmeldung |
 | Kanada – CASL | ausdrückliche oder (befristet) stillschweigende Einwilligung, Identifikation, Abmeldung binnen 10 Werktagen | Einwilligung Pflicht, sofortige Abmeldung |
-
-[OFFEN: Die Angaben zu Vietnam beruhen auf Sekundärquellen und einer nicht amtlichen Übersetzung; ein Nachfolger von Dekret
-91/2020 liegt im Entwurf vor.]
 
 ## 7. Verantwortung
 

@@ -1,27 +1,25 @@
 ---
 doc_key: subscription_terms
-version: 0.1.0
+version: 1.0.0
 language: en
-status: draft
+status: published
 title: "Subscription and Plan Terms – RyhCC Mail"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
 
-> **DRAFT – subject to legal review, not in force.**
-> English convenience translation of the German reference version (`docs/legal/de/subscription_terms.md`). In case of discrepancies the German version prevails [OPEN: precedence clause to be reviewed].
-> Working draft, not legal advice; does not replace review by a lawyer. This document does not contain prices.
+This English version is a translation of the German version; in case of discrepancies the German version prevails.
+This document does not contain prices.
 
 ## 1. Applicability
 
-These terms govern plan, limits, remuneration and term for {{org_name}} (organisation `{{org_id}}`). They supplement the
-GTC.
+These terms govern plan, limits, remuneration and term for the customer's organisation. They supplement the GTC.
 
 ## 2. Plan and limits
 
-2.1 Booked plan: {{plan_name}}. Limits: {{plan_limits}} (members, contacts, storage, emails per month, where applicable
-AI token quota).
+2.1 The plan booked by the customer and its limits (members, contacts, storage, emails per month, where applicable
+AI token quota) are shown in the platform and in the order.
 
 2.2 If the organisation reaches a limit, further operations of the affected type are rejected (e.g. invitation, creating a
 contact, uploading an attachment, sending). There is no automatic additional charge.
@@ -37,30 +35,28 @@ limits.
 
 ## 4. Remuneration and invoicing
 
-4.1 Remuneration: {{fee_amount}} {{currency}} per {{billing_interval}}, plus statutory VAT, where applicable.
+4.1 Remuneration: as agreed in the order or in the special terms, plus statutory VAT, where applicable.
 
-4.2 Invoicing in advance for the respective period; payment term {{payment_terms_days}} days. Invoices are provided in the
-platform (retrieval via time-limited links). [OPEN: invoicing via RyhPay – connection prepared, not yet
-active.]
+4.2 Invoicing in advance for the respective billing period; the payment term is set out in the order. Invoices are provided in the
+platform (retrieval via time-limited links).
 
 4.3 Usage-related figures (e.g. emails sent per month) are recorded monthly.
 
-4.4 VAT for customers outside Germany (e.g. Vietnam): [OPEN: have the tax treatment, reverse charge or
-Vietnamese withholding tax on foreign services, reviewed.]
+4.4 Taxes for customers outside Germany (e.g. Vietnam) are treated in accordance with the applicable statutory provisions.
 
 ## 5. Payment default
 
-In the event of payment default of more than {{payment_terms_days}} days after a reminder, the Operator may suspend sending; access
+In the event of payment default after expiry of the payment term and a reminder, the Operator may suspend sending; access
 to data and its export remain possible.
 
 ## 6. Term and termination
 
-6.1 Minimum term {{term_months}} months from {{contract_start}}; thereafter renewal by one {{billing_interval}} at a time, unless
-terminated with a notice period of {{notice_period_days}} days.
+6.1 The minimum term and the notice period are set out in the order; after expiry of the minimum term the contract is renewed by
+one billing period at a time, unless terminated with the agreed notice period.
 
 6.2 Terminations in text form. The owner may additionally request the termination of the organisation in the platform.
 
 ## 7. Price changes
 
-Price changes are announced in text form at least {{notice_period_days}} days in advance; the customer may terminate as of the
+Price changes are announced in text form at least with the agreed notice period in advance; the customer may terminate as of the
 date of the change.

@@ -1,16 +1,13 @@
 ---
 doc_key: abuse_reporting
-version: 0.1.0
+version: 1.0.0
 language: de
-status: draft
+status: published
 title: "Missbrauch melden – RyhCC Mail"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
-
-> **ENTWURF – rechtlich zu prüfen, nicht in Kraft.**
-> Arbeitsentwurf, keine Rechtsberatung; ersetzt keine anwaltliche Prüfung.
 
 ## 1. Wofür diese Seite gilt
 
@@ -25,15 +22,14 @@ Versanddienstleister übermittelt und sperrt die Adresse automatisch für die ve
 
 ## 3. Meldeweg
 
-[OFFEN: Abuse-Adresse festlegen (z. B. eigene Adresse für RyhCC Mail); derzeit ist keine Abuse-Adresse veröffentlicht. Bis dahin:
-support@ryh.de.]
+Bitte senden Sie Meldungen an support@keyperion.de mit dem Betreff „Abuse“.
 
 Bitte angeben: vollständige E-Mail mit Kopfzeilen (als Anhang oder Quelltext), Zeitpunkt, Art des Missbrauchs, ggf. betroffene
 Adresse. Senden Sie keine Schadsoftware unverschlüsselt weiter.
 
 ## 4. Bearbeitung
 
-1. Eingangsbestätigung und Erstbewertung, angestrebt innerhalb von 2 Werktagen (nicht zugesichert). [OFFEN: Zielwert.]
+1. Eingangsbestätigung und Erstbewertung, angestrebt innerhalb von 2 Werktagen (nicht zugesichert).
 2. Zuordnung zur versendenden Organisation anhand der Versanddaten.
 3. Maßnahmen je nach Schwere: Hinweis an den Kunden, Pause des Versands der Organisation, Sperrung von Inhalten, Kündigung.
 4. Der Kunde erhält Gelegenheit zur Stellungnahme, soweit dies die Abwehr nicht gefährdet.
@@ -46,6 +42,4 @@ und Aufwärmgrenzen; Virenprüfung von Anhängen.
 
 ## 6. Behörden
 
-Meldungen von Behörden werden vorrangig bearbeitet. [OFFEN: Meldewege nach vietnamesischem Recht (Dekret 91/2020) und DSA-
-Einordnung prüfen; RyhCC Mail ist kein Hosting-Dienst für öffentliche Inhalte im Sinne einer Plattform, veröffentlicht aber
-Archiv- und Formularseiten von Kunden.]
+Meldungen von Behörden werden vorrangig bearbeitet.

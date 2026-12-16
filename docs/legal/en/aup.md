@@ -1,22 +1,20 @@
 ---
 doc_key: aup
-version: 0.1.0
+version: 1.0.0
 language: en
-status: draft
+status: published
 title: "Acceptable Use Policy – RyhCC Mail"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
 
-> **DRAFT – subject to legal review, not in force.**
-> English convenience translation of the German reference version (`docs/legal/de/aup.md`). In case of discrepancies the German version prevails [OPEN: precedence clause to be reviewed].
-> Working draft, not legal advice; does not replace review by a lawyer.
+This English version is a translation of the German version; in case of discrepancies the German version prevails.
 
 ## 1. Purpose
 
 This policy protects recipients, other customers, the deliverability of the shared infrastructure and the Operator. It
-forms part of the contract with {{org_name}}.
+forms part of the contract with the customer.
 
 ## 2. Prohibited content
 

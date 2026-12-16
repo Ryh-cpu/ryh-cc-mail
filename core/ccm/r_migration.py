@@ -21,7 +21,8 @@ from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFil
 from . import csvimport, db, migrate_imap as M, vcard
 from .content import valid_email
 from .app import LIMIT, Fail, audit, body_json, ctx, dec_cursor, enc_cursor, lim, need, raw_body
-from .security import seal
+from .security import new_token, seal, token_hash
+from .app import PUBLIC_URL
 
 router = APIRouter()
 
@@ -733,16 +734,88 @@ def jobs_progress(req: Request, job_id: uuid.UUID):
             **progress(j), "progress": progress(j)["percent"], "id": j["job_id"], "duplicates_skipped": j["messages_duplicate"], "folders": fl}
 
 
+OAUTH_REDIRECT = f"{PUBLIC_URL}/api/migration/oauth/callback"
+
+
+def _pkce(state: str) -> tuple[str, str]:
+    """PKCE ohne gespeichertes Geheimnis: verifier = HMAC(CCM_MIGRATION_KEY, state), challenge = S256(verifier)."""
+    import base64
+    import hashlib
+    import hmac
+    key = _key_env()["CCM_SECRET_KEY"].encode()
+    v = base64.urlsafe_b64encode(hmac.new(key, f"pkce:{state}".encode(), hashlib.sha256).digest()).rstrip(b"=").decode()
+    ch = base64.urlsafe_b64encode(hashlib.sha256(v.encode()).digest()).rstrip(b"=").decode()
+    return v, ch
+
+
 @router.post("/api/migration/jobs/{job_id}/oauth/start")
 def jobs_oauth_start(req: Request, job_id: uuid.UUID):
-    """Vorbereitet für OAuth2 (Google/Microsoft XOAUTH2). Noch nicht angebunden → immer 409 oauth_not_configured."""
+    """OAuth2-Anmeldung bei Google/Microsoft starten (ab 2.13.0). Antwort: Adresse, die der Browser öffnet. Nach der Zustimmung
+    kehrt der Browser zu /api/migration/oauth/callback zurück; dort werden die Zugangsdaten verschlüsselt am Auftrag gespeichert."""
     c = ctx(req)
-    with db.tenant(c["org_id"]) as cur:
-        _gate(cur, c)
+    LIMIT.check(f"mig-oauth:{c['user_id']}", 10, 600)
+    with _tx(c["org_id"]) as cur:
+        j = _load_editable(cur, c, job_id)
+        if j["auth_method"] != "oauth2":
+            raise Fail(409, "invalid_state", {"reason": "auth_method_not_oauth2"})
+        if not M.oauth_configured(j["source_type"]):
+            raise Fail(409, "oauth_not_configured", {"source_type": j["source_type"]})
+        if j["status"] in ACTIVE:
+            raise Fail(409, "job_busy")
+        state = new_token()
+        _, challenge = _pkce(state)
+        cur.execute("SELECT ccm.migration_oauth_begin(%s,%s,%s,%s)", (token_hash(state), c["org_id"], job_id, c["user_id"]))
+        audit(cur, c, "migration.job.oauth_started", "migration_job", str(job_id), {"source_type": j["source_type"]}, req)
+    url = M.oauth_authorize_url(j["source_type"], state, challenge, OAUTH_REDIRECT, j["source_username"])
+    return {"authorize_url": url, "expires_in": 600, "redirect_uri": OAUTH_REDIRECT}
+
+
+def _oauth_back(job_id, result: str) -> Response:
+    q = f"job={job_id}&oauth={result}" if job_id else f"oauth={result}"
+    return Response(status_code=303, headers={"Location": f"{PUBLIC_URL}/migration?{q}", "Cache-Control": "no-store"})
+
+
+@router.get("/api/migration/oauth/callback")
+def oauth_callback(req: Request, state: str = "", code: str = "", error: str = ""):
+    """Rückkehr vom Anbieter (ohne Sitzung: SameSite=Strict). Bindung allein über den einmaligen state. Ergebnis als
+    Weiterleitung auf /migration?job=…&oauth=connected|denied|account_mismatch|failed|expired (keine Fehlertexte des Anbieters)."""
+    from .app import client_ip
+    from .security import ip_prefix
+    LIMIT.check(f"mig-oauth-cb:{ip_prefix(client_ip(req))}", 30, 600)
+    if not state or len(state) > 200:
+        return _oauth_back(None, "expired")
+    with db.system() as cur:
+        cur.execute("SELECT * FROM ccm.migration_oauth_consume(%s)", (token_hash(state),))
+        s = cur.fetchone()
+    if not s:
+        return _oauth_back(None, "expired")
+    org, job_id, uid = s["org_id"], s["job_id"], s["user_id"]
+    c = {"org_id": org, "user_id": uid}
+    if error or not code or len(code) > 2000:
+        with db.tenant(org) as cur:
+            audit(cur, c, "migration.job.oauth_denied", "migration_job", str(job_id), None, req)
+        return _oauth_back(job_id, "denied")
+    with db.tenant(org) as cur:
         j = _job(cur, job_id)
-    if not M.oauth_configured(j["source_type"]):
-        raise Fail(409, "oauth_not_configured", {"source_type": j["source_type"]})
-    raise Fail(409, "oauth_not_configured")
+    verifier, _ = _pkce(state)
+    try:
+        rt, email = M.oauth_exchange(j["source_type"], code, verifier, OAUTH_REDIRECT)
+    except M.MigrationError as e:
+        with db.tenant(org) as cur:
+            audit(cur, c, "migration.job.oauth_failed", "migration_job", str(job_id), {"code": e.code}, req)
+        return _oauth_back(job_id, "failed")
+    if email and email != j["source_username"].strip().lower():
+        rt = None
+        with db.tenant(org) as cur:
+            audit(cur, c, "migration.job.oauth_account_mismatch", "migration_job", str(job_id), None, req)
+        return _oauth_back(job_id, "account_mismatch")
+    blob = seal(json.dumps({"u": j["source_username"], "rt": rt}), f"ccm-migration:{job_id}", env=_key_env())
+    rt = None
+    with _tx(org) as cur:
+        cur.execute("""UPDATE ccm.migration_jobs SET cred_enc = %s, cred_set_at = now(), cred_expires_at = now() + %s::interval,
+                              cred_wiped_at = NULL, updated_at = now() WHERE job_id = %s""", (blob, f"{CRED_TTL.days} days", job_id))
+        audit(cur, c, "migration.job.credentials_set", "migration_job", str(job_id), {"method": "oauth2"}, req)
+    return _oauth_back(job_id, "connected")
 
 
 # =====================================================================================================  Bericht

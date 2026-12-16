@@ -1,22 +1,19 @@
 ---
 doc_key: agb
-version: 0.1.0
+version: 1.0.0
 language: de
-status: draft
+status: published
 title: "Allgemeine Geschäftsbedingungen RyhCC Mail (B2B)"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
-
-> **ENTWURF – rechtlich zu prüfen, nicht in Kraft.**
-> Arbeitsentwurf, keine Rechtsberatung; ersetzt keine anwaltliche Prüfung.
 
 ## 1. Geltungsbereich und Vertragspartner
 
 1.1 Diese AGB gelten für die Nutzung von RyhCC Mail (die „Plattform“) zwischen der Keyperion Germany GmbH, Große
-Gallusstraße 14, 60311 Frankfurt am Main, HRB 143014 (AG Frankfurt am Main) („Betreiberin“) und dem Kunden
-{{org_name}}, {{org_address}} („Kunde“).
+Gallusstraße 14, 60311 Frankfurt am Main, HRB 143014 (AG Frankfurt am Main) („Betreiberin“) und dem jeweiligen Kunden
+(„Kunde“).
 
 1.2 Die Plattform richtet sich ausschließlich an Unternehmer im Sinne von § 14 BGB sowie an juristische Personen des
 öffentlichen Rechts und vergleichbare Organisationen im Ausland. Verbraucher sind ausgeschlossen. Der Kunde bestätigt bei
@@ -27,16 +24,16 @@ Vertragsschluss, als Unternehmer zu handeln.
 ## 2. Vertragsgegenstand
 
 2.1 Die Betreiberin stellt die Plattform als Software-as-a-Service über das Internet bereit. Der Funktionsumfang ergibt sich aus
-dem gebuchten Tarif ({{plan_name}}) und der jeweils aktuellen Leistungsbeschreibung. Dazu können insbesondere gehören:
+dem vereinbarten Tarif und der jeweils aktuellen Leistungsbeschreibung. Dazu können insbesondere gehören:
 Versand und Empfang von E-Mails, Kontakt- und Einwilligungsverwaltung, Kampagnen/Newsletter, Automationen,
 Veranstaltungsmails, Formulare, Präferenzcenter, Statistik, Zusammenarbeit, Webmail und Postfächer sowie optionale KI-Hilfen.
 
 2.2 **Tarif ist nicht Freigabe.** Einzelne Funktionen werden zusätzlich zur Tarifberechtigung erst nach gesonderter Freigabe
 nutzbar. Das betrifft insbesondere: externen Versand (Versandmodus `locked` → `internal_only` → `live`), Marketing/Newsletter
-(Betreiberfreigabe), KI-Funktionen (Betreiberfreigabe und Zustimmung des Inhabers), empfängerbezogene Öffnungs-/Klickmessung
-(Rechtsgrundlage des Kunden) sowie Postfächer auf eigener Mailinfrastruktur (erst nach deren Inbetriebnahme). Ein Anspruch
-auf Freischaltung besteht nicht, solange die vertraglichen und rechtlichen Voraussetzungen (insbesondere der AVV) nicht
-erfüllt sind.
+(Betreiberfreigabe), KI-Funktionen (standardmäßig ausgeschaltet; nur wenn die Organisation sie selbst einschaltet),
+empfängerbezogene Öffnungs-/Klickmessung (Rechtsgrundlage des Kunden) sowie Postfächer auf eigener Mailinfrastruktur (erst nach
+deren Inbetriebnahme). Ein Anspruch auf Freischaltung besteht nicht, solange die vertraglichen und rechtlichen Voraussetzungen
+(insbesondere der AVV) nicht erfüllt sind.
 
 2.3 Funktionen, die als „vorgesehen“, „Vorschau“ oder „Pilot“ gekennzeichnet sind, werden ohne Zusage bereitgestellt.
 
@@ -48,7 +45,7 @@ Organisation durch die Betreiberin zustande. Eine Selbstregistrierung ist derzei
 3.2 Vertragsbestandteile in folgender Rangfolge: (1) Sonderbedingungen der Organisation (`special_terms`), (2) der
 Auftragsverarbeitungsvertrag (`avv`) für alle Fragen des Datenschutzes, (3) Pilotvereinbarung bzw. Abonnementbedingungen,
 (4) KI-Zusatzbedingungen, soweit KI genutzt wird, (5) Nutzungsrichtlinie (`aup`) und Anti-Spam-Richtlinie (`anti_spam`),
-(6) diese AGB, (7) Service-Beschreibung (`sla`). [OFFEN: Rangfolge rechtlich prüfen.]
+(6) diese AGB, (7) Service-Beschreibung (`sla`).
 
 ## 4. Pflichten des Kunden
 
@@ -67,8 +64,10 @@ erzwungene Mehr-Faktor-Anmeldung und vergibt Rollen nach dem Prinzip der minimal
 
 5.1 Die Betreiberin betreibt die Plattform mit angemessener Sorgfalt nach dem Stand der Technik. Die Service-Beschreibung
 (`sla`) nennt Zielwerte; diese sind angestrebt und nicht zugesichert, soweit nicht in Sonderbedingungen anders vereinbart.
+Eine Verfügbarkeit wird nicht zugesichert.
 
-5.2 Support erfolgt über die Supportfunktion der Plattform und per E-Mail ({{support_channel}}).
+5.2 Support erfolgt über die Supportfunktion der Plattform, per E-Mail an support@ryh.de sowie über das Hilfe-Center
+https://help.ryh.de.
 
 ## 6. Vergütung
 
@@ -90,7 +89,7 @@ darüber hinausgehende Nutzung, insbesondere zum Training von KI-Modellen, finde
 8.2 Der Kunde kann seine Daten während der Laufzeit exportieren (Organisationsexport durch den Inhaber, Kontaktexport als CSV).
 
 8.3 Nach Vertragsende wird die Organisation beendet (Versand gesperrt, Sitzungen beendet). Die endgültige Löschung erfolgt
-nach Ablauf von {{post_contract_deletion_days}} Tagen gemäß AVV und Löschkonzept (`retention`). [OFFEN: Frist.]
+nach Ablauf von 30 Tagen nach Vertragsende gemäß AVV und Löschkonzept (`retention`).
 
 ## 9. Sperrung und Schutzmaßnahmen
 
@@ -107,8 +106,7 @@ in Verzug ist.
 Gesundheit, nach dem Produkthaftungsgesetz und im Umfang einer übernommenen Garantie.
 
 10.2 Bei leicht fahrlässiger Verletzung wesentlicher Vertragspflichten (Kardinalpflichten) ist die Haftung auf den
-vertragstypischen, vorhersehbaren Schaden begrenzt. [OFFEN: Haftungshöchstbetrag je Vertragsjahr, z. B. Höhe der
-Jahresvergütung; im kostenfreien Pilot gesondert.]
+vertragstypischen, vorhersehbaren Schaden begrenzt.
 
 10.3 Im Übrigen ist die Haftung für leichte Fahrlässigkeit ausgeschlossen. Die Haftung nach Art. 82 DSGVO bleibt unberührt.
 
@@ -124,9 +122,9 @@ Verstößen gegen Nutzungs- oder Anti-Spam-Richtlinie.
 
 ## 12. Änderungen dieser AGB
 
-Änderungen werden dem Kunden mindestens {{notice_period_days}} Tage vor Inkrafttreten in Textform mitgeteilt. Widerspricht der
-Kunde nicht innerhalb dieser Frist, gelten sie als angenommen; auf diese Folge wird in der Mitteilung hingewiesen. Bei
-Widerspruch kann jede Partei zum Änderungszeitpunkt kündigen. [OFFEN: Zulässigkeit der Zustimmungsfiktion im B2B prüfen.]
+Änderungen werden dem Kunden mit angemessener Frist vor Inkrafttreten in Textform mitgeteilt; die Mitteilung nennt den Zeitpunkt
+des Inkrafttretens. Widerspricht der Kunde nicht bis zu diesem Zeitpunkt, gelten die Änderungen als angenommen; auf diese Folge
+wird in der Mitteilung hingewiesen. Bei Widerspruch kann jede Partei zum Änderungszeitpunkt kündigen.
 
 ## 13. Vertraulichkeit
 
@@ -137,11 +135,9 @@ Beide Parteien behandeln nicht öffentliche Informationen der anderen Partei ver
 14.1 Es gilt deutsches Recht unter Ausschluss des UN-Kaufrechts. Zwingende Vorschriften des Rechts am Sitz des Kunden (z. B.
 vietnamesisches Datenschutzrecht) bleiben unberührt.
 
-14.2 Gerichtsstand ist {{jurisdiction}}. [OFFEN: Vorschlag Frankfurt am Main; bei Kunden außerhalb der EU Schiedsklausel
-erwägen (Vollstreckbarkeit in Vietnam).]
+14.2 Gerichtsstand ist Frankfurt am Main.
 
-14.3 Sprachfassungen: Maßgeblich ist die {{governing_language}} Fassung. [OFFEN: Rangfolgeklausel rechtlich prüfen; die
-vietnamesische Fassung ist eine nicht geprüfte Übersetzung.]
+14.3 Sprachfassungen: Maßgeblich ist die deutsche Fassung. Die englische und die vietnamesische Fassung sind Übersetzungen.
 
 14.4 Änderungen und Ergänzungen bedürfen der Textform. Sollte eine Bestimmung unwirksam sein, bleibt der Vertrag im Übrigen
 wirksam.

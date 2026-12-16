@@ -1,18 +1,17 @@
 ---
 doc_key: special_terms
-version: 0.1.0
+version: 1.0.0
 language: en
-status: draft
-title: "Special Terms of the Organisation (Contract Annex) – Template"
-valid_from: null
+status: published
+title: "Special Terms of the Organisation (Contract Annex)"
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
 
-> **DRAFT – subject to legal review, not in force.**
-> English convenience translation of the German reference version (`docs/legal/de/special_terms.md`). In case of discrepancies the German version prevails [OPEN: precedence clause to be reviewed].
-> Working draft, not legal advice. Template for individual deviations per organisation. Each completed version is
-> a separate, versioned document (`{{special_terms_ref}}`) and is agreed by both parties in text form.
+This English version is a translation of the German version; in case of discrepancies the German version prevails.
+Each completed version of these special terms is a separate, versioned document ({{special_terms_ref}}) and is agreed by both
+parties in text form.
 
 ## 1. Parties and reference
 
@@ -23,7 +22,6 @@ Frankfurt am Main. These special terms supplement the contract of {{contract_dat
 
 These special terms take precedence over the GTC, the subscription or pilot terms and the service description. They take precedence over the DPA only
 insofar as they expressly name a provision of the DPA and the deviation does not fall below mandatory data protection law.
-[OPEN: review order of precedence.]
 
 ## 3. Agreed deviations
 
@@ -42,8 +40,8 @@ retention periods, notification periods, special support hours, release of indiv
 ## 4. Excluded deviations
 
 The following cannot be agreed by way of deviation: waiver of consent or unsubscribe link in advertising emails, deactivation of the
-suppression list or the emergency brake, lowering the TOMs below the level of Art. 32 GDPR, assurance of certifications that do not
-exist.
+suppression list or the emergency brake, lowering the technical and organisational measures below the level of Art. 32 GDPR,
+assurance of certifications that do not exist.
 
 ## 5. Signatures
 

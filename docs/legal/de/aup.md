@@ -1,21 +1,18 @@
 ---
 doc_key: aup
-version: 0.1.0
+version: 1.0.0
 language: de
-status: draft
+status: published
 title: "Nutzungsrichtlinie (Acceptable Use Policy) – RyhCC Mail"
-valid_from: null
+valid_from: 2026-12-16
 replaces: null
-review_required: true
+review_required: false
 ---
-
-> **ENTWURF – rechtlich zu prüfen, nicht in Kraft.**
-> Arbeitsentwurf, keine Rechtsberatung; ersetzt keine anwaltliche Prüfung.
 
 ## 1. Zweck
 
 Diese Richtlinie schützt Empfänger, andere Kunden, die Zustellbarkeit der gemeinsamen Infrastruktur und die Betreiberin. Sie
-ist Bestandteil des Vertrags mit {{org_name}}.
+ist Bestandteil des Vertrags mit dem Kunden.
 
 ## 2. Verbotene Inhalte
 

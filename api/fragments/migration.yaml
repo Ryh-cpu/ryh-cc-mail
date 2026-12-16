@@ -21,7 +21,11 @@ info:
       `set_at`, `expires_at`, `wiped_at`. Verschlüsselt (AES-256-GCM, eigener Schlüssel `CCM_MIGRATION_KEY`, an den Job
       gebunden). Automatisch gelöscht nach Abschluss/Abbruch oder spätestens 7 Tage nach dem Setzen. Nie im Protokoll.
     - Fehlt der Schlüssel auf dem Server: 503 `migration_key_missing`.
-    - OAuth2 (Microsoft 365 Pflicht, Google optional) ist vorbereitet, aber noch nicht angebunden: 409 `oauth_not_configured`.
+    - OAuth2 (Microsoft 365 Pflicht, Google optional) ab 2.13.0: `oauth_available` je Quelle zeigt, ob der Betreiber die
+      OAuth-Anwendung eingerichtet hat; sonst 409 `oauth_not_configured`. Ablauf: Projekt mit `auth_method: oauth2` → Auftrag →
+      `POST …/oauth/start` → Browser öffnet `authorize_url` → Anbieter leitet zu `/api/migration/oauth/callback` → Server
+      speichert die Zugangsdaten verschlüsselt am Auftrag und leitet zu `/migration?job=<id>&oauth=<ergebnis>`
+      (connected | denied | account_mismatch | failed | expired). Danach wie gewohnt Vorabprüfung und Start.
 
     Ablauf eines Jobs (`status`)
     `draft` → (Vorabprüfung `preflight_state` requested → running → ok|failed) → `start` → `queued` ↔ `running` →
@@ -42,7 +46,7 @@ info:
     | `job_not_draft` / `job_not_active` / `job_not_paused` / `job_finished` | 409 | Aktion passt nicht zum Status (`details.status`) |
     | `preflight_required` | 409 | Start ohne erfolgreiche Vorabprüfung |
     | `credentials_required` | 409 | keine (oder gelöschte) Zugangsdaten |
-    | `oauth_not_configured` | 409 | Quelle verlangt OAuth2, noch nicht angebunden |
+    | `oauth_not_configured` | 409 | Quelle verlangt OAuth2, OAuth-Anwendung vom Betreiber noch nicht eingerichtet |
     | `no_folders_selected` | 409 | kein Ordner ausgewählt |
     | `quota_insufficient` | 409 | Ziel-Postfach zu klein (`details.required_bytes`, `available_bytes`) |
     | `migration_active` | 409 | Projekt hat laufende Jobs |
@@ -386,10 +390,41 @@ paths:
       x-permission: migration.manage
       x-feature: migration
       x-gates: []
-      summary: OAuth2-Anmeldung bei der Quelle starten – vorbereitet, liefert derzeit immer 409 oauth_not_configured
+      summary: OAuth2-Anmeldung bei der Quelle starten (ab 2.13.0) – liefert die Anmeldeadresse des Anbieters (10 Minuten gültig)
       responses:
-        "409": { description: oauth_not_configured }
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authorize_url, expires_in, redirect_uri]
+                properties:
+                  authorize_url: { type: string, format: uri, description: "im selben Tab öffnen (location.assign)" }
+                  expires_in: { type: integer }
+                  redirect_uri: { type: string, format: uri }
+        "404": { description: not_found }
+        "409": { description: "oauth_not_configured | invalid_state (details.reason = auth_method_not_oauth2) | job_busy" }
+        "429": { description: rate_limited }
         "403": { description: "feature_disabled (details.feature = migration) | forbidden" }
+  /api/migration/oauth/callback:
+    get:
+      x-permission: public
+      x-feature: none
+      x-gates: []
+      security: []
+      summary: Rückkehr vom OAuth-Anbieter (Google/Microsoft). Wird nur vom Browser aufgerufen, nie von der Oberfläche selbst.
+      description: |
+        Ohne Sitzung (Rückkehr von fremder Seite, Cookie SameSite=Strict); Bindung über den einmaligen `state` (10 Minuten).
+        Antwort immer 303 auf `/migration?job=<id>&oauth=connected|denied|account_mismatch|failed|expired`.
+        account_mismatch: angemeldetes Konto weicht vom Quellkonto des Auftrags ab (nichts gespeichert).
+      parameters:
+        - { name: state, in: query, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        "303": { description: Weiterleitung zur Umzugsseite }
+        "429": { description: rate_limited }
   /api/migration/jobs/{job_id}/report:
     parameters:
       - { $ref: "#/components/parameters/JobId" }

@@ -612,7 +612,7 @@ paths:
       x-feature: none
       x-gates: []
       tags: [webmail]
-      summary: "Web-Push-Konfiguration (öffentlicher VAPID-Schlüssel). `sending = false`: Push-Versand ist noch nicht gebaut."
+      summary: "Web-Push-Konfiguration (öffentlicher VAPID-Schlüssel). `sending = true` (ab 2.13.0): Der Server sendet bei neuer Post in INBOX einen Push ohne Inhalt ({t: \"mail\", n, mb}); der Service Worker zeigt eine neutrale Benachrichtigung und öffnet das Postfach. `sending = false`: Betreiber hat Push nicht eingeschaltet."
       responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/WebmailPushConfig" } } } } }
   /api/webmail/push/subscriptions:
     get:
