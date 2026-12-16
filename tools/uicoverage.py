@@ -45,8 +45,9 @@ def load_src(root: str) -> dict[str, str]:
 
 
 def literals(text: str) -> set[str]:
-    return {re.sub(r"\$\{[^}]*\}", "X", x).split("?")[0].rstrip("/")
-            for x in re.findall(r"[\"`'](/(?:api|auth|hooks)/[^\"`'\s]*)", text)}
+    plain = re.findall(r"[\"`'](/(?:api|auth|hooks)/[^\"`'\s]*)", text)
+    bound = re.findall(r"(?:@op\s+|[\"`'])(?:GET|POST|PUT|PATCH|DELETE) (/(?:api|auth)/[^\"`'\s]+)", text)   # op="METHOD /pfad"
+    return {re.sub(r"\$\{[^}]*\}", "X", x).split("?")[0].rstrip("/") for x in plain + bound}
 
 
 def found(path: str, lits: set[str]) -> bool:
