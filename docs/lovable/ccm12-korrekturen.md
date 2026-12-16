@@ -10,4 +10,8 @@
    gesendet. Die API akzeptiert `de` ebenfalls. Bitte für alle drei Sprachen speichern
    (`if (me && ["en","de","vi"].includes(next))`). Gleiches in der öffentlichen Sprachauswahl prüfen, falls dort gespeichert wird.
 
+3. **Organisationswechsel im Benutzermenü fehlt.** Hat jemand mehrere Mitgliedschaften (`me.memberships`), zeigt das Menü
+   oben rechts nur „Abmelden“. Bitte dort einen Eintrag „Organisation wechseln“ ergänzen (Link auf `/select-org` bzw. die Liste
+   direkt mit `POST /api/session/org`), nur sichtbar bei mehr als einer Mitgliedschaft.
+
 Keine Vertragsänderung nötig.
