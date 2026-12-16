@@ -170,7 +170,7 @@ def smtp():
         return "not_configured"
     found = call("POST", "/admin/v1/smtp/_search", {}).get("result") or []
     mine = [x for x in found if x.get("description") == "ryhcc-system"]
-    cfg = {"senderAddress": sender, "senderName": BRAND, "tls": True, "host": "smtp.resend.com:465", "user": "resend",
+    cfg = {"senderAddress": sender, "senderName": BRAND, "tls": True, "host": "smtp.resend.com:2465", "user": "resend",
            "replyToAddress": "", "description": "ryhcc-system"}
     if mine:
         sid = mine[0]["id"]
