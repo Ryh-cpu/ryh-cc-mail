@@ -91,8 +91,13 @@ def policies():
         call("POST", "/admin/v1/policies/login/second_factors", {"type": t}, ok409=True)
     call("POST", "/admin/v1/policies/login/multi_factors", {"type": "MULTI_FACTOR_TYPE_U2F_WITH_VERIFICATION"}, ok409=True)
     # Kein Zweitfaktor per E-Mail/SMS (schwächer): falls vorhanden entfernen
+    active = call("POST", "/admin/v1/policies/login/second_factors/_search", {}).get("result") or []
     for t in ("SECOND_FACTOR_TYPE_OTP_EMAIL", "SECOND_FACTOR_TYPE_OTP_SMS"):
-        soft(f"2fa-{t}", lambda t=t: call("DELETE", f"/admin/v1/policies/login/second_factors/{t.split('_TYPE_')[1]}"))
+        if t in active:
+            call("DELETE", f"/admin/v1/policies/login/second_factors/{t}")
+    left = set(call("POST", "/admin/v1/policies/login/second_factors/_search", {}).get("result") or [])
+    if left - {"SECOND_FACTOR_TYPE_OTP", "SECOND_FACTOR_TYPE_U2F"}:
+        raise HTTPFail(0, f"unerwartete Zweitfaktoren aktiv: {sorted(left)}")
     call("PUT", "/admin/v1/policies/password/lockout", {"maxPasswordAttempts": "10", "maxOtpAttempts": "10"})
     call("PUT", "/admin/v1/policies/password/complexity",
          {"minLength": "12", "hasUppercase": True, "hasLowercase": True, "hasNumber": True, "hasSymbol": False})
@@ -137,7 +142,7 @@ def _rebrand(obj):
     return obj
 
 
-MESSAGES = {"init": "init", "passwordreset": "password_reset", "verifyemail": "verify_email", "passwordchange": "password_change",
+MESSAGES = {"init": "init", "passwordreset": "password_reset", "verifyemail": "verify_email", "password_change": "password_change",
             "passwordless_registration": "passwordless_registration", "verifyemailotp": "verify_email_otp",
             "invite_user": "invite_user", "domainclaimed": "domain_claimed"}
 
