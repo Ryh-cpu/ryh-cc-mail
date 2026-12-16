@@ -43,7 +43,7 @@ def _max_chars() -> int:
 # ---------------------------------------------------------------- Zustand
 def _settings(cur) -> dict:
     cur.execute(f"SELECT {SET_COLS} FROM ccm.ai_settings")
-    return cur.fetchone() or dict(DEFAULT_SETTINGS)
+    return cur.fetchone() or dict(DEFAULT_SETTINGS, provider=A.default_provider())
 
 
 def _quota(cur, org_id: str) -> dict:

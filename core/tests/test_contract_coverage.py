@@ -359,8 +359,8 @@ def test_ai_data_processing(su, api, noperm, monkeypatch):
     r = c.get("/api/ai/data-processing")
     assert r.status_code == 200, r.text
     d = r.json()
-    assert d["version"] == A.DPA_VERSION and d["retention"] == "none" and d["training_on_customer_data"] is False
-    assert d["provider"] == "anthropic" and d["document_url"] == "/legal/ai-data-processing" and d["verify"]
+    assert d["version"] == A.DPA_VERSIONS["openai"] and d["retention"] == "none" and d["training_on_customer_data"] is False
+    assert d["provider"] == "openai" and d["document_url"] == "/legal/ai-data-processing" and d["verify"]
     assert noperm(a).get("/api/ai/data-processing").json() == d                   # nur Sitzung nötig, kein Recht
     err(anon().get("/api/ai/data-processing"), 401, "unauthenticated")
 
