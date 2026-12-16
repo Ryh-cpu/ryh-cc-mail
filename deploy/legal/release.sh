@@ -7,6 +7,7 @@
 set -euo pipefail
 VER=${1:?Version}; WHO=${2:?Freigabevermerk}
 R=/opt/ryh-ccmail/repo; PG=ryh-ccmail-postgres-1
+END=COMMIT; [ -n "${DRY:-}" ] && END=ROLLBACK
 [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Version ungültig"; exit 1; }
 bad=$(grep -rlE '\[OFFEN|\[ZU BEST|ENTWURF|status: draft' "$R"/docs/legal/{de,en,vi}/*.md || true)
 [ -z "$bad" ] || { echo "Offene Marker in: $bad"; exit 1; }
@@ -88,5 +89,5 @@ SELECT doc_key, string_agg(language || ':' || status, ' ' ORDER BY language) FRO
  WHERE version = split_part(current_setting('ccm.reason'), ' ', 2) GROUP BY doc_key ORDER BY doc_key;
 __END__;
 SQL
-} | sed "s/^__END__;$/${DRY:+ROLLBACK}${DRY:-COMMIT};/" | docker exec -i "$PG" psql -U postgres -d ccm -q -v who="$WHO" -v ver="$VER"
+} | sed "s/^__END__;$/$END;/" | docker exec -i "$PG" psql -U postgres -d ccm -q -v who="$WHO" -v ver="$VER"
 docker exec "$PG" rm -rf /tmp/legal
