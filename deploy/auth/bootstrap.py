@@ -103,23 +103,27 @@ def policies():
 
 
 def branding():
-    primary = os.environ.get("BRAND_PRIMARY", "#4F46E5")
+    primary = os.environ.get("BRAND_PRIMARY", "#6355B9")
     call("PUT", "/admin/v1/policies/label", {
         "primaryColor": primary, "backgroundColor": "#F6F7F9", "warnColor": "#DC2626", "fontColor": "#111827",
         "primaryColorDark": primary, "backgroundColorDark": "#111827", "warnColorDark": "#F87171", "fontColorDark": "#F9FAFB",
         "hideLoginNameSuffix": True, "errorMsgPopup": False, "disableWatermark": True, "themeMode": "THEME_MODE_AUTO"})
-    logo = os.environ.get("BRAND_LOGO", "")
-    if logo and os.path.isfile(logo):
-        data = open(logo, "rb").read()
-        ext = "image/svg+xml" if logo.lower().endswith(".svg") else "image/png"
-        b = "----ccm" + uuid.uuid4().hex
-        body = (f"--{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"logo{os.path.splitext(logo)[1]}\"\r\n"
-                f"Content-Type: {ext}\r\n\r\n").encode() + data + f"\r\n--{b}--\r\n".encode()
-        for kind in ("logo", "logo/dark", "icon", "icon/dark"):
-            soft(f"asset-{kind}", lambda kind=kind: call("POST", f"/assets/v1/instance/policy/label/{kind}", raw=body,
-                                                        ctype=f"multipart/form-data; boundary={b}"))
-    else:
+    light = os.environ.get("BRAND_LOGO", "")
+    files = {"logo": light, "logo/dark": os.environ.get("BRAND_LOGO_DARK", "") or light,
+             "icon": os.environ.get("BRAND_ICON", "") or light}
+    files["icon/dark"] = files["icon"]
+    if not (light and os.path.isfile(light)):
         WARN.append("Logo fehlt (BRAND_LOGO) – Anmeldeseite ohne Logo")
+    for kind, path in files.items():
+        if not (path and os.path.isfile(path)):
+            continue
+        data = open(path, "rb").read()
+        ext = "image/svg+xml" if path.lower().endswith(".svg") else "image/png"
+        b = "----ccm" + uuid.uuid4().hex
+        body = (f"--{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"logo{os.path.splitext(path)[1]}\"\r\n"
+                f"Content-Type: {ext}\r\n\r\n").encode() + data + f"\r\n--{b}--\r\n".encode()
+        soft(f"asset-{kind}", lambda kind=kind, body=body, b=b: call("POST", f"/assets/v1/instance/policy/label/{kind}", raw=body,
+                                                                   ctype=f"multipart/form-data; boundary={b}"))
     call("POST", "/admin/v1/policies/label/_activate", {})
 
 

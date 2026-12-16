@@ -42,7 +42,7 @@ services:
       # System-E-Mails (Einladungen) über system.ccmail.beryh.com, unabhängig von Kundenkontingenten und Versandsperren
       CCM_SYSTEM_RESEND_KEY: ${CCM_SYSTEM_RESEND_KEY:-}
       CCM_SYSTEM_MAIL_FROM: ${CCM_SYSTEM_MAIL_FROM:-RyhCC Mail <noreply@system.ccmail.beryh.com>}
-      CCM_BRAND_PRIMARY: "${CCM_BRAND_PRIMARY:-#4F46E5}"   # Produktfarbe (aus dem Lovable-Design übernehmen, A0)
+      CCM_BRAND_PRIMARY: "${CCM_BRAND_PRIMARY:-#6355B9}"   # Produktfarbe (aus dem Lovable-Design übernehmen, A0)
       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
       CCM_ATTACHMENTS: ${CCM_ATTACHMENTS:-1}
       CCM_UNSUB_KEY: ${CCM_UNSUB_KEY:?}

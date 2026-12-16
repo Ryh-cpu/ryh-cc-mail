@@ -35,7 +35,7 @@ wait_ready() {
 bootstrap() {   # bootstrap <args…> – im internen Netz, ohne Internet-Umweg
   docker run --rm --network "$NET" -v "$R/deploy/auth:/auth:ro" -v "$A:/out" \
     -e AUTH_HOST="$AUTH_HOST" -e PUBLIC_HOST="$PUB_HOST" -e OUT_DIR=/out \
-    -e SMTP_PASS -e SMTP_FROM -e BRAND_PRIMARY -e BRAND_LOGO -e TOS_URL -e PRIVACY_URL -e SUPPORT_EMAIL -e HAVE_PAT \
+    -e SMTP_PASS -e SMTP_FROM -e BRAND_PRIMARY -e BRAND_LOGO -e BRAND_LOGO_DARK -e BRAND_ICON -e TOS_URL -e PRIVACY_URL -e SUPPORT_EMAIL -e HAVE_PAT \
     "$PY_IMAGE" python /auth/bootstrap.py "$@"
 }
 
@@ -60,9 +60,11 @@ case "${1:-}" in
     wait_ready
     export SMTP_PASS; SMTP_PASS=$(envget CCM_SYSTEM_RESEND_KEY)
     export SMTP_FROM=noreply@system.ccmail.beryh.com
-    export BRAND_PRIMARY; BRAND_PRIMARY=$(envget CCM_BRAND_PRIMARY); BRAND_PRIMARY=${BRAND_PRIMARY:-#4F46E5}
+    export BRAND_PRIMARY; BRAND_PRIMARY=$(envget CCM_BRAND_PRIMARY); BRAND_PRIMARY=${BRAND_PRIMARY:-#6355B9}
     export BRAND_LOGO=""
     if [ -f "$A/brand/logo.png" ]; then BRAND_LOGO=/out/brand/logo.png; elif [ -f "$A/brand/logo.svg" ]; then BRAND_LOGO=/out/brand/logo.svg; fi
+    export BRAND_LOGO_DARK=""; [ -f "$A/brand/logo-dark.svg" ] && BRAND_LOGO_DARK=/out/brand/logo-dark.svg
+    export BRAND_ICON=""; [ -f "$A/brand/icon.png" ] && BRAND_ICON=/out/brand/icon.png
     export TOS_URL; TOS_URL=$(envget CCM_AUTH_TOS_URL); export PRIVACY_URL; PRIVACY_URL=$(envget CCM_AUTH_PRIVACY_URL)
     export SUPPORT_EMAIL; SUPPORT_EMAIL=$(envget CCM_AUTH_SUPPORT_EMAIL)
     export HAVE_PAT; HAVE_PAT=$([ -n "$(envget CCM_ZITADEL_PAT)" ] && echo 1 || echo 0)
